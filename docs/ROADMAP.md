@@ -99,6 +99,6 @@ Decided Oct 24: stage 2 on every frame, MobileNet with Stage 1 on Tiles as the t
 ## Future scope
 - **Managed server launch:** Cloudflare Workers Paid, D1 and WorkOS. Run an end-to-end WorkOS sign-in test (never done) and point the app's managed URL at it. See the server roadmap.
 - **Mac client** (Dec 7, in progress; spec `docs/superpowers/specs/2026-12-07-mac-client-design.md`): phases 1 to 4 are in (server, app shell, screen monitoring, the Safari extension), and `mac-release` builds the notarized download. Next: automatic updates, window titles, and the Mac App Store. Parity gaps: no window titles yet, no app blocking (macOS can't shield apps).
-- **Android client,** with its own spec, with its own spec, built against `contract/sync.schema.json` and held to the parity rule (CLAUDE.md): the shared keyword files, the sensitivity levels and copy, the warning, and `GET /v1/config`. (Windows is in beta; see above.)
+- **Android client** (in progress from Dec 9; spec `docs/superpowers/specs/2026-12-09-android-client-design.md`), built against `contract/sync.schema.json` and held to the parity rule (CLAUDE.md): the shared keyword files, the sensitivity levels and copy, the warning, and `GET /v1/config`. (Windows is in beta; see above.)
 - **v2.0:** an on-device VPN or content filter for full coverage. It needs an LLC and an Apple organization account.
 - **New app icon variants** (dark and tinted) once the user has the artwork.
