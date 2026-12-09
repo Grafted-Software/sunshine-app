@@ -1,0 +1,261 @@
+# XcodeGen project spec — regenerate the .xcodeproj with `xcodegen generate`
+# (runs on Codemagic before every build; no .xcodeproj is committed).
+name: ScreenLens
+options:
+  minimumXcodeGenVersion: 2.38.0
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "27.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0" # Swift 5 language mode: keeps @Observable + delegate concurrency simple for an MVP
+    IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+
+targets:
+  ScreenLens:
+    type: application
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - App
+      - Shared
+      - Core # shared with SafariExtension; nothing UIKit-only here
+      - ScreenTime # LockGrace, shared with the ActivityMonitor extension
+    dependencies:
+      - target: CaptureWidget
+        embed: true
+        codeSign: true
+      - target: SafariExtension
+        embed: true
+        codeSign: true
+      - target: ShieldConfig
+        embed: true
+        codeSign: true
+      - target: ShieldAction
+        embed: true
+        codeSign: true
+      - target: ActivityMonitor
+        embed: true
+        codeSign: true
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Sunshine
+        CFBundleURLTypes:
+          - CFBundleURLName: com.graftedsoftware.sunshine
+            CFBundleURLSchemes:
+              - sunshine
+        ITSAppUsesNonExemptEncryption: false
+        # 1.7.13: no arbitrary loads (App Review). A self-hosted server needs https, or a
+        # local address (an IP, a .local or an unqualified name).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSScreenCaptureUsageDescription: "Sunshine checks your screen for sexual content while you share it. Screen images stay on this device; your accountability partners get only an alert."
+        # 1.7.2's Live Activity is gone in 1.7.4; kept on so ResumeActivity.endLeftovers can still end one.
+        NSSupportsLiveActivities: true
+        SunshineManagedURL: https://sunshine.graftedsoftware.com
+        UIApplicationShortcutItems: # 1.7.4: long-press the icon → Share Screen (App/QuickActions.swift)
+          - UIApplicationShortcutItemType: com.graftedsoftware.sunshine.share
+            UIApplicationShortcutItemTitle: Share Screen
+            UIApplicationShortcutItemIconSymbolName: record.circle
+        UIBackgroundModes:
+          - screen-capture # codemagic checks [0]
+        UILaunchScreen: {}
+        # iPad: every orientation, so Split View and Stage Manager work (no
+        # UIRequiresFullScreen). iPhone keeps the system default.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.graftedsoftware.sunshine
+        PRODUCT_NAME: ScreenLens
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: App/Info.plist
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        CODE_SIGN_ENTITLEMENTS: App/Sunshine.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2" # iPhone and iPad
+        CODE_SIGN_STYLE: Automatic
+        # Injected from the build environment (auto-detected from the fetched
+        # provisioning profile in codemagic.yaml). For local generation, set
+        # DEVELOPMENT_TEAM or pick the team in Xcode after generating.
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
+        MARKETING_VERSION: "1.7.13"
+        ENABLE_PREVIEWS: YES
+
+  CaptureWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - Widget
+      - Shared
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Sunshine
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.graftedsoftware.sunshine.widget
+        PRODUCT_NAME: CaptureWidget
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Widget/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
+        MARKETING_VERSION: "1.7.13"
+        TARGETED_DEVICE_FAMILY: "1,2" # embedded in an iPad-capable app, so iPad too
+        SKIP_INSTALL: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+
+  SafariExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      # Safari/Resources holds manifest.json, the scripts and the icons. They are
+      # flat on purpose: as plain resources they land at the .appex root, where
+      # Safari reads manifest.json (a folder reference would nest them).
+      - Safari
+      - Core
+    info:
+      path: Safari/Info.plist
+      properties:
+        CFBundleDisplayName: Sunshine
+        NSAppTransportSecurity: # self-hosted servers on a local address may be plain http, like the app's
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.graftedsoftware.sunshine.safari
+        PRODUCT_NAME: SafariExtension
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Safari/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Safari/SafariExtension.entitlements
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
+        MARKETING_VERSION: "1.7.13"
+        TARGETED_DEVICE_FAMILY: "1,2" # embedded in an iPad-capable app, so iPad too
+        SKIP_INSTALL: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+
+  # Screen Time block screen. Tiny on purpose: no Core, no UIApplication.
+  ShieldConfig:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - ShieldConfig
+    info:
+      path: ShieldConfig/Info.plist
+      properties:
+        CFBundleDisplayName: Sunshine
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ManagedSettingsUI.shield-configuration-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldConfigurationExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.graftedsoftware.sunshine.shieldconfig
+        PRODUCT_NAME: ShieldConfig
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ShieldConfig/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ShieldConfig/ShieldConfig.entitlements
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
+        MARKETING_VERSION: "1.7.13"
+        TARGETED_DEVICE_FAMILY: "1,2" # embedded in an iPad-capable app, so iPad too
+        SKIP_INSTALL: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+
+  # The shield's button: posts the Start monitoring notification, then closes the app.
+  ShieldAction:
+    type: app-extension
+    productName: SunshineShieldAction # file name matches PRODUCT_NAME (SunshineShieldAction.appex)
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - ShieldAction
+      - Shared/CaptureLaunch.swift # ShieldStart.url; Foundation only
+    dependencies:
+      - sdk: UserNotifications.framework
+    info:
+      path: ShieldAction/Info.plist
+      properties:
+        CFBundleDisplayName: Sunshine
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ManagedSettings.shield-action-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldActionExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.graftedsoftware.sunshine.shieldaction
+        # Not "ShieldAction": keeps the module name clear of the ManagedSettings.ShieldAction type.
+        PRODUCT_NAME: SunshineShieldAction
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ShieldAction/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ShieldAction/ShieldAction.entitlements
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
+        MARKETING_VERSION: "1.7.13"
+        TARGETED_DEVICE_FAMILY: "1,2" # embedded in an iPad-capable app, so iPad too
+        SKIP_INSTALL: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+
+  # The lock grace's backstop (1.7.1): a Screen Time DeviceActivity monitor that
+  # shields again after a set use of the apps a lock left open, even with the app
+  # suspended. Tiny on purpose: the extension's memory limit is a few MB.
+  ActivityMonitor:
+    type: app-extension
+    productName: SunshineActivityMonitor # module name clear of DeviceActivity's DeviceActivityMonitor type
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - ActivityMonitor
+      - ScreenTime
+      - Shared/CaptureLaunch.swift # ShieldStart.log; Foundation only
+    info:
+      path: ActivityMonitor/Info.plist
+      properties:
+        CFBundleDisplayName: Sunshine
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ActivityMonitorExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.graftedsoftware.sunshine.activitymonitor
+        PRODUCT_NAME: SunshineActivityMonitor
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ActivityMonitor/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ActivityMonitor/ActivityMonitor.entitlements
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
+        MARKETING_VERSION: "1.7.13"
+        TARGETED_DEVICE_FAMILY: "1,2" # embedded in an iPad-capable app, so iPad too
+        SKIP_INSTALL: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+
+schemes:
+  ScreenLens:
+    build:
+      targets:
+        ScreenLens: all
+        CaptureWidget: all
+        SafariExtension: all
+        ShieldConfig: all
+        ShieldAction: all
+        ActivityMonitor: all
+    archive:
+      config: Release

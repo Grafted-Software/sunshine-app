@@ -1,0 +1,715 @@
+# ScreenLens MVP — Codemagic workflow (no local Mac required).
+# Docs: https://docs.codemagic.io/
+workflows:
+  ios-mvp:
+    name: ScreenLens MVP
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+
+    integrations:
+      app_store_connect: Codemagic CI
+    environment:
+      groups:
+        - app_store_credentials   # CERTIFICATE_PRIVATE_KEY (distribution cert). ASC auth comes from the integration.
+      vars:
+        XCODE_PROJECT: "ScreenLens.xcodeproj"
+        XCODE_SCHEME: "ScreenLens"
+        BUNDLE_ID: "com.graftedsoftware.sunshine"
+        WIDGET_BUNDLE_ID: "com.graftedsoftware.sunshine.widget"
+        SAFARI_BUNDLE_ID: "com.graftedsoftware.sunshine.safari"
+        SHIELDCONFIG_BUNDLE_ID: "com.graftedsoftware.sunshine.shieldconfig"
+        SHIELDACTION_BUNDLE_ID: "com.graftedsoftware.sunshine.shieldaction"
+        ACTIVITYMONITOR_BUNDLE_ID: "com.graftedsoftware.sunshine.activitymonitor"
+        APP_STORE_APP_ID: "6799829642"
+      # ScreenCaptureKit on iOS is 27-only. `latest` is still Xcode 26.6
+      # (iOS SDK max 26.5). Pin the Xcode 27 image that ships the iOS 27 SDK.
+      xcode: "27.0"
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+        # The Windows client's branch never builds or uploads the iOS app.
+        - pattern: windows-client
+          include: false
+          source: true
+
+    scripts:
+      - name: Ensure XcodeGen is available
+        script: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Set up code signing
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          app-store-connect fetch-signing-files "$WIDGET_BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          app-store-connect fetch-signing-files "$SAFARI_BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          app-store-connect fetch-signing-files "$SHIELDCONFIG_BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          app-store-connect fetch-signing-files "$SHIELDACTION_BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          app-store-connect fetch-signing-files "$ACTIVITYMONITOR_BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          keychain add-certificates
+      # The generated project signs with CODE_SIGN_STYLE Automatic, so Xcode
+      # must know which team to resolve a provisioning profile for. We detect
+      # it from the profile fetched above; override by adding DEVELOPMENT_TEAM
+      # to the app_store_credentials group.
+      - name: Generate Xcode project (with signing team)
+        script: |
+          if [ -z "${DEVELOPMENT_TEAM}" ]; then
+            PROFILE="$(ls "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision \
+                            "$HOME/Library/MobileDevice/Provisioning Profiles/"*.provisionprofile \
+                            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision \
+                            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.provisionprofile \
+                            2>/dev/null | head -1)"
+            if [ -n "${PROFILE}" ]; then
+              DEVELOPMENT_TEAM="$(security cms -D -i "$PROFILE" 2>/dev/null \
+                | plutil -extract TeamIdentifier.0 xml1 -o - - 2>/dev/null \
+                | grep -o '<string>[^<]*</string>' | head -1 | sed 's/<[^>]*>//g')"
+            fi
+          fi
+          if [ -z "${DEVELOPMENT_TEAM}" ]; then
+            echo "ERROR: Could not determine DEVELOPMENT_TEAM. Add it to the app_store_credentials group (Team ID is on developer.apple.com/account > Membership)." >&2
+            exit 1
+          fi
+          export DEVELOPMENT_TEAM
+          echo "Signing team: ${DEVELOPMENT_TEAM}"
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APP_ID" || true)
+          if [ -n "${LATEST}" ]; then
+            export CURRENT_PROJECT_VERSION="$((LATEST + 1))"
+          else
+            export CURRENT_PROJECT_VERSION="${BUILD_NUMBER:-$CM_BUILD_NUMBER}"
+          fi
+          if [ -z "${CURRENT_PROJECT_VERSION}" ]; then
+            echo "ERROR: Could not determine a build number." >&2
+            exit 1
+          fi
+          echo "Build number: ${CURRENT_PROJECT_VERSION} (latest TestFlight=${LATEST:-none})"
+          xcodegen generate
+          MODE="$(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes:0' App/Info.plist)"
+          ENCRYPT="$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' App/Info.plist)"
+          SAFARI_POINT="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' Safari/Info.plist)"
+          SHIELDCONFIG_POINT="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' ShieldConfig/Info.plist)"
+          SHIELDACTION_POINT="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' ShieldAction/Info.plist)"
+          echo "UIBackgroundModes[0]=${MODE}"
+          echo "ITSAppUsesNonExemptEncryption=${ENCRYPT}"
+          echo "Safari NSExtensionPointIdentifier=${SAFARI_POINT}"
+          echo "ShieldConfig NSExtensionPointIdentifier=${SHIELDCONFIG_POINT}"
+          echo "ShieldAction NSExtensionPointIdentifier=${SHIELDACTION_POINT}"
+          if [ "${MODE}" != "screen-capture" ]; then
+            echo "ERROR: Info.plist is missing UIBackgroundModes=screen-capture (SCK -3824)." >&2
+            exit 1
+          fi
+          if [ "${ENCRYPT}" != "false" ]; then
+            echo "ERROR: Info.plist must set ITSAppUsesNonExemptEncryption=false." >&2
+            exit 1
+          fi
+          if [ "${SAFARI_POINT}" != "com.apple.Safari.web-extension" ]; then
+            echo "ERROR: Safari/Info.plist must set NSExtensionPointIdentifier=com.apple.Safari.web-extension." >&2
+            exit 1
+          fi
+          if [ "${SHIELDCONFIG_POINT}" != "com.apple.ManagedSettingsUI.shield-configuration-service" ]; then
+            echo "ERROR: ShieldConfig/Info.plist must set NSExtensionPointIdentifier=com.apple.ManagedSettingsUI.shield-configuration-service." >&2
+            exit 1
+          fi
+          if [ "${SHIELDACTION_POINT}" != "com.apple.ManagedSettings.shield-action-service" ]; then
+            echo "ERROR: ShieldAction/Info.plist must set NSExtensionPointIdentifier=com.apple.ManagedSettings.shield-action-service." >&2
+            exit 1
+          fi
+          MONITOR_POINT="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' ActivityMonitor/Info.plist)"
+          echo "ActivityMonitor NSExtensionPointIdentifier=${MONITOR_POINT}"
+          if [ "${MONITOR_POINT}" != "com.apple.deviceactivity.monitor-extension" ]; then
+            echo "ERROR: ActivityMonitor/Info.plist must set NSExtensionPointIdentifier=com.apple.deviceactivity.monitor-extension." >&2
+            exit 1
+          fi
+      - name: Set code signing settings on Xcode project
+        script: |
+          xcode-project use-profiles --archive-method app-store
+      - name: Build IPA
+        script: |
+          # Which Swift this Xcode has: scripts/linux-typecheck should check with the same version.
+          xcrun swiftc --version || true
+          if ! xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"; then
+            # The lines above only name the command that failed. The compiler's own lines are in the xcodebuild
+            # log (also an artifact): print its errors here, and its stack dump if the compiler itself crashed.
+            echo "=== From the xcodebuild log ==="
+            for LOG in /tmp/xcodebuild_logs/*.log; do
+              [ -f "$LOG" ] || continue
+              grep -E "error:|fatal error|Command SwiftCompile failed|Segmentation fault|Illegal instruction|Abort trap|Please submit a bug report" "$LOG" | sort -u | head -60 | cut -c1-600 || true
+              grep -m 2 -A 14 "Stack dump:" "$LOG" | cut -c1-600 || true
+            done
+            echo "=== End of the xcodebuild log's errors ==="
+            exit 1
+          fi
+      # The extensions must ship inside the app, with Safari's web files at the .appex root.
+      - name: Check IPA contents
+        script: |
+          IPA="$(ls build/ios/ipa/*.ipa 2>/dev/null | head -1)"
+          if [ -z "${IPA}" ]; then
+            echo "ERROR: no IPA found in build/ios/ipa." >&2
+            exit 1
+          fi
+          LISTING="$(unzip -l "${IPA}")"
+          for ENTRY in \
+            PlugIns/SafariExtension.appex/manifest.json \
+            PlugIns/SafariExtension.appex/background.js \
+            PlugIns/SafariExtension.appex/content.js \
+            PlugIns/ShieldConfig.appex/Info.plist \
+            PlugIns/SunshineShieldAction.appex/Info.plist \
+            PlugIns/SunshineActivityMonitor.appex/Info.plist \
+            PrivacyInfo.xcprivacy \
+            PlugIns/SafariExtension.appex/PrivacyInfo.xcprivacy \
+            PlugIns/CaptureWidget.appex/PrivacyInfo.xcprivacy \
+            PlugIns/ShieldConfig.appex/PrivacyInfo.xcprivacy \
+            PlugIns/SunshineShieldAction.appex/PrivacyInfo.xcprivacy \
+            PlugIns/SunshineActivityMonitor.appex/PrivacyInfo.xcprivacy; do
+            if ! printf '%s\n' "${LISTING}" | grep -Eq " Payload/[^/]+\.app/${ENTRY}\$"; then
+              echo "ERROR: ${IPA} is missing Payload/*.app/${ENTRY}." >&2
+              exit 1
+            fi
+          done
+          echo "IPA contents ok"
+          # The Shortcuts actions the app ships: Xcode extracts them into Metadata.appintents at build time.
+          # field testing (Nov 29): on 1.7.7 Shortcuts listed only Is Screen Shared and Share Screen. A warning,
+          # not a failure, until this check has been seen working on a real build.
+          ACTIONS="$(unzip -p "${IPA}" 'Payload/*.app/Metadata.appintents/extract.actionsdata' 2>/dev/null || true)"
+          if [ -z "${ACTIONS}" ]; then
+            echo "WARNING: no Metadata.appintents/extract.actionsdata in the app. What it has:"
+            printf '%s\n' "${LISTING}" | grep -i "appintents" || echo "(nothing named appintents)"
+          else
+            for INTENT in IsScreenSharedIntent CheckMonitoringIntent StartSharingIntent ResumeSharingIntent; do
+              if printf '%s' "${ACTIONS}" | grep -q "${INTENT}"; then
+                echo "Shortcuts action shipped: ${INTENT}"
+              else
+                echo "WARNING: Shortcuts action missing from the app's metadata: ${INTENT}"
+              fi
+            done
+          fi
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Internal Testers group only. External beta review needs ASC
+        # Test Information this app does not have yet.
+        submit_to_testflight: false
+        beta_groups:
+          - Testers
+
+  # Compile check: the same project built for iOS devices with signing off. No upload, no signing files.
+  # Started by hand or through the API on any branch, so compile errors show up before a release build
+  # (docs/WEEKLY_RELEASE.md).
+  ios-check:
+    name: iOS compile check
+    max_build_duration: 45
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        XCODE_PROJECT: "ScreenLens.xcodeproj"
+        XCODE_SCHEME: "ScreenLens"
+        CURRENT_PROJECT_VERSION: "1"
+      xcode: "27.0"
+    scripts:
+      - name: Ensure XcodeGen is available
+        script: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate Xcode project
+        script: xcodegen generate
+      - name: Build for iOS devices (unsigned)
+        script: |
+          xcrun swiftc --version || true
+          set -o pipefail
+          if ! xcodebuild build \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO > /tmp/xcodebuild.log 2>&1; then
+            grep -E "error:|fatal error|Command SwiftCompile failed|Stack dump:" /tmp/xcodebuild.log | sort -u | head -80 | cut -c1-600
+            exit 1
+          fi
+          grep -cE "warning:" /tmp/xcodebuild.log | xargs echo "Warnings:"
+          # 1.7.13: every target ships a privacy manifest (the release build's IPA check fails without them).
+          find ~/Library/Developer/Xcode/DerivedData -path "*Release-iphoneos*" -name PrivacyInfo.xcprivacy 2>/dev/null \
+            | sed 's|.*Release-iphoneos/||' | sort | sed 's/^/Privacy manifest: /'
+          echo "BUILD SUCCEEDED"
+    artifacts:
+      - /tmp/xcodebuild.log
+
+  # App Store screenshots: a Debug simulator build on an iPhone 6.9" and an iPad 13" simulator, signed in to
+  # the made-up data of scripts/screenshot-server.py (App/Diagnostics/ScreenshotMode.swift). Started by hand or
+  # through the API; the raw screens are the artifacts, framed for the store elsewhere.
+  ios-screenshots:
+    name: iOS App Store screenshots
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        XCODE_PROJECT: "ScreenLens.xcodeproj"
+        XCODE_SCHEME: "ScreenLens"
+      xcode: "27.0"
+    scripts:
+      - name: Ensure XcodeGen is available
+        script: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate Xcode project
+        script: xcodegen generate
+      - name: Build for the simulator (Debug)
+        script: |
+          set -o pipefail
+          if ! xcodebuild build \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath /tmp/dd \
+            -IDEBuildingContinueBuildingAfterErrors=YES \
+            CODE_SIGNING_ALLOWED=NO > /tmp/xcodebuild.log 2>&1; then
+            grep -E "error:|fatal error|Command SwiftCompile failed" /tmp/xcodebuild.log | sort -u | head -80 | cut -c1-600
+            exit 1
+          fi
+          echo "BUILD SUCCEEDED"
+      - name: Capture screens
+        script: |
+          set -x
+          APP=$(find /tmp/dd/Build/Products/Debug-iphonesimulator -maxdepth 1 -name "*.app" | head -1)
+          BUNDLE=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
+          nohup python3 scripts/screenshot-server.py 8765 > /tmp/screenshot-server.log 2>&1 &
+          sleep 2
+          # A fixed zone where it's mid-morning now, so the status bar and the app's times agree.
+          OFFSET=$(( (9 - 10#$(date -u +%H) + 36) % 24 - 12 ))
+          ZONE="Etc/GMT$( [ $OFFSET -ge 0 ] && echo "-$OFFSET" || echo "+$(( -OFFSET ))" )"
+          CLOCK=$(TZ=$ZONE date +%I:%M | sed 's/^0//')
+          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; print(r[-1]['identifier'])")
+          xcrun simctl list devicetypes | grep -E "iPhone|iPad Pro" || true
+          # The store's sizes: 6.9" iPhone (1320x2868) and 13" iPad (2064x2752).
+          PHONE=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max
+          PAD=com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB
+          # The Screen Time shield extensions won't install on a simulator; the screens don't need any extension.
+          rm -rf "$APP/PlugIns" "$APP/Extensions"
+          mkdir -p /tmp/screens
+          for KIND in phone pad; do
+            TYPE=$([ $KIND = phone ] && echo "$PHONE" || echo "$PAD")
+            UDID=$(xcrun simctl create "shots-$KIND" "$TYPE" "$RUNTIME")
+            xcrun simctl boot "$UDID"
+            xcrun simctl bootstatus "$UDID" -b
+            # US English, so the clock reads 9:41 and not 09:41.
+            xcrun simctl spawn "$UDID" defaults write -g AppleLocale en_US
+            xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array en
+            xcrun simctl shutdown "$UDID"
+            xcrun simctl boot "$UDID"
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl ui "$UDID" appearance light
+            xcrun simctl install "$UDID" "$APP" || exit 1
+            # The first launch after install is slow (a blank window for half a minute): warm up first.
+            xcrun simctl launch "$UDID" "$BUNDLE" -screenshot home -screenshotServer http://127.0.0.1:8765
+            sleep 45
+            for SHOT in home reports settings:0 settings:0.45 settings:0.6 settings:0.75 how partner apps change shield welcome; do
+              SCENE=${SHOT%%:*}
+              ANCHOR=$( [ "$SHOT" != "$SCENE" ] && echo "${SHOT#*:}" || echo 0 )
+              xcrun simctl terminate "$UDID" "$BUNDLE" || true
+              xcrun simctl status_bar "$UDID" override --time "$CLOCK" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+                --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+              SIMCTL_CHILD_TZ=$ZONE xcrun simctl launch "$UDID" "$BUNDLE" \
+                -screenshot "$SCENE" -screenshotAnchor "$ANCHOR" -screenshotServer http://127.0.0.1:8765 \
+                -AppleLocale en_US -AppleLanguages "(en)" || exit 1
+              [ "$SCENE" = welcome ] && sleep 14 || sleep 9
+              xcrun simctl io "$UDID" screenshot "/tmp/screens/$KIND-${SHOT/:/-}.png"
+            done
+            xcrun simctl shutdown "$UDID"
+          done
+          sips -g pixelWidth -g pixelHeight /tmp/screens/*.png | grep -E "png|pixel"
+    artifacts:
+      - /tmp/screens/*.png
+      - /tmp/xcodebuild.log
+      - /tmp/screenshot-server.log
+
+  # Blind evaluation of the iOS detector on a Mac (BlindEval/, docs in windows/scripts/eval-sets/README.md). Started
+  # by hand only. The app's own detection code at the server's iOS tuning scores a small labeled set at every
+  # level, with both stage 2 models. Images are fetched into memory and dropped; the artifacts are numbers only.
+  # Needs the `blind_eval` group: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (an R2 API token with
+  # Object Read on soulair-models), HF_TOKEN (for UnsafeBench, read from the Hub's files; without it no explicit tier) and, optionally,
+  # PIXABAY_KEY (Pixabay's sets, windows/scripts/eval-sets/pixabay.json).
+  ios-blind-eval:
+    name: iOS blind evaluation
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - blind_eval
+      vars:
+        PER_CLASS: "30"              # Open Images photos per class (9 classes); 10 is quicker but too rough to decide on
+        PIXABAY_PER_CLASS: "60"      # Pixabay images per set (9 sets; needs PIXABAY_KEY in blind_eval); 0 skips them
+        SEXUAL_LIMIT: "30"           # UnsafeBench images per class (sexual, borderline); 0 skips it
+        SEXUAL_SOURCE: "lexica"      # UnsafeBench's AI images only; "all" adds its LAION-5B photos
+        # The soulair-vision add-on's weights in the bucket (plan Task 8), converted to Core ML before the build and
+        # recorded beside Vision's swimsuit label. Empty skips it (and the PyTorch install, about 5 minutes).
+        SOULAIR_VISION_HEAD: "train/soulair-vision-head-52695370ee.safetensors"
+        SOULAIR_VISION_HEAD_SHA256: "52695370ee92df6854480dcd646978433c3feec3e131a33ef188bd69c5ea1d19"
+      xcode: "27.0"
+    scripts:
+      - name: Ensure XcodeGen is available
+        script: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Models and tuning from the server's bucket
+        script: |
+          python3 scripts/blind-eval-ios.py fetch "$CM_BUILD_DIR/blind-eval/models"
+      - name: The soulair-vision add-on as Core ML
+        script: |
+          #!/bin/bash
+          set -e
+          if [ -z "${SOULAIR_VISION_HEAD:-}" ]; then echo "No SOULAIR_VISION_HEAD: soulair-vision skipped"; exit 0; fi
+          MODELS="$CM_BUILD_DIR/blind-eval/models"
+          python3 scripts/blind-eval-ios.py fetch-object "$SOULAIR_VISION_HEAD" "$MODELS/soulair-vision-head.safetensors" \
+            "$SOULAIR_VISION_HEAD_SHA256"
+          command -v uv >/dev/null 2>&1 || brew install uv
+          VENV="$CM_BUILD_DIR/blind-eval/coreml-venv"
+          uv venv --python 3.12 "$VENV"
+          # The versions that converted Freepik (docs/LEARNINGS.md); torchvision from the same index as torch. NumPy
+          # below 2.4: from 2.4 int() of a one-element array is an error, and coremltools 9.0's converter does that.
+          uv pip install --python "$VENV/bin/python" torch==2.14.1 torchvision==0.29.1 timm==1.0.30 coremltools==9.0 \
+            numpy==2.3.5 huggingface_hub safetensors pillow
+          "$VENV/bin/python" scripts/export-soulair-vision-coreml.py "$MODELS/soulair-vision-head.safetensors" \
+            "$MODELS/SoulairVision.mlpackage"
+      - name: List the images (URLs only)
+        script: |
+          #!/bin/bash
+          set -e
+          LIST="$CM_BUILD_DIR/blind-eval/list.tsv"
+          OPEN_IMAGES="windows/scripts/eval-sets/openimages-seed1.tsv"
+          ARGS=(--tsv "$OPEN_IMAGES" --per-class "$PER_CLASS")
+          # UnsafeBench (the explicit tier) joins in the scoring step: it's served from memory while BlindEval runs.
+          # Pixabay's sets (windows/scripts/eval-sets/pixabay.json): cooking video frames, men's swimwear, people,
+          # beach, fitness. PIXABAY_KEY comes from the blind_eval group; the script never prints it.
+          if [ -n "${PIXABAY_KEY:-}" ] && [ "${PIXABAY_PER_CLASS:-0}" != "0" ]; then
+            python3 windows/scripts/eval-sets/pixabay-list.py windows/scripts/eval-sets/pixabay.json \
+              "$CM_BUILD_DIR/blind-eval/pixabay.tsv"
+            ARGS+=(--tsv "$CM_BUILD_DIR/blind-eval/pixabay.tsv" --per-class "$PIXABAY_PER_CLASS")
+          else
+            echo "No PIXABAY_KEY: Pixabay skipped"
+          fi
+          python3 scripts/blind-eval-ios.py list "$LIST" "${ARGS[@]}"
+      - name: Build BlindEval
+        script: |
+          cd BlindEval
+          xcodegen generate
+          xcodebuild -project BlindEval.xcodeproj -target BlindEval -configuration Release \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES SYMROOT="$CM_BUILD_DIR/blind-eval/build" -quiet build
+      - name: Score
+        script: |
+          #!/bin/bash
+          set -e
+          mkdir -p "$CM_BUILD_DIR/blind-eval-out"
+          # UnsafeBench, the explicit tier: read from the dataset's files on the Hub (not the dataset viewer, which
+          # failed for days), kept in memory and served on 127.0.0.1 for this step only
+          # (windows/scripts/eval-sets/unsafebench-serve.py). SEXUAL_LIMIT 0 skips it.
+          if [ -n "${HF_TOKEN:-}" ] && [ "${SEXUAL_LIMIT:-0}" != "0" ]; then
+            command -v uv >/dev/null 2>&1 || brew install uv
+            UB="$CM_BUILD_DIR/blind-eval/unsafebench.tsv"
+            uv run --no-project --python 3.12 --with pyarrow python windows/scripts/eval-sets/unsafebench-serve.py \
+              "$UB" --per-class "$SEXUAL_LIMIT" --source "${SEXUAL_SOURCE:-lexica}" &
+            SERVER=$!
+            trap 'kill $SERVER 2>/dev/null || true' EXIT
+            while [ ! -f "$UB" ]; do
+              kill -0 "$SERVER" 2>/dev/null || { echo "unsafebench-serve.py stopped (above)"; exit 1; }
+              sleep 2
+            done
+            cat "$UB" >> "$CM_BUILD_DIR/blind-eval/list.tsv"
+          else
+            echo "No HF_TOKEN, or SEXUAL_LIMIT 0: UnsafeBench skipped"
+          fi
+          "$CM_BUILD_DIR/blind-eval/build/Release/BlindEval.app/Contents/MacOS/BlindEval" \
+            --list "$CM_BUILD_DIR/blind-eval/list.tsv" --models "$CM_BUILD_DIR/blind-eval/models" \
+            --out "$CM_BUILD_DIR/blind-eval-out/ios-results.jsonl" --table "$CM_BUILD_DIR/blind-eval-out/ios-table.md"
+      - name: iOS with and without the soulair-vision add-on
+        script: |
+          python3 scripts/blind-eval-ios-compare.py "$CM_BUILD_DIR/blind-eval-out/ios-results.jsonl" \
+            | tee "$CM_BUILD_DIR/blind-eval-out/ios-vision-compare.md"
+
+    artifacts:
+      - blind-eval-out/*.jsonl
+      - blind-eval-out/*.md
+
+  # The soulair-vision add-on as a downloadable iOS model (docs/superpowers/plans/2026-10-25-ios-soulair-vision.md,
+  # Task 1). Started by hand. Converts Marqo with the add-on to Core ML, checks it against the Windows model and
+  # PyTorch, and packs it for the server's `soulair-vision` slot; the artifact is uploaded to R2 by hand (server
+  # README). Needs the `blind_eval` group's R2 read token for the add-on's weights.
+  soulair-vision-coreml:
+    name: soulair-vision model for iOS
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - blind_eval
+      vars:
+        SOULAIR_VISION_HEAD: "train/soulair-vision-head-52695370ee.safetensors"
+        SOULAIR_VISION_HEAD_SHA256: "52695370ee92df6854480dcd646978433c3feec3e131a33ef188bd69c5ea1d19"
+      xcode: "27.0"
+    scripts:
+      - name: Convert and pack
+        script: |
+          #!/bin/bash
+          set -e
+          OUT="$CM_BUILD_DIR/soulair-vision-out"
+          mkdir -p "$OUT"
+          python3 scripts/blind-eval-ios.py fetch-object "$SOULAIR_VISION_HEAD" "$OUT/soulair-vision-head.safetensors" \
+            "$SOULAIR_VISION_HEAD_SHA256"
+          command -v uv >/dev/null 2>&1 || brew install uv
+          VENV="$CM_BUILD_DIR/coreml-venv"
+          uv venv --python 3.12 "$VENV"
+          # As in ios-blind-eval: NumPy below 2.4 for coremltools 9.0 (docs/LEARNINGS.md).
+          uv pip install --python "$VENV/bin/python" torch==2.14.1 torchvision==0.29.1 timm==1.0.30 coremltools==9.0 \
+            numpy==2.3.5 huggingface_hub safetensors pillow
+          "$VENV/bin/python" scripts/export-soulair-vision-coreml.py "$OUT/soulair-vision-head.safetensors" \
+            "$OUT/SoulairVision.mlpackage"
+          # The add-on's version is its weights' (the first 10 of their SHA-256), as the export names it.
+          VERSION="${SOULAIR_VISION_HEAD_SHA256:0:10}"
+          python3 scripts/pack-model.py "$OUT/SoulairVision.mlpackage" SoulairVision "$VERSION" \
+            "$OUT/SoulairVision-$VERSION.soulairmodel" | tee "$OUT/SoulairVision-$VERSION.json"
+          rm -rf "$OUT/SoulairVision.mlpackage" "$OUT/soulair-vision-head.safetensors"
+
+    artifacts:
+      - soulair-vision-out/*.soulairmodel
+      - soulair-vision-out/*.json
+
+  # The Safari layout only (BlindEval --safari-only): the image downsampled as the Safari handler does, stage 1 with
+  # the Marqo check, no stage 2. Started by hand; much shorter than ios-blind-eval: no stage 2 models, and the
+  # soulair-vision model comes built from its server slot instead of being converted again.
+  ios-blind-eval-safari:
+    name: iOS blind evaluation (Safari only)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - blind_eval
+      vars:
+        PER_CLASS: "30"              # Open Images photos per class (9 classes)
+        PIXABAY_PER_CLASS: "100"     # Pixabay images per set (9 sets; needs PIXABAY_KEY in blind_eval); 0 skips them
+        SEXUAL_LIMIT: "150"          # UnsafeBench images per class (sexual, borderline); 0 skips it. 150: no miss
+                                     # in 149 is what shows a rule keeps 98% of the catches (30 can't tell 90 from 97)
+        SEXUAL_SOURCE: "lexica"      # UnsafeBench's AI images only; "all" adds its LAION-5B photos
+      xcode: "27.0"
+    scripts:
+      - name: Ensure XcodeGen is available
+        script: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Tuning and the soulair-vision model from the server's bucket
+        script: |
+          python3 scripts/blind-eval-ios.py fetch "$CM_BUILD_DIR/blind-eval/models" --slots soulair-vision
+      - name: List the images (URLs only)
+        script: |
+          #!/bin/bash
+          set -e
+          LIST="$CM_BUILD_DIR/blind-eval/list.tsv"
+          OPEN_IMAGES="windows/scripts/eval-sets/openimages-seed1.tsv"
+          ARGS=(--tsv "$OPEN_IMAGES" --per-class "$PER_CLASS")
+          # UnsafeBench (the explicit tier) joins in the scoring step: it's served from memory while BlindEval runs.
+          # Pixabay's sets (windows/scripts/eval-sets/pixabay.json): cooking video frames, men's swimwear, people,
+          # beach, fitness. PIXABAY_KEY comes from the blind_eval group; the script never prints it.
+          if [ -n "${PIXABAY_KEY:-}" ] && [ "${PIXABAY_PER_CLASS:-0}" != "0" ]; then
+            python3 windows/scripts/eval-sets/pixabay-list.py windows/scripts/eval-sets/pixabay.json \
+              "$CM_BUILD_DIR/blind-eval/pixabay.tsv"
+            ARGS+=(--tsv "$CM_BUILD_DIR/blind-eval/pixabay.tsv" --per-class "$PIXABAY_PER_CLASS")
+          else
+            echo "No PIXABAY_KEY: Pixabay skipped"
+          fi
+          python3 scripts/blind-eval-ios.py list "$LIST" "${ARGS[@]}"
+      - name: Build BlindEval
+        script: |
+          cd BlindEval
+          xcodegen generate
+          xcodebuild -project BlindEval.xcodeproj -target BlindEval -configuration Release \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES SYMROOT="$CM_BUILD_DIR/blind-eval/build" -quiet build
+      - name: Score Safari
+        script: |
+          #!/bin/bash
+          set -e
+          mkdir -p "$CM_BUILD_DIR/blind-eval-out"
+          # UnsafeBench, the explicit tier: read from the dataset's files on the Hub (not the dataset viewer, which
+          # failed for days), kept in memory and served on 127.0.0.1 for this step only
+          # (windows/scripts/eval-sets/unsafebench-serve.py). SEXUAL_LIMIT 0 skips it.
+          if [ -n "${HF_TOKEN:-}" ] && [ "${SEXUAL_LIMIT:-0}" != "0" ]; then
+            command -v uv >/dev/null 2>&1 || brew install uv
+            UB="$CM_BUILD_DIR/blind-eval/unsafebench.tsv"
+            uv run --no-project --python 3.12 --with pyarrow python windows/scripts/eval-sets/unsafebench-serve.py \
+              "$UB" --per-class "$SEXUAL_LIMIT" --source "${SEXUAL_SOURCE:-lexica}" &
+            SERVER=$!
+            trap 'kill $SERVER 2>/dev/null || true' EXIT
+            while [ ! -f "$UB" ]; do
+              kill -0 "$SERVER" 2>/dev/null || { echo "unsafebench-serve.py stopped (above)"; exit 1; }
+              sleep 2
+            done
+            cat "$UB" >> "$CM_BUILD_DIR/blind-eval/list.tsv"
+          else
+            echo "No HF_TOKEN, or SEXUAL_LIMIT 0: UnsafeBench skipped"
+          fi
+          "$CM_BUILD_DIR/blind-eval/build/Release/BlindEval.app/Contents/MacOS/BlindEval" --safari-only \
+            --list "$CM_BUILD_DIR/blind-eval/list.tsv" --models "$CM_BUILD_DIR/blind-eval/models" \
+            --out "$CM_BUILD_DIR/blind-eval-out/ios-safari-results.jsonl" \
+            --table "$CM_BUILD_DIR/blind-eval-out/ios-safari-table.md"
+      - name: Safari by Marqo check
+        script: |
+          python3 scripts/blind-eval-ios-compare.py "$CM_BUILD_DIR/blind-eval-out/ios-safari-results.jsonl" \
+            | tee "$CM_BUILD_DIR/blind-eval-out/ios-safari-compare.md"
+
+    artifacts:
+      - blind-eval-out/*.jsonl
+      - blind-eval-out/*.md
+
+  # Sunshine for Mac (mac/, docs/superpowers/specs/2026-12-07-mac-client-design.md): an unsigned compile of the
+  # Mac app, any branch, started by hand or through the API. It never touches the iOS project or its signing.
+  mac-check:
+    name: Mac compile check
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: "27.0"
+    scripts:
+      - name: Ensure XcodeGen is available
+        script: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate the Mac project
+        script: |
+          cd mac
+          xcodegen generate
+      - name: Build for macOS (unsigned)
+        script: |
+          cd mac
+          set -o pipefail
+          if ! xcodebuild build \
+            -project SunshineMac.xcodeproj \
+            -scheme Sunshine \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO > /tmp/xcodebuild-mac.log 2>&1; then
+            grep -E "error:|fatal error|Command SwiftCompile failed|Stack dump:" /tmp/xcodebuild-mac.log | sort -u | head -80 | cut -c1-600
+            exit 1
+          fi
+          grep -cE "warning:" /tmp/xcodebuild-mac.log | xargs echo "Warnings:"
+          echo "BUILD SUCCEEDED"
+    artifacts:
+      - /tmp/xcodebuild-mac.log
+
+  # The Mac app as a notarized download (the owner's choice, Dec 7: Developer ID first, the Mac App Store later).
+  # Started by hand or through the API; the DMG is the build's artifact, published to the website's /download/mac
+  # (R2 soulair-models downloads/Sunshine.dmg) from a session. Needs the Developer ID Application certificate, made
+  # from CERTIFICATE_PRIVATE_KEY the first time (`--create`), and notarizes with the integration's API key.
+  mac-release:
+    name: Mac release (Developer ID, notarized)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Codemagic CI
+    environment:
+      groups:
+        - app_store_credentials
+      xcode: "27.0"
+    scripts:
+      - name: Ensure XcodeGen is available
+        script: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Set up Developer ID signing
+        script: |
+          keychain initialize
+          for id in com.graftedsoftware.sunshine com.graftedsoftware.sunshine.safari; do
+            app-store-connect bundle-ids list --bundle-id-identifier "$id" --strict-match-identifier || true
+            app-store-connect fetch-signing-files "$id" \
+              --platform MAC_OS \
+              --type MAC_APP_DIRECT \
+              --create || { echo "No Developer ID certificate for CERTIFICATE_PRIVATE_KEY: run mac-developer-id-csr"; exit 1; }
+          done
+          keychain add-certificates
+          security find-identity -v -p codesigning | grep "Developer ID Application" | sed 's/[0-9A-F]\{40\}/<hash>/'
+      - name: Generate the Mac project
+        script: |
+          cd mac
+          xcodegen generate
+          xcode-project use-profiles --project SunshineMac.xcodeproj --export-options-plist /tmp/mac-export.plist
+          # use-profiles calls a Developer ID profile "enterprise"; Xcode's export wants developer-id.
+          plutil -replace method -string developer-id /tmp/mac-export.plist
+          plutil -p /tmp/mac-export.plist
+      - name: Archive and export
+        script: |
+          cd mac
+          set -o pipefail
+          if ! xcodebuild archive \
+            -project SunshineMac.xcodeproj \
+            -scheme Sunshine \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -archivePath /tmp/Sunshine.xcarchive \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" > /tmp/xcodebuild-mac.log 2>&1; then
+            grep -E "error:|fatal error|Command SwiftCompile failed|Stack dump:" /tmp/xcodebuild-mac.log | sort -u | head -80 | cut -c1-600
+            exit 1
+          fi
+          xcodebuild -exportArchive \
+            -archivePath /tmp/Sunshine.xcarchive \
+            -exportOptionsPlist /tmp/mac-export.plist \
+            -exportPath /tmp/mac-export
+          codesign --verify --deep --strict --verbose=2 /tmp/mac-export/Sunshine.app
+          codesign -d --entitlements - /tmp/mac-export/Sunshine.app/Contents/PlugIns/SafariExtension.appex
+      - name: Notarize and make the DMG
+        script: |
+          set -e
+          KEY=/tmp/asc-key.p8
+          python3 scripts/asc-key-pem.py "$KEY"
+          AUTH=(--key "$KEY" --key-id "$APP_STORE_CONNECT_KEY_IDENTIFIER" --issuer "$APP_STORE_CONNECT_ISSUER_ID")
+          cd /tmp/mac-export
+          ditto -c -k --keepParent Sunshine.app Sunshine.zip
+          xcrun notarytool submit Sunshine.zip "${AUTH[@]}" --wait --output-format json | tee /tmp/notary-app.json
+          grep -q '"status" *: *"Accepted"' /tmp/notary-app.json || { xcrun notarytool log "$(plutil -extract id raw /tmp/notary-app.json)" "${AUTH[@]}"; exit 1; }
+          xcrun stapler staple Sunshine.app
+          mkdir -p dmg && cp -R Sunshine.app dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname Sunshine -srcfolder dmg -ov -format UDZO /tmp/Sunshine.dmg
+          IDENTITY=$(security find-identity -v -p codesigning | grep -o '"Developer ID Application[^"]*"' | head -1 | tr -d '"')
+          codesign --sign "$IDENTITY" --timestamp /tmp/Sunshine.dmg
+          xcrun notarytool submit /tmp/Sunshine.dmg "${AUTH[@]}" --wait --output-format json | tee /tmp/notary-dmg.json
+          grep -q '"status" *: *"Accepted"' /tmp/notary-dmg.json
+          xcrun stapler staple /tmp/Sunshine.dmg
+          spctl -a -t open --context context:primary-signature -v /tmp/Sunshine.dmg
+          rm -f "$KEY"
+          shasum -a 256 /tmp/Sunshine.dmg
+    artifacts:
+      - /tmp/Sunshine.dmg
+      - /tmp/xcodebuild-mac.log
+
+  # Once: a certificate signing request from CERTIFICATE_PRIVATE_KEY, for the account holder to upload at
+  # developer.apple.com (Certificates, +, Developer ID Application). Apple lets only the account holder make a
+  # Developer ID certificate; the API key can't. After that, mac-release finds the certificate by its key.
+  mac-developer-id-csr:
+    name: Mac Developer ID certificate request
+    max_build_duration: 10
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - app_store_credentials
+    scripts:
+      - name: Make the request
+        script: |
+          set -e
+          KEY=/tmp/cert-key.pem
+          echo "$CERTIFICATE_PRIVATE_KEY" > "$KEY"
+          openssl req -new -key "$KEY" -subj "/CN=Grafted Software/O=Grafted Software/C=US" \
+            -out /tmp/DeveloperID.certSigningRequest
+          rm -f "$KEY"
+          openssl req -in /tmp/DeveloperID.certSigningRequest -noout -subject
+    artifacts:
+      - /tmp/DeveloperID.certSigningRequest

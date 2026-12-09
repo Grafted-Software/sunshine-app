@@ -1,0 +1,113 @@
+{
+  "version": "2026-12-07.1 windows built-in defaults",
+  "sampleIntervalSeconds": 5,
+  "episodeWindowSeconds": 120,
+  "stage2": {
+    "mode": "flags",
+    "model": "freepik",
+    "marqoGate": 0.15,
+    "skinGate": 0.35,
+    "perMinute": 6,
+    "keepLoadedSeconds": 150,
+    "backoffMarqoHits": false,
+    "urgentNeedsBoth": true,
+    "neutralOverrules": true,
+    "neutralOverrulesFrom": 0.95,
+    "explicitMarqoFloor": 0.15
+  },
+  "ocr": {
+    "intervalSeconds": 30,
+    "afterTitleSeconds": 10
+  },
+  "windowCheckSeconds": 30,
+  "urgentNeedsTwoCaptures": true,
+  "reviewNeedsTwoCaptures": true,
+  "nextCaptureConfirms": true,
+  "stage1": {
+    "soulairVision": true
+  },
+  "levels": {
+    "low": {
+      "digest": 0.75,
+      "urgent": 0.95
+    },
+    "medium": {
+      "digest": 0.6,
+      "urgent": 0.9,
+      "suggestiveDigest": 0.2,
+      "suggestiveUrgent": 0.35,
+      "soulairVisionDigest": 0.6,
+      "soulairVisionUrgent": 0.8
+    },
+    "high": {
+      "digest": 0.6,
+      "urgent": 0.8,
+      "suggestiveDigest": 0.1,
+      "suggestiveUrgent": 0.25,
+      "soulairVisionDigest": 0.6,
+      "soulairVisionUrgent": 0.8,
+      "soulairVisionRevealingDigest": 0.75,
+      "soulairVisionRevealingUrgent": 0.9
+    }
+  },
+  "keywords": {
+    "explicit": [
+      "porn*",
+      "nsfw",
+      "hentai",
+      "onlyfans",
+      "camgirl*",
+      "nudes",
+      "xxx video*",
+      "xxx movie*",
+      "xxx pic*",
+      "xxx photo*",
+      "xxx cam*",
+      "xxx tube*",
+      "xxx sex",
+      "free xxx"
+    ],
+    "context": [
+      "sex video*",
+      "sex tape*",
+      "sex cam*",
+      "sex chat*",
+      "sex movie*",
+      "sex clip*",
+      "sex pic*",
+      "sex photo*",
+      "sex stor*",
+      "sex dating",
+      "sex doll*",
+      "free sex",
+      "live sex",
+      "hot sex",
+      "amateur sex",
+      "nude photo*",
+      "nude pic*",
+      "nude video*",
+      "nude selfie*",
+      "nude girl*",
+      "nude wom*",
+      "nude model*",
+      "nude beach*",
+      "nude scene*",
+      "naked girl*",
+      "naked wom*",
+      "naked photo*",
+      "naked pic*",
+      "naked video*",
+      "naked selfie*",
+      "naked cam*",
+      "escort service*",
+      "escort agenc*",
+      "escort girl*",
+      "female escort*",
+      "male escort*",
+      "independent escort*",
+      "escorts near",
+      "escort near"
+    ],
+    "needSupport": true
+  }
+}

@@ -1,0 +1,42 @@
+# XcodeGen spec for the Mac blind evaluation tool (Codemagic workflow `ios-blind-eval`). Its own project, so the
+# iOS app's project and build never see it. It compiles the app's own detection code (Core, and stage 2 from
+# App/Detection) for macOS, so the scores are the app's. Run `xcodegen generate` in this folder.
+name: BlindEval
+options:
+  minimumXcodeGenVersion: 2.38.0
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+
+targets:
+  BlindEval:
+    # An app bundle rather than a command-line tool, so NSFW.mlmodel and the keyword lists are resources in a
+    # bundle, where the app's code looks for them. It has no window: it runs from main.swift and exits.
+    type: application
+    platform: macOS
+    # NSAllowsLocalNetworking: plain http to 127.0.0.1, where unsafebench-serve.py serves UnsafeBench from memory.
+    info:
+      path: Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    deploymentTarget: "15.0"
+    sources:
+      - Sources
+      - path: ../Core
+      - path: ../App/Detection/Stage2Classifier.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.graftedsoftware.sunshine.blindeval
+        PRODUCT_NAME: BlindEval
+        GENERATE_INFOPLIST_FILE: YES
+        # The App Group log has no entitlement here (CaptureLog).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) BLIND_EVAL"
+        # Signed to run locally: never distributed.
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        ENABLE_HARDENED_RUNTIME: NO

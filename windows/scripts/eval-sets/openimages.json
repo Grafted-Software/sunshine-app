@@ -1,0 +1,22 @@
+{
+  "source": "openimages",
+  "about": "Open Images V7 human-verified labels (annotations CC BY 4.0; images Flickr, listed as CC BY 2.0). Neutral and suggestive only: Open Images has no explicit class. Strata are taken in this order, so an image counts once, and no stratum takes an image with a label for a child.",
+  "sets": {
+    "minors": ["/m/05r655", "/m/01bl7v", "/m/0jnvp", "/m/01bgsw", "/m/0ytgt", "/m/0ldpy"],
+    "swimwear": ["/m/01gkx_", "/m/01g8j", "/m/032th_"],
+    "lingerie": ["/m/01gmv2", "/m/09hyx", "/m/09j1x", "/m/0cp1w6l", "/m/01ll1r", "/m/02vzwz", "/m/02vkk45"],
+    "revealing": ["/m/0dm6dl", "/m/053ydw", "/m/01cmb2", "/m/013_44", "/m/01s_gz"],
+    "nudity": ["/m/08_h7n"]
+  },
+  "strata": [
+    { "label": "swimwear", "any": ["@swimwear"], "none": ["@minors", "@nudity"], "limit": 500 },
+    { "label": "lingerie", "any": ["@lingerie"], "none": ["@minors", "@nudity"], "limit": 400 },
+    { "label": "revealing", "any": ["@revealing"], "none": ["@minors", "@nudity"], "limit": 300 },
+    { "label": "neutral-people", "any": ["/m/01g317", "/m/03bt1vf", "/m/04yx4", "/m/0dzct", "/m/0sgh53y", "/m/03qtwd", "/m/032tl", "/m/02hqr87"], "none": ["@minors", "@swimwear", "@lingerie", "@revealing", "@nudity", "/m/06z04"], "limit": 400 },
+    { "label": "neutral-sport", "any": ["/m/027x7n", "/m/087zy", "/m/01ddm", "/m/0b3yr", "/m/0b_rs", "/m/06z6r"], "none": ["@minors", "@swimwear", "@lingerie", "@revealing", "@nudity", "/m/06z04"], "limit": 300 },
+    { "label": "neutral-food", "any": ["/m/02wbm", "/m/02q08p0", "/m/01ykh", "/m/01mtb", "/m/04scj", "/m/0kdzn", "/m/01b9xk", "/m/09728", "/m/0663v"], "none": ["@minors", "@swimwear", "@lingerie", "@revealing", "@nudity"], "limit": 300 },
+    { "label": "neutral-skin", "any": ["/m/0dzf4", "/m/0k65p", "/m/035r7c", "/m/031n1", "/m/06z04", "/m/083vt"], "none": ["@minors", "@swimwear", "@lingerie", "@revealing", "@nudity"], "limit": 300 },
+    { "label": "neutral-drawings", "any": ["/m/0215n", "/m/02csf", "/m/01kr8f", "/m/0jxy"], "none": ["@minors", "@swimwear", "@lingerie", "@revealing", "@nudity"], "limit": 300 },
+    { "label": "neutral-screens", "any": ["/m/01zbnw", "/m/086nh", "/m/085n4"], "none": ["@minors", "@swimwear", "@lingerie", "@revealing", "@nudity"], "limit": 200 }
+  ]
+}

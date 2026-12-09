@@ -1,0 +1,12 @@
+target/
+models/*.onnx
+models/*.whl
+models/*.tmp
+onnxruntime/
+__pycache__/
+dist/
+.venv-models/
+eval/
+onnxruntime-dml/
+scripts/train-suggestive/.venv/
+scripts/train-suggestive/__pycache__/

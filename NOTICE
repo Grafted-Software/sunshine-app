@@ -1,0 +1,17 @@
+Sunshine
+Copyright 2026 Grafted Software
+
+This product is licensed under the Apache License, Version 2.0 (LICENSE).
+"Sunshine" and the Sunshine icon are trademarks of Grafted Software; see TRADEMARKS.md.
+
+This product includes or downloads third-party models under their own licenses:
+
+- NSFW.mlmodel from LOVOO NSFWDetector 1.1.0, Copyright (c) 2018 LOVOO GmbH, BSD 3-Clause License
+  (Core/Detection/NSFW-LICENSE.txt).
+- Marqo/nsfw-image-detection-384, Apache License 2.0, and the Sunshine vision add-on trained on it.
+- Freepik/nsfw_image_detector, Copyright (c) 2025 Freepik Company S.L., MIT License
+  (App/Detection/FreepikNSFW-LICENSE.txt).
+- GantMan/nsfw_model MobileNetV2, Copyright (c) 2020 The nsfw_model Developers, MIT License.
+
+The full notices ship in the apps (Core/Licenses/ThirdPartyNotices.txt, Settings → Licenses) and in the Windows
+installer's licenses folder (windows/models/NOTICE.md, plus ONNX Runtime's license and notices).

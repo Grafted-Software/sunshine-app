@@ -1,0 +1,111 @@
+# XcodeGen spec for Sunshine for Mac (docs/superpowers/specs/2026-12-07-mac-client-design.md). Its own project, so the
+# iOS app's project and Codemagic builds never see it. Run `xcodegen generate` in this folder. Codemagic workflow
+# `mac-check` compiles it unsigned.
+name: SunshineMac
+options:
+  minimumXcodeGenVersion: 2.38.0
+  createIntermediateGroups: true
+  deploymentTarget:
+    macOS: "15.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    MARKETING_VERSION: "0.1.1"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Sunshine:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - Sources
+      - Assets.xcassets
+      # Shared with iOS: detection, sync, defaults and logging (Core), the sign-in and sync queue (App/Sync), the
+      # launch flags (Shared/CaptureLaunch.swift) and the error copy.
+      - path: ../Core
+      - path: ../Shared/CaptureLaunch.swift
+      - path: ../App/Sync
+      - path: ../App/Theme/ErrorCopy.swift
+      # Screen share's scoring and the models it downloads, as iOS has them.
+      - path: ../App/Capture/FrameScorer.swift
+      - path: ../App/Capture/ContentWarning.swift
+      - path: ../App/Detection/Stage2Classifier.swift
+      - path: ../App/Detection/Stage2ModelStore.swift
+      # The intro's sunrise and Home's Bible verses (the user's own copy), SwiftUI only.
+      - path: ../App/Views/SunriseScene.swift
+      - path: ../App/Views/IntroTimeline.swift
+      - path: ../App/Views/VerseText.swift
+    dependencies:
+      - target: SafariExtension
+    entitlements:
+      path: Sunshine.entitlements
+      properties:
+        # Developer ID, not sandboxed (the design's "Distribution"). The App Group carries the token, defaults and
+        # console log, shared with the Safari extension; on the Mac it's the team ID plus a name (CaptureIDs).
+        com.apple.security.application-groups:
+          - 75JK4JUR43.com.graftedsoftware.sunshine
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Sunshine
+        CFBundleName: Sunshine
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.graftedsoftware.sunshine
+            CFBundleURLSchemes:
+              - sunshine
+        LSApplicationCategoryType: public.app-category.lifestyle
+        LSMinimumSystemVersion: "15.0"
+        # A menu bar app: no Dock icon. The window opens from the menu bar, at first launch and while signed out.
+        LSUIElement: true
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSHumanReadableCopyright: Grafted Software
+        NSScreenCaptureUsageDescription: Sunshine checks your screen for explicit content and tells your accountability partners.
+        SunshineManagedURL: https://sunshine.graftedsoftware.com
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.graftedsoftware.sunshine
+        PRODUCT_NAME: Sunshine
+        GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: 75JK4JUR43
+        CODE_SIGN_IDENTITY: "Developer ID Application"
+
+  # The iOS Safari extension, built for macOS: the same handler, scripts and Core. Embedded in Sunshine.app. A Mac app
+  # extension must be sandboxed; it reaches the server (network.client) and shares the App Group's defaults and keychain
+  # with the app.
+  SafariExtension:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: ../Safari
+        excludes:
+          - SafariExtension.entitlements
+      - path: ../Core
+    entitlements:
+      path: SafariExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.application-groups:
+          - 75JK4JUR43.com.graftedsoftware.sunshine
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.graftedsoftware.sunshine.safari
+        PRODUCT_NAME: SafariExtension
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ../Safari/Info.plist
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: 75JK4JUR43
+        CODE_SIGN_IDENTITY: "Developer ID Application"
+        SKIP_INSTALL: YES

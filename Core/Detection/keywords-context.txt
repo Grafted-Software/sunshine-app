@@ -1,0 +1,47 @@
+# Ambiguous: a match counts only at the start of the address bar's domain
+# or when the image score is 0.30 or more, in a search too.
+# One word or phrase per line, matched whole; a trailing * matches a word start.
+# A phrase's words follow each other with any space between, and run together
+# or with a hyphen in the domain ("escortservice.com", "sexstories.com").
+# Dec 5 (owner): every word here is a pair. On its own each has an everyday
+# sense: a presidential escort, "Sex: Female" on a pet listing, "sexual
+# harassment" in the news, nude lipstick, the naked eye.
+sex video*
+sex tape*
+sex cam*
+sex chat*
+sex movie*
+sex clip*
+sex pic*
+sex photo*
+sex stor*
+sex dating
+sex doll*
+free sex
+live sex
+hot sex
+amateur sex
+nude photo*
+nude pic*
+nude video*
+nude selfie*
+nude girl*
+nude wom*
+nude model*
+nude beach*
+nude scene*
+naked girl*
+naked wom*
+naked photo*
+naked pic*
+naked video*
+naked selfie*
+naked cam*
+escort service*
+escort agenc*
+escort girl*
+female escort*
+male escort*
+independent escort*
+escorts near
+escort near

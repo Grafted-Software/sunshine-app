@@ -1,0 +1,81 @@
+"""Exports Marqo with the trained head (head.pt) as one ONNX file for the Windows client:
+  output 0 "probs":      [P(nsfw), P(sfw)], unchanged, so agents before the head keep working;
+  output 1 "suggestive": [swimwear, underwear, revealing], the head's probabilities.
+Checks both outputs against PyTorch, and output 0 against the shipped Marqo (..\\..\\models\\marqo-nsfw-384.onnx)
+when it's there. Prints the file's size and SHA-256, and the manifest entry for the server's win-marqo slot.
+
+Usage: python export.py [--out ..\\..\\models\\marqo-soulair-384.onnx]
+"""
+import argparse
+import hashlib
+import json
+import os
+
+import numpy as np
+import onnxruntime as ort
+import timm
+import torch
+
+from common import SIZE, data_dir
+from features import load_marqo
+from train import make
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MODELS = os.path.join(HERE, "..", "..", "models")
+
+
+class WithHead(torch.nn.Module):
+    def __init__(self, marqo, head):
+        super().__init__()
+        self.marqo, self.head = marqo, head
+
+    def forward(self, x):
+        pooled = self.marqo.forward_head(self.marqo.forward_features(x), pre_logits=True)
+        return torch.softmax(self.marqo.head(pooled), dim=-1), torch.sigmoid(self.head(pooled))
+
+
+def fixtures():
+    g = torch.linspace(-1.5, 1.5, SIZE)
+    gradient = torch.stack([g[None, :].expand(SIZE, SIZE), g[:, None].expand(SIZE, SIZE), -g[None, :].expand(SIZE, SIZE)])
+    noise = torch.from_numpy(np.random.default_rng(7).standard_normal((3, SIZE, SIZE)).astype(np.float32))
+    return [gradient, noise]
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--out", default=os.path.join(MODELS, "marqo-soulair-384.onnx"))
+    a = p.parse_args()
+    timm.layers.set_fused_attn(False)
+    saved = torch.load(os.path.join(data_dir(), "head.pt"), weights_only=False)
+    head = make(saved["kind"])
+    head.load_state_dict(saved["state"])
+    model = WithHead(load_marqo(), head.eval()).eval()
+    with torch.no_grad():
+        torch.onnx.export(model, torch.zeros(1, 3, SIZE, SIZE), a.out, input_names=["image"],
+                          output_names=["probs", "suggestive"], opset_version=17, dynamo=False)
+
+    session = ort.InferenceSession(a.out, providers=["CPUExecutionProvider"])
+    shipped_path = os.path.join(MODELS, "marqo-nsfw-384.onnx")
+    shipped = ort.InferenceSession(shipped_path, providers=["CPUExecutionProvider"]) if os.path.exists(shipped_path) else None
+    worst = 0.0
+    with torch.no_grad():
+        for x in fixtures():
+            want_probs, want_sug = (t.numpy()[0] for t in model(x[None]))
+            got_probs, got_sug = session.run(None, {"image": x[None].numpy()})
+            worst = max(worst, float(np.abs(want_probs - got_probs[0]).max()), float(np.abs(want_sug - got_sug[0]).max()))
+            if shipped is not None:
+                old = shipped.run(None, {"image": x[None].numpy()})[0][0]
+                worst = max(worst, float(np.abs(old - got_probs[0]).max()))
+    if worst > 1e-4:
+        raise SystemExit(f"the export doesn't match ({worst})")
+    data = open(a.out, "rb").read()
+    sha = hashlib.sha256(data).hexdigest()
+    name = "marqo-soulair-384"
+    print(f"{a.out}: {len(data) / 1e6:.1f} MB, matches PyTorch{' and the shipped Marqo' if shipped else ''} "
+          f"(max difference {worst:.2e}), {saved['kind']} head")
+    print("win-marqo manifest entry: " + json.dumps(
+        {"name": name, "version": sha[:10], "key": f"{name}-{sha[:10]}.onnx", "sha256": sha, "bytes": len(data)}))
+
+
+if __name__ == "__main__":
+    main()

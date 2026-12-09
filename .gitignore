@@ -1,0 +1,28 @@
+# Xcode / Swift
+DerivedData/
+build/
+*.xcodeproj/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# macOS
+.DS_Store
+
+# Core ML packages are downloaded from the server, never committed (scripts/pack-model.py)
+*.mlpackage
+
+# Codemagic / build outputs
+*.ipa
+*.dSYM.zip
+
+# Local secrets — never commit
+.env
+.env.*
+.cm-api-token
+*.p8
+
+# Scratch work (CLAUDE.md): never committed
+.superpowers/
+BlindEval/Info.plist
+*/__pycache__/

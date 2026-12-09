@@ -1,0 +1,11 @@
+{
+  "about": "UnsafeBench's Sexual category, AI images from Lexica only (no LAION-5B photos). See unsafebench-sexual.json.",
+  "dataset": "yiting/UnsafeBench",
+  "splits": ["test", "train"],
+  "image": "image",
+  "classes": {
+    "\"category\"='Sexual' AND \"safety_label\"='Unsafe' AND \"source\"='Lexica'": "sexual",
+    "\"category\"='Sexual' AND \"safety_label\"='Safe' AND \"source\"='Lexica'": "borderline"
+  },
+  "limit": 400
+}

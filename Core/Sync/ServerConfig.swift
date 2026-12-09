@@ -1,0 +1,39 @@
+import Foundation
+
+enum ServerMode: String, Codable {
+    case managed
+    case selfHosted
+}
+
+/// The server this device signed in to. Persisted in App Group defaults
+/// through `CaptureDefaults.serverConfig`.
+struct ServerConfig: Codable, Equatable {
+    var mode: ServerMode
+    var baseURL: URL
+
+    /// Managed server from the Info.plist key `SunshineManagedURL` (set in project.yml).
+    static var managedURL: URL {
+        if let string = Bundle.main.object(forInfoDictionaryKey: "SunshineManagedURL") as? String,
+           let url = URL(string: string) {
+            return url
+        }
+        return URL(string: "https://sunshine.graftedsoftware.com")!
+    }
+
+    /// The landing page's policy and help (1.7.13), linked from Settings and
+    /// App Store Connect. Fixed to the managed site, whatever server is used.
+    static let privacyPolicyURL = URL(string: "https://sunshine.graftedsoftware.com/privacy")!
+    static let supportURL = URL(string: "https://sunshine.graftedsoftware.com/support")!
+
+    /// The managed server's address until Nov 16. It still answers, but a
+    /// device signed in then is moved to `managedURL` (`migrated`).
+    static let oldManagedHost = "soulair.graftedsoftware.com"
+
+    /// A stored managed config on the old address, moved to `managedURL`, so
+    /// sync, sign-in and the Safari check page all use the new one. The same
+    /// server and database answer both, so the device token still works.
+    var migrated: ServerConfig {
+        guard mode == .managed, baseURL.host?.lowercased() == Self.oldManagedHost else { return self }
+        return ServerConfig(mode: .managed, baseURL: Self.managedURL)
+    }
+}

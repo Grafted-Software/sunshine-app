@@ -1,0 +1,366 @@
+import DeviceActivity
+import FamilyControls
+import Foundation
+import ManagedSettings
+
+/// What happens to the monitored apps while the phone is locked and the share is
+/// paused (1.7.1, Developer only, off by default). Built to find out whether a
+/// video app's background audio can keep playing through a lock while the
+/// shield is still sure to be back before the app can be seen again.
+///
+/// Off: the shields go up the moment the lock stops the share (shipped behaviour).
+enum LockGraceMode: String, CaseIterable {
+    /// Shield at once (shipped behaviour).
+    case off
+    /// Keep every app open for `holdSeconds`, then shield, while the app can
+    /// still run: shows whether the shield going up is what stops the audio.
+    case hold
+    /// Every monitored app stays open until unlock (and the backstop).
+    case all
+    /// Only the picked apps stay open; the rest are shielded at once.
+    case picked
+}
+
+/// The lock grace's settings and state. Everything is in the App Group, because
+/// the app and the SunshineActivityMonitor extension (the backstop) both read and
+/// end it. Compiled into both, so no Core: the App Group name and the three
+/// blocking keys mirror `CaptureIDs.appGroup` and `CaptureDefaultsKeys`, and lines
+/// go to the console log through `ShieldStart.log`.
+enum LockGrace {
+    static let storeName = ManagedSettingsStore.Name("sunshine")
+    static let activity = DeviceActivityName("sunshine.lockGrace")
+    static let event = DeviceActivityEvent.Name("sunshine.lockGrace.use")
+    /// The backstop's thresholds to try, in seconds of use of the open apps.
+    static let backstopChoices: [Int] = [15, 30, 60, 120, 300, 900]
+    static let holdChoices: ClosedRange<Int> = 5...25
+
+    private enum Keys {
+        static let mode = "lockGraceMode"
+        static let holdSeconds = "lockGraceHoldSeconds"
+        static let pickedApps = "lockGracePickedApps"
+        static let backstop = "lockGraceBackstop"
+        static let backstopSeconds = "lockGraceBackstopSeconds"
+        static let reshieldOnWake = "lockGraceReshieldOnWake"
+        static let shortcutResume = "lockGraceShortcutResume"
+        static let since = "lockGraceSince"
+        static let armed = "lockGraceBackstopArmed"
+        static let firedAt = "lockGraceBackstopFiredAt"
+        static let firedLine = "lockGraceBackstopFiredLine"
+        static let lastEnd = "lockGraceLastEnd"
+        // Mirrors of CaptureDefaultsKeys.
+        static let appBlockingEnabled = "appBlockingEnabled"
+        static let blockedApps = "blockedApps"
+        static let broadcastState = "broadcastState"
+    }
+
+    private static let appGroup = "group.com.graftedsoftware.sunshine"
+    private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
+
+    // MARK: - Settings (Developer → Lock and background audio)
+
+    static var mode: LockGraceMode {
+        get { defaults?.string(forKey: Keys.mode).flatMap(LockGraceMode.init(rawValue:)) ?? .off }
+        set { setting(Keys.mode, newValue.rawValue, log: "mode=\(newValue.rawValue)") }
+    }
+
+    /// Hold mode: seconds the shields wait after the lock. Within the ~30 s the
+    /// app may still run once the share has stopped.
+    static var holdSeconds: Int {
+        get { clamp(defaults?.object(forKey: Keys.holdSeconds) as? Int ?? 20, holdChoices) }
+        set { setting(Keys.holdSeconds, clamp(newValue, holdChoices), log: "hold=\(newValue)") }
+    }
+
+    /// Picked mode: the apps that stay open while locked (application tokens only).
+    static var pickedApps: FamilyActivitySelection {
+        get {
+            defaults?.data(forKey: Keys.pickedApps)
+                .flatMap { try? JSONDecoder().decode(FamilyActivitySelection.self, from: $0) }
+                ?? FamilyActivitySelection()
+        }
+        set {
+            defaults?.set(try? JSONEncoder().encode(newValue), forKey: Keys.pickedApps)
+            log("lock-setting picked=\(newValue.applicationTokens.count)")
+        }
+    }
+
+    /// All and picked modes: the Screen Time monitor shields again after
+    /// `backstopSeconds` of use of the open apps, even with Sunshine not running.
+    static var backstopOn: Bool {
+        get { defaults?.object(forKey: Keys.backstop) as? Bool ?? true }
+        set { setting(Keys.backstop, newValue, log: "backstop=\(newValue ? 1 : 0)") }
+    }
+
+    static var backstopSeconds: Int {
+        get {
+            let value = defaults?.object(forKey: Keys.backstopSeconds) as? Int ?? 60
+            return backstopChoices.contains(value) ? value : 60
+        }
+        set { setting(Keys.backstopSeconds, newValue, log: "backstop-s=\(newValue)") }
+    }
+
+    /// When Sunshine runs again during a grace (unlock while it's still alive, or
+    /// it's opened), the grace ends: the share resumes if it can, else the shields go up.
+    static var reshieldOnWake: Bool {
+        get { defaults?.object(forKey: Keys.reshieldOnWake) as? Bool ?? true }
+        set { setting(Keys.reshieldOnWake, newValue, log: "reshield-on-wake=\(newValue ? 1 : 0)") }
+    }
+
+    /// The Check Monitoring shortcut first tries to restart the paused share
+    /// with the last share choice, without the consent prompt.
+    static var shortcutResume: Bool {
+        get { defaults?.object(forKey: Keys.shortcutResume) as? Bool ?? true }
+        set { setting(Keys.shortcutResume, newValue, log: "shortcut-resume=\(newValue ? 1 : 0)") }
+    }
+
+    static func resetSettings() {
+        for key in [Keys.mode, Keys.holdSeconds, Keys.pickedApps, Keys.backstop, Keys.backstopSeconds,
+                    Keys.reshieldOnWake, Keys.shortcutResume] {
+            defaults?.removeObject(forKey: key)
+        }
+        log("lock-setting reset")
+    }
+
+    /// One line with every setting, for the grace's start line and Developer.
+    static var settingsLine: String {
+        "mode=\(mode.rawValue) hold=\(holdSeconds) picked=\(pickedApps.applicationTokens.count)"
+            + " backstop=\(backstopOn ? backstopSeconds : 0) reshield-on-wake=\(reshieldOnWake ? 1 : 0)"
+            + " shortcut-resume=\(shortcutResume ? 1 : 0)"
+    }
+
+    // MARK: - State
+
+    /// When the current grace began; nil when there's none.
+    static var since: Date? {
+        get { defaults?.object(forKey: Keys.since) as? Date }
+        set { defaults?.set(newValue, forKey: Keys.since) }
+    }
+
+    static var isActive: Bool { since != nil }
+
+    /// The backstop's monitor is running.
+    static var backstopArmed: Bool {
+        get { defaults?.bool(forKey: Keys.armed) ?? false }
+        set { defaults?.set(newValue, forKey: Keys.armed) }
+    }
+
+    static var backstopFiredAt: Date? { defaults?.object(forKey: Keys.firedAt) as? Date }
+    static var backstopFiredLine: String? { defaults?.string(forKey: Keys.firedLine) }
+    static var lastEnd: String? { defaults?.string(forKey: Keys.lastEnd) }
+
+    /// What the shields leave open right now.
+    enum Open: Equatable {
+        case none
+        case all
+        case apps(Set<ApplicationToken>)
+    }
+
+    static var open: Open {
+        guard isActive else { return .none }
+        switch mode {
+        case .off: return .none
+        case .hold, .all: return .all
+        case .picked: return .apps(pickedApps.applicationTokens)
+        }
+    }
+
+    static var blockingEnabled: Bool { defaults?.bool(forKey: Keys.appBlockingEnabled) ?? false }
+
+    static var blockedSelection: FamilyActivitySelection {
+        defaults?.data(forKey: Keys.blockedApps)
+            .flatMap { try? JSONDecoder().decode(FamilyActivitySelection.self, from: $0) }
+            ?? FamilyActivitySelection()
+    }
+
+    static var sharing: Bool { defaults?.string(forKey: Keys.broadcastState) == "active" }
+
+    // MARK: - Shields
+
+    /// The one place the shields are set (AppBlocker and the backstop). `on`:
+    /// blocking is on and the share isn't active. A grace leaves `open` unshielded.
+    static func applyShields(to store: ManagedSettingsStore, selection: FamilyActivitySelection, on: Bool) {
+        let apps = selection.applicationTokens, categories = selection.categoryTokens, domains = selection.webDomainTokens
+        let open = on ? self.open : .none
+        let shield = on && open != .all
+        var exempt: Set<ApplicationToken> = []
+        if case .apps(let tokens) = open {
+            exempt = tokens
+        }
+        let shieldedApps = apps.subtracting(exempt)
+        store.shield.applications = shield && !shieldedApps.isEmpty ? shieldedApps : nil
+        store.shield.applicationCategories = shield && !categories.isEmpty ? .specific(categories, except: exempt) : nil
+        store.shield.webDomains = shield && !domains.isEmpty ? domains : nil
+        store.shield.webDomainCategories = shield && !categories.isEmpty ? .specific(categories) : nil
+    }
+
+    // MARK: - Begin and end (the app)
+
+    /// The share was stopped by a lock. Starts a grace unless the mode is off
+    /// or blocking is. The caller applies the shields next.
+    @discardableResult
+    static func begin(code: Int) -> Bool {
+        guard mode != .off else { return false }
+        guard blockingEnabled else {
+            log("lock-grace skipped blocking=0")
+            return false
+        }
+        if mode == .picked && pickedApps.applicationTokens.isEmpty {
+            log("lock-grace skipped picked=0")
+            return false
+        }
+        if backstopArmed {
+            stopBackstop()
+        }
+        since = Date()
+        writeProbe()
+        log("lock-grace start code=\(code) \(settingsLine) locked=\(lockedState)")
+        if mode == .all || mode == .picked, backstopOn {
+            armBackstop()
+        }
+        return true
+    }
+
+    /// Ends the grace, if there is one; the caller applies the shields next.
+    /// Returns whether one was active.
+    @discardableResult
+    static func end(reason: String) -> Bool {
+        // The grace first: stopping a monitor may call the extension's intervalDidEnd.
+        let start = since
+        since = nil
+        if backstopArmed {
+            stopBackstop()
+        }
+        guard let start else { return false }
+        let line = "lock-grace end reason=\(reason) after=\(seconds(since: start))s locked=\(lockedState)"
+        defaults?.set("\(stamp()) \(line)", forKey: Keys.lastEnd)
+        log(line)
+        return true
+    }
+
+    // MARK: - Backstop (DeviceActivity)
+
+    /// Watches the open apps' use from now; the extension shields after
+    /// `backstopSeconds` of it. The day's interval ends at midnight, which
+    /// shields too.
+    private static func armBackstop() {
+        let center = DeviceActivityCenter()
+        let schedule = DeviceActivitySchedule(
+            intervalStart: DateComponents(hour: 0, minute: 0, second: 0),
+            intervalEnd: DateComponents(hour: 23, minute: 59, second: 59),
+            repeats: false
+        )
+        let watched: DeviceActivityEvent
+        let threshold = DateComponents(minute: backstopSeconds / 60, second: backstopSeconds % 60)
+        switch mode {
+        case .picked:
+            watched = DeviceActivityEvent(
+                applications: pickedApps.applicationTokens,
+                threshold: threshold,
+                includesPastActivity: false
+            )
+        default:
+            let selection = blockedSelection
+            watched = DeviceActivityEvent(
+                applications: selection.applicationTokens,
+                categories: selection.categoryTokens,
+                webDomains: selection.webDomainTokens,
+                threshold: threshold,
+                includesPastActivity: false
+            )
+        }
+        do {
+            try center.startMonitoring(activity, during: schedule, events: [event: watched])
+            backstopArmed = true
+            log("lock-backstop armed threshold=\(backstopSeconds)s")
+        } catch {
+            backstopArmed = false
+            log("lock-backstop arm-failed \(error)")
+        }
+    }
+
+    private static func stopBackstop() {
+        DeviceActivityCenter().stopMonitoring([activity])
+        backstopArmed = false
+        log("lock-backstop stopped")
+    }
+
+    /// The interval's real end is at 23:59:59. An end at any other time comes from
+    /// `stopMonitoring` (the app ending or re-arming a grace), not from the day.
+    static var isNearIntervalEnd: Bool {
+        let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        return now.hour == 23 && (now.minute ?? 0) >= 58
+    }
+
+    /// The extension: a threshold or the interval's end. Ends the grace and
+    /// shields at once, unless the share is back.
+    static func backstopFired(trigger: String) {
+        let locked = lockedState
+        defaults?.set(Date(), forKey: Keys.firedAt)
+        guard let start = since else {
+            let line = "lock-backstop \(trigger) ignored grace=0 locked=\(locked)"
+            defaults?.set("\(stamp()) \(line)", forKey: Keys.firedLine)
+            log(line)
+            DeviceActivityCenter().stopMonitoring([activity])
+            backstopArmed = false
+            return
+        }
+        since = nil
+        DeviceActivityCenter().stopMonitoring([activity])
+        backstopArmed = false
+        let on = blockingEnabled && !sharing
+        applyShields(to: ManagedSettingsStore(named: storeName), selection: blockedSelection, on: on)
+        let line = "lock-backstop \(trigger) shielded=\(on ? 1 : 0) after=\(seconds(since: start))s locked=\(locked)"
+            + " sharing=\(sharing ? 1 : 0)"
+        defaults?.set("\(stamp()) \(line)", forKey: Keys.firedLine)
+        defaults?.set("\(stamp()) lock-grace end reason=backstop-\(trigger) after=\(seconds(since: start))s", forKey: Keys.lastEnd)
+        log(line)
+    }
+
+    // MARK: - Locked or not
+
+    /// A file only readable while the phone is unlocked (complete protection),
+    /// written as the grace starts (protected data lasts ~10 s past the lock).
+    /// Lets the extension, which has no UIApplication, tell whether it fired
+    /// while the screen was locked.
+    private static var probeURL: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
+            .appendingPathComponent("Logs", isDirectory: true)
+            .appendingPathComponent("lock-probe")
+    }
+
+    private static func writeProbe() {
+        guard let url = probeURL else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data("1".utf8).write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    /// "1" locked (the probe can't be read), "0" unlocked, "?" no probe.
+    static var lockedState: String {
+        guard let url = probeURL, FileManager.default.fileExists(atPath: url.path) else { return "?" }
+        return (try? Data(contentsOf: url)) == nil ? "1" : "0"
+    }
+
+    // MARK: - Helpers
+
+    static func log(_ line: String) {
+        ShieldStart.log(line)
+    }
+
+    private static func setting(_ key: String, _ value: Any, log line: String) {
+        defaults?.set(value, forKey: key)
+        log("lock-setting \(line)")
+    }
+
+    private static func clamp(_ value: Int, _ range: ClosedRange<Int>) -> Int {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    private static func seconds(since date: Date) -> Int {
+        Int(Date().timeIntervalSince(date).rounded())
+    }
+
+    private static func stamp() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter.string(from: Date())
+    }
+}

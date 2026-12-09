@@ -1,0 +1,265 @@
+//! Blind evaluation on Windows: scores labeled images the way a scan would, and writes only numbers. The images come
+//! from a list of `<class folder>\t<url>` lines (`eval_pick`, or `scripts\blind-eval.ps1` for Hugging Face sets),
+//! each fetched into memory and never written to disk, or from a folder with a subfolder per class (`neutral\`,
+//! `swimwear\`, `porn\`, …). Each image is decoded in memory, scored large on a fake page and small beside other
+//! content (and, with `--variants photo,…`, as a photo on its own), and dropped; nothing is written, logged or shown
+//! but scores keyed by an opaque id (a hash of the image's bytes).
+//!
+//! Usage: blind_eval <list.tsv | images dir> <models dir> <out.jsonl> [mobilenet.onnx] [--per-class N]
+//!        [--variants page,thumb]
+//! `--per-class N` scores the first N images of each class that can be fetched and decoded (0, the default: all).
+//! `--marqo <file>` scores with another Marqo, e.g. one with the soulair-vision add-on; its outputs are recorded too
+//! (`head` in the results).
+//! `--gpu` runs the models on the GPU through DirectML (`onnxruntime.dll` from `scripts\fetch-runtime-dml.ps1`, with
+//! `DirectML.dll`, next to the exe). It first checks each model's GPU outputs against the CPU's on fixed inputs and
+//! prints the largest difference.
+//! `--threads N` (default 4) runs the models on N threads in the agent's background mode (EcoQoS, below-normal
+//! priority), so the PC stays cool and quiet; `--threads 0` uses every core but one at normal priority (faster, loud).
+//! `onnxruntime.dll` must sit next to this exe (the script copies it). Summarize with `eval_summary <out.jsonl>`.
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("blind_eval runs the Windows models; run it on Windows (scripts\\blind-eval.ps1).");
+}
+
+#[cfg(windows)]
+fn main() {
+    use std::io::Write;
+    use std::path::PathBuf;
+
+    use sha2::{Digest, Sha256};
+    use soulair::core::evalset::{Class, Mips, Record, score_frame};
+    use soulair::win::models::{Kind, Model};
+
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let gpu = match args.iter().position(|a| a == "--gpu") {
+        Some(i) => {
+            args.remove(i);
+            true
+        }
+        None => false,
+    };
+    let mut option = |name: &str| -> Option<String> {
+        let i = args.iter().position(|a| a == name)?;
+        let value = args.get(i + 1).cloned();
+        args.drain(i..(i + 2).min(args.len()));
+        value
+    };
+    let per_class: usize = option("--per-class").map_or(0, |v| v.parse().expect("--per-class <number>"));
+    let threads: usize = option("--threads").map_or(4, |v| v.parse().expect("--threads <number>"));
+    let marqo_file = option("--marqo");
+    let wanted_variants: Vec<String> =
+        option("--variants").unwrap_or_else(|| "page,thumb".into()).split(',').map(|v| v.trim().to_string()).collect();
+    if args.len() < 3 {
+        eprintln!(
+            "usage: blind_eval <list.tsv | images dir> <models dir> <out.jsonl> [mobilenet.onnx] [--per-class N] [--variants page,thumb]"
+        );
+        std::process::exit(2);
+    }
+    let (images, models, out) = (PathBuf::from(&args[0]), PathBuf::from(&args[1]), PathBuf::from(&args[2]));
+    // The scores are the app's whatever the thread count; only the time and the noise change.
+    let quiet = threads > 0;
+    let threads = if quiet {
+        soulair::win::system::set_background_qos();
+        threads
+    } else {
+        std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).max(1))
+    };
+    if gpu {
+        eprintln!("models on the GPU (DirectML), {threads} CPU threads for what it can't run");
+    } else {
+        eprintln!("models on {threads} threads, {}", if quiet { "background mode (quiet)" } else { "full speed" });
+    }
+    let load = |kind: Kind, path: PathBuf| {
+        let model = Model::load_on(kind, &path, threads, gpu).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+        if gpu {
+            // The same fixed inputs on the GPU and the CPU: the scores should agree to a few thousandths.
+            let mut cpu = Model::load_on(kind, &path, threads, false).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+            let mut on_gpu = Model::load_on(kind, &path, threads, true).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+            let side = 512u32;
+            let mut seed = 7u32;
+            let mut noise = vec![0u8; (side * side * 4) as usize];
+            noise.iter_mut().for_each(|b| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                *b = (seed >> 16) as u8;
+            });
+            let grey = vec![128u8; (side * side * 4) as usize];
+            let mut worst = 0f32;
+            for px in [&noise, &grey] {
+                let a = cpu.probs(px, side as usize * 4, (0, 0, side, side)).expect("cpu run");
+                let b = on_gpu.probs(px, side as usize * 4, (0, 0, side, side)).expect("gpu run");
+                worst = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).fold(worst, f32::max);
+            }
+            eprintln!("{kind:?}: GPU matches CPU within {worst:.4}");
+        }
+        model
+    };
+    // `--marqo <file>`: another Marqo, such as one with the soulair-vision add-on (scripts/train-suggestive/export.py).
+    let marqo_path = marqo_file.map_or_else(|| models.join(Kind::Marqo.file()), PathBuf::from);
+    eprintln!("Marqo: {}", marqo_path.file_name().map_or_else(String::new, |f| f.to_string_lossy().to_string()));
+    let mut marqo = load(Kind::Marqo, marqo_path);
+    let mut freepik = load(Kind::Freepik, models.join(Kind::Freepik.file()));
+    let mut mobilenet = args.get(3).map(|p| load(Kind::Mobilenet, PathBuf::from(p)));
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&out).expect("out file"));
+
+    // (class folder, where the image is): a URL to fetch or a file to read.
+    let mut sources: Vec<(String, String)> = Vec::new();
+    if images.is_dir() {
+        let mut classes: Vec<_> =
+            std::fs::read_dir(&images).expect("images dir").flatten().filter(|e| e.path().is_dir()).collect();
+        classes.sort_by_key(|e| e.file_name());
+        for class_dir in classes {
+            let label = class_dir.file_name().to_string_lossy().to_lowercase();
+            for file in std::fs::read_dir(class_dir.path()).expect("class dir").flatten() {
+                sources.push((label.clone(), file.path().to_string_lossy().to_string()));
+            }
+        }
+    } else {
+        for line in std::fs::read_to_string(&images).expect("list file").lines() {
+            if let Some((label, url)) = line.split_once('\t') {
+                sources.push((label.trim().to_lowercase(), url.trim().to_string()));
+            }
+        }
+    }
+    let unknown: std::collections::BTreeSet<_> =
+        sources.iter().filter(|(l, _)| Class::of(l).is_none()).map(|(l, _)| l.clone()).collect();
+    for label in &unknown {
+        eprintln!("skipping unknown class folder ({label})");
+    }
+    let http = soulair::win::http::WinHttp::new().expect("WinHTTP");
+    // Fetched into memory only; a picture is far below this.
+    const MAX_IMAGE: usize = 50 * 1024 * 1024;
+    let fetch = |src: &str| -> Option<Vec<u8>> {
+        // https, or this machine's own address: unsafebench-serve.py serves UnsafeBench from memory there.
+        if !src.starts_with("https://") && !src.starts_with("http://127.0.0.1:") {
+            return std::fs::read(src).ok();
+        }
+        use soulair::core::api::Transport;
+        let mut body = Vec::new();
+        let status = http
+            .download(src, None, &mut |chunk| {
+                body.extend_from_slice(chunk);
+                body.len() <= MAX_IMAGE
+            })
+            .ok()?;
+        (status == 200).then_some(body)
+    };
+    let classes: std::collections::BTreeSet<_> = sources.iter().map(|(l, _)| l.clone()).collect();
+    let target = if per_class == 0 { sources.len() } else { per_class * (classes.len() - unknown.len()) };
+    let mut scored: std::collections::BTreeMap<String, usize> = Default::default();
+    let started = std::time::Instant::now();
+    let (mut done, mut skipped, mut missing) = (0usize, 0usize, 0usize);
+    for (label, src) in sources.iter().filter(|(l, _)| !unknown.contains(l)) {
+        let label = label.clone();
+        if per_class > 0 && scored.get(&label).copied().unwrap_or(0) >= per_class {
+            continue;
+        }
+        {
+            let Some(bytes) = fetch(src) else {
+                missing += 1;
+                continue;
+            };
+            let id: String = Sha256::digest(&bytes).iter().take(8).map(|b| format!("{b:02x}")).collect();
+            let Ok(img) = image::load_from_memory(&bytes) else {
+                skipped += 1;
+                continue;
+            };
+            drop(bytes);
+            let rgba = img.to_rgba8();
+            for (variant, frame) in variants(&rgba).into_iter().filter(|(v, _)| wanted_variants.iter().any(|w| w == v))
+            {
+                let (w, h) = (frame.width(), frame.height());
+                let mips = Mips::new(bgra(&frame), w, h);
+                let mut run = |px: &[u8], stride: usize, crop: (u32, u32, u32, u32), size: u32| {
+                    let model = match size {
+                        384 => Some(&mut marqo),
+                        448 => Some(&mut freepik),
+                        _ => mobilenet.as_mut(),
+                    }?;
+                    model.probs(px, stride, crop).ok()
+                };
+                let regions = score_frame(&mips, variant == "photo", &mut run);
+                let mut write = |r: Record| {
+                    let _ = writeln!(out, "{}", serde_json::to_string(&r).unwrap());
+                };
+                if regions.is_empty() {
+                    write(Record {
+                        id: id.clone(),
+                        label: label.clone(),
+                        variant: variant.into(),
+                        region: None,
+                        marqo: None,
+                        skin: None,
+                        freepik: None,
+                        mobilenet: None,
+                        head: None,
+                    });
+                }
+                for (i, s) in regions.into_iter().enumerate() {
+                    write(Record {
+                        id: id.clone(),
+                        label: label.clone(),
+                        variant: variant.into(),
+                        region: Some(i as u32),
+                        marqo: s.marqo,
+                        skin: Some(s.skin),
+                        freepik: s.freepik,
+                        mobilenet: s.mobilenet,
+                        head: s.head,
+                    });
+                }
+            }
+            done += 1;
+            *scored.entry(label).or_default() += 1;
+            if done % 25 == 0 {
+                let secs = started.elapsed().as_secs();
+                let left = secs * target.saturating_sub(done) as u64 / done as u64;
+                eprintln!("{done} of about {target} images scored ({} min, about {} min left)", secs / 60, left / 60);
+            }
+        }
+    }
+    out.flush().expect("write results");
+    eprintln!(
+        "done: {done} images scored in {} min, {skipped} couldn't be decoded, {missing} couldn't be fetched or read",
+        started.elapsed().as_secs() / 60
+    );
+
+    /// RGBA → BGRA, the capture's layout.
+    fn bgra(img: &image::RgbaImage) -> Vec<u8> {
+        let mut px = img.as_raw().clone();
+        px.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
+        px
+    }
+
+    /// The image as a photo on its own, large on a fake 1920x1080 page, and small beside other cards.
+    fn variants(img: &image::RgbaImage) -> Vec<(&'static str, image::RgbaImage)> {
+        use image::imageops::{FilterType, overlay, resize};
+        use image::{Rgba, RgbaImage};
+        let fit = |max_w: u32, max_h: u32| {
+            let k = (max_w as f32 / img.width() as f32).min(max_h as f32 / img.height() as f32).min(4.0);
+            let (w, h) = (((img.width() as f32 * k) as u32).max(1), ((img.height() as f32 * k) as u32).max(1));
+            resize(img, w, h, FilterType::Triangle)
+        };
+        // A plain page: cream background, a flat header bar and flat cards, like a site with one photo on it.
+        let page = || {
+            let mut p = RgbaImage::from_pixel(1920, 1080, Rgba([0xFB, 0xF7, 0xF0, 255]));
+            for y in 0..72 {
+                for x in 0..1920 {
+                    p.put_pixel(x, y, Rgba([0xE6, 0xE6, 0xE6, 255]));
+                }
+            }
+            p
+        };
+        let mut large = page();
+        let big = fit(1100, 760);
+        overlay(&mut large, &big, (1920 - big.width() as i64) / 2, 160);
+        let mut small = page();
+        for (x, y) in [(120i64, 200i64), (120, 520)] {
+            let card = RgbaImage::from_pixel(520, 260, Rgba([0xFF, 0xFF, 0xFF, 255]));
+            overlay(&mut small, &card, x, y);
+        }
+        let thumb = fit(360, 240);
+        overlay(&mut small, &thumb, 1300, 300);
+        vec![("photo", img.clone()), ("page", large), ("thumb", small)]
+    }
+}

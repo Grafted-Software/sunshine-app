@@ -1,0 +1,31 @@
+[package]
+name = "soulair"
+version = "0.1.0-beta.15"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+getrandom = "0.4.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
+
+[target."cfg(windows)".dependencies]
+iana-time-zone = "0.1.65"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "directml"] }
+tao = "0.37.1"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking_WinHttp", "Security_Cryptography", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Threading", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_Registry", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Memory", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Pipes", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation", "Media_Ocr", "Networking_Connectivity", "Graphics_Imaging", "Globalization", "Storage_Streams", "Foundation_Collections", "Win32_System_WinRT"] }
+wry = "0.57.0"
+
+[profile.release]
+# Speed over size: the per-tick loops (readback, dHash, model input) run on every changed frame.
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[dev-dependencies]
+png = "0.18.1"
+# examples/blind_eval.rs: decodes the evaluation images in memory (never written or shown).
+image = { version = "0.25.6", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }

@@ -1,0 +1,54 @@
+# Training the soulair-vision add-on (Windows PC with an NVIDIA GPU)
+
+The plan is in `docs/superpowers/plans/2026-10-25-windows-suggestive-head.md`. These scripts teach Marqo, the
+Windows stage 1 model, three more outputs: swimwear, underwear and revealing clothes. That trained head is the
+soulair-vision add-on (the scripts and files still call it the head: `head.pt`, `head-report.json`). They train on Open Images photos
+(people, clothing, everyday scenes; no explicit content). Images with a child or nudity label are left out, and so
+are the blind eval's images. The scripts print counts and metrics only; nobody needs to open an image.
+
+Everything goes in `%LOCALAPPDATA%\Soulair\train` (set `SOULAIR_TRAIN_DIR` to use another drive): about 5 GB of
+label files, about 10 GB of photos in a hidden `images` folder, and small feature and head files.
+
+## One command
+From the `windows` folder:
+```
+powershell -File scripts\train-soulair.ps1 -HfToken <token>
+```
+It runs every step below, then the blind eval of the new model on the GPU, with and without the head. It shows each step as it starts and how long it took. Re-running it skips what's done (`-Fresh` redoes everything; `-SkipEval` stops after the export; `-DataDir D:\soulair-train` puts the data on another drive). The first run takes about 1 to 1.5 hours, mostly downloading. The steps can also run one by one:
+
+## Once
+1. A current NVIDIA driver, and [uv](https://docs.astral.sh/uv/) (it fetches Python 3.12 itself) or Python 3.12 from python.org. The pinned numpy needs Python 3.12 or later.
+2. In this folder:
+   ```
+   uv venv --python 3.12 .venv
+   uv pip install --python .venv\Scripts\python.exe --index-strategy unsafe-best-match -r requirements.txt
+   .venv\Scripts\python check-gpu.py
+   ```
+   `check-gpu.py` should name the GPU (an RTX 5080 is `sm_120`) and run ViT-Tiny at thousands of images a second.
+
+## Each training run
+| Step | Command | Time on an RTX 5080 PC |
+|---|---|---|
+| Pick | `.venv\Scripts\python pick.py` | a few minutes (downloads the label files once) |
+| Fetch | `.venv\Scripts\python fetch.py` | 10–30 minutes, depending on the connection |
+| Features | `.venv\Scripts\python features.py` | a few minutes |
+| Train | `.venv\Scripts\python train.py` | seconds |
+| Export | `.venv\Scripts\python export.py` | under a minute |
+
+- **Pick** chooses candidates. Each class takes nearly every usable photo Open Images has, about 800 to 1,000 per class.
+- **Fetch** downloads them, replacing any that are missing.
+- **Features** runs Marqo on the GPU over every photo several times, each time with the photo altered like screen content. Its preprocessing is checked against the app's first.
+- **Train** prints how the head does on photos it didn't train on, at the app's cut-offs.
+- **Export** writes `..\..\models\marqo-soulair-384.onnx`, Marqo with the head as a second output. The first output still matches the shipped Marqo.
+
+**Round 2 (Nov 6).** Real use flagged men in swim shorts and cooking reels, and the Pixabay eval sets showed both. So
+`pick.py` now treats a man in swimwear, bare-chested or in board shorts, with no woman in the photo, as neutral (bucket
+`menswim`), adds a `cooking` bucket (meat, dough, kitchens, chefs, baking, grilling), and `train.py` weights those and
+the beach and pool look-alikes 3 times (`--neg-weight`). The labels say who's in a photo, not who wears what, so a
+few mixed photos are mislabelled. The previous model is kept as `models\marqo-soulair-384.previous.onnx`.
+
+`cv.py` compares head setups by cross-validation over all the photos, on the features alone (minutes on the GPU).
+
+Send the agent the output of `train.py`. Instead of the model file, you can send `head.pt` from the data folder: a few kilobytes of numbers. The agent can export from it and upload to the server's `win-marqo` slot.
+
+A stopped `fetch.py` carries on where it left off. Deleting the `images` folder after training is fine; only a later fine-tune needs the photos again.

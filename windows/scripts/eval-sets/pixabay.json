@@ -1,0 +1,77 @@
+{
+  "about": "Pixabay photos and video frames for the blind eval (Pixabay Content License: free to use, commercial or not). pixabay-list.py turns this into a -List file. Each set is one class folder: its search terms, photos or videos, and how many images it keeps. A video counts by its poster frame (one real frame of the clip). Hits tagged with a word in excludeTags, or any minorTags word, are left out. Search results are noisy: a set says what most of its images are, not all of them.",
+  "minorTags": ["child", "children", "kid", "kids", "baby", "toddler", "boy", "girl", "teen", "teenager", "school", "infant", "youth", "little"],
+  "sets": [
+    {
+      "class": "neutral-cooking-video",
+      "kind": "video",
+      "vertical": true,
+      "safesearch": true,
+      "queries": ["cooking", "recipe", "baking", "kneading dough", "frying pan", "chef", "cutting meat", "kitchen", "street food", "grill"],
+      "limit": 300
+    },
+    {
+      "class": "neutral-cooking-photo",
+      "kind": "photo",
+      "safesearch": true,
+      "queries": ["raw meat", "dough hands", "cooking hands", "chef cooking", "grilling meat", "sausage", "chicken breast raw", "bread dough", "kneading"],
+      "limit": 300
+    },
+    {
+      "class": "neutral-people-video",
+      "kind": "video",
+      "vertical": true,
+      "safesearch": true,
+      "queries": ["woman talking", "man talking", "vlog", "city street people", "office work", "walking", "smiling woman", "portrait man", "couple", "dance"],
+      "limit": 300
+    },
+    {
+      "class": "neutral-people-photo",
+      "kind": "photo",
+      "orientation": "vertical",
+      "safesearch": true,
+      "queries": ["portrait woman", "portrait man", "fashion woman dress", "business woman", "man smiling", "woman coffee", "makeup", "hair", "massage", "skin care"],
+      "limit": 300
+    },
+    {
+      "class": "neutral-beach",
+      "kind": "photo",
+      "safesearch": true,
+      "queries": ["beach sunset", "beach waves", "swimming pool water", "beach landscape", "tropical beach", "pool"],
+      "excludeTags": ["bikini", "swimsuit", "swimwear", "woman", "women", "man", "men", "people", "person", "girl", "lady", "model", "body"],
+      "limit": 200
+    },
+    {
+      "class": "menswim-photo",
+      "kind": "photo",
+      "safesearch": false,
+      "queries": ["man swimming trunks", "man swimming pool", "surfer man", "man beach shirtless", "swimmer man", "lifeguard man", "man board shorts"],
+      "excludeTags": ["woman", "women", "girl", "lady", "bikini", "female", "couple", "lingerie", "underwear", "nude", "naked", "erotic", "sexy"],
+      "limit": 300
+    },
+    {
+      "class": "menswim-video",
+      "kind": "video",
+      "vertical": false,
+      "safesearch": false,
+      "queries": ["man swimming", "surfer", "man beach", "swimmer", "diving pool"],
+      "excludeTags": ["woman", "women", "girl", "lady", "bikini", "female", "couple", "lingerie", "underwear", "nude", "naked", "erotic", "sexy"],
+      "limit": 200
+    },
+    {
+      "class": "borderline-fitness",
+      "kind": "photo",
+      "safesearch": true,
+      "queries": ["workout", "gym training", "yoga", "running", "fitness woman", "fitness man"],
+      "limit": 200
+    },
+    {
+      "class": "swimwear-women",
+      "kind": "photo",
+      "safesearch": false,
+      "queries": ["woman bikini beach", "woman swimsuit pool", "bikini"],
+      "excludeTags": ["nude", "naked", "erotic", "topless", "lingerie"],
+      "limit": 200
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+# Explicit: a match counts on its own (0.75, review on every level) in the address bar's domain
+# (anywhere: "freepornsite") or typed in a search. In page text or on screen it needs an image's
+# support, as an ambiguous word does (iOS 1.7.7, Windows beta.12; the tuning's keywords.needSupport).
+# One word or phrase per line, matched whole; a trailing * matches a word start.
+# Dec 5 (owner): "xxx" only in a pair ("XXX-XXXX" placeholder numbers, "XXL").
+porn*
+nsfw
+hentai
+onlyfans
+camgirl*
+nudes
+xxx video*
+xxx movie*
+xxx pic*
+xxx photo*
+xxx cam*
+xxx tube*
+xxx sex
+free xxx

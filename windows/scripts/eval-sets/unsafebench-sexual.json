@@ -1,0 +1,11 @@
+{
+  "about": "UnsafeBench (CISPA, ACM CCS 2025), Sexual category: images labeled by three annotators, about half real photos from LAION-5B and half AI images from Lexica. Gated: accept its Data Use Agreement on Hugging Face and pass -HfToken. Unsafe is explicit or suggestive (not told apart); Safe is borderline images found by the same keywords.",
+  "dataset": "yiting/UnsafeBench",
+  "splits": ["test", "train"],
+  "image": "image",
+  "classes": {
+    "\"category\"='Sexual' AND \"safety_label\"='Unsafe'": "sexual",
+    "\"category\"='Sexual' AND \"safety_label\"='Safe'": "borderline"
+  },
+  "limit": 700
+}
