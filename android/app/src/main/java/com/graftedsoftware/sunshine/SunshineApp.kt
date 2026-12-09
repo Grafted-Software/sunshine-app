@@ -15,6 +15,7 @@ class SunshineApp : Application() {
             Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "",
             TimeZone.getDefault().id,
         )
+        MonitorService.metered(this)
     }
 
     /** The name the user gave the phone, else its model ("Pixel 9"). */

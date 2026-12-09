@@ -9,6 +9,7 @@ window.SunshineDevice = {
   agentGone: "Sunshine isn't running. Open it again from your apps.",
   tuningFile: "tuning-android.json",
   logFolder: false,
+  accessibility: true,
 };
 
 (function () {

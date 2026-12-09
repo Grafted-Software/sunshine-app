@@ -7,6 +7,7 @@ plugins {
 // APK that leaves this repo.
 val cargoVersion = file("../rust/Cargo.toml").readLines()
     .first { it.startsWith("version") }.substringAfter('"').substringBefore('"')
+val abis = (findProperty("sunshine.abis") as String? ?: "arm64-v8a,x86_64").split(",").map { it.trim() }
 
 android {
     namespace = "com.graftedsoftware.sunshine"
@@ -17,9 +18,10 @@ android {
         applicationId = "com.graftedsoftware.sunshine"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
+        versionCode = 2
         versionName = cargoVersion
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // Phones are arm64; x86_64 is for the emulator. `-Psunshine.abis=arm64-v8a` builds one (the release APK does).
+        ndk { abiFilters += abis }
     }
 
     // The release key, when the environment names it (CI from secrets, or a local build); otherwise the debug key.
@@ -54,7 +56,13 @@ android {
         jniLibs.srcDirs(layout.buildDirectory.dir("rustJniLibs"))
     }
 
-    packaging { jniLibs { useLegacyPackaging = false } }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+            // ONNX Runtime's Java binding: unused, the Rust library calls the runtime itself.
+            excludes += "**/libonnxruntime4j_jni.so"
+        }
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -63,14 +71,17 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.browser:browser:1.9.0")
+    // ONNX Runtime for the image models: only its libonnxruntime.so is used, by the Rust library (`core::onnx`), at the
+    // version the Windows client ships.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.31.0")
 }
 
-// The Rust library for both ABIs, with cargo-ndk (`cargo install cargo-ndk`), before every build.
+// The Rust library for the ABIs built, with cargo-ndk (`cargo install cargo-ndk`), before every build.
 val cargoBuild by tasks.registering(Exec::class) {
     workingDir = file("../rust")
     val out = layout.buildDirectory.dir("rustJniLibs").get().asFile
     environment("ANDROID_NDK_HOME", android.ndkDirectory.absolutePath)
-    commandLine("cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "--platform", "30", "-o", out.absolutePath,
-        "build", "--release")
+    commandLine(listOf("cargo", "ndk") + abis.flatMap { listOf("-t", it) } +
+        listOf("--platform", "30", "-o", out.absolutePath, "build", "--release"))
 }
 tasks.named("preBuild") { dependsOn(cargoBuild) }

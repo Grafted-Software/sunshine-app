@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.window.OnBackInvokedDispatcher
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -139,6 +140,17 @@ class MainActivity : Activity() {
                 val js = "window.__sunshineReply($id, ${JSONObject.quote(reply)})"
                 web.post { web.evaluateJavascript(js, null) }
             }
+        }
+
+        /** One of the phone's settings screens: `accessibility`, or `app-info` (where restricted settings are allowed). */
+        @JavascriptInterface
+        fun open(which: String) {
+            val intent = when (which) {
+                "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                "app-info" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                else -> return
+            }
+            runOnUiThread { runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
         }
     }
 

@@ -10,10 +10,16 @@ pub mod dhash;
 pub mod episodes;
 pub mod evalset;
 pub mod image;
+pub mod kind;
 pub mod model;
 pub mod modelsync;
+// The model runner needs ONNX Runtime, which only the clients link: Windows here, Android from its own crate root.
+#[cfg(windows)]
+pub mod onnx;
 pub mod queue;
+pub mod scan;
 pub mod score;
+pub mod screen;
 pub mod seen;
 pub mod slots;
 pub mod state;

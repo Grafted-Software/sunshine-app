@@ -12,49 +12,10 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::core::{Interface, Result};
 
 use crate::core::image::{ROTATE90, ROTATE180, ROTATE270, mip_count, mip_size, rotate_bgra};
+use crate::core::screen::{Bounds, Frame, Grab};
 use crate::core::vision::{Rect, unrotate_rect};
 
-/// A CPU copy of one mip level, tightly packed BGRA.
-pub struct Frame {
-    pub width: u32,
-    pub height: u32,
-    pub data: Vec<u8>,
-    /// The output's rectangle in desktop coordinates, to map windows into this image.
-    pub desktop: RECT,
-}
-
-impl Frame {
-    pub fn stride(&self) -> usize {
-        self.width as usize * 4
-    }
-
-    /// Image pixels per desktop pixel.
-    pub fn scale(&self) -> f64 {
-        self.width as f64 / (self.desktop.right - self.desktop.left).max(1) as f64
-    }
-
-    /// A desktop rectangle clipped to this output and mapped to image pixels as (x, y, w, h), or `None` if it
-    /// doesn't overlap enough to be worth looking at.
-    pub fn map_rect(&self, r: RECT) -> Option<(u32, u32, u32, u32)> {
-        let d = self.desktop;
-        let (l, t, rr, b) = (r.left.max(d.left), r.top.max(d.top), r.right.min(d.right), r.bottom.min(d.bottom));
-        let s = self.scale();
-        let x = ((l - d.left) as f64 * s) as u32;
-        let y = ((t - d.top) as f64 * s) as u32;
-        let w = (((rr - l) as f64 * s) as u32).min(self.width.saturating_sub(x));
-        let h = (((b - t) as f64 * s) as u32).min(self.height.saturating_sub(y));
-        (w >= 64 && h >= 64).then_some((x, y, w, h))
-    }
-}
-
-pub enum Grab {
-    /// Nothing new was presented (pointer moves don't count).
-    Unchanged,
-    /// A new frame is on the GPU; read it with `read`.
-    Changed,
-    /// The duplication was lost (secure desktop, mode change, full-screen app). It is recreated on the next tick.
-    Lost,
-}
+use super::scan::bounds;
 
 struct Output {
     device: ID3D11Device,
@@ -232,7 +193,7 @@ impl Capture {
             // A texture was dropped (the OCR read's, or the per-tick one at another level): free it now.
             o.flush();
         }
-        Ok(Frame { width, height, data, desktop: o.desktop })
+        Ok(Frame { width, height, data, desktop: bounds(o.desktop) })
     }
 
     /// Reads just `rect` of mip `level` (upright coordinates at that level, as `read` returns them): a photo region at
@@ -259,7 +220,7 @@ impl Capture {
         }
         let staging = o.region_staging.as_ref().map(|(t, ..)| t.clone()).expect("just set");
         let (data, width, height) = o.copy_out(&staging, level, Some(&src), rw, rh)?;
-        Ok(Frame { width, height, data, desktop: RECT::default() })
+        Ok(Frame { width, height, data, desktop: Bounds::default() })
     }
 
     /// Drops GPU copies and readback buffers while paused (locked, display off). Duplications are kept.

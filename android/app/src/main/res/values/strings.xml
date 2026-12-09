@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Sunshine</string>
+    <string name="monitor_label">Sunshine</string>
+    <string name="monitor_description">Sunshine checks your screen for explicit content: a screenshot every few seconds, the text on screen and your browser\'s web address. Everything is checked on this phone and nothing is stored. If something is caught, only the time, the kind of content and the website or app name go to Sunshine\'s server, and your accountability partners are told. Sunshine never taps, types or changes anything.</string>
+    <string name="warning_title">Get this content off your screen</string>
+    <string name="warning_ok">OK</string>
 </resources>

@@ -8,9 +8,13 @@
 
 #[path = "../../../windows/src/core/mod.rs"]
 pub mod core;
+/// The model runner (`core::onnx` on Windows), with ONNX Runtime from the onnxruntime-android package.
+#[path = "../../../windows/src/core/onnx.rs"]
+pub mod onnx;
 
 pub mod agent;
 pub mod http;
 mod jni_api;
 pub mod local_api;
 pub mod log;
+pub mod monitor;

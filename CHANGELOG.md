@@ -2,6 +2,18 @@
 
 All dates are 2026. New entries go at the top.
 
+## Android 0.1.0-beta.2 (Dec 9)
+Monitoring on Android, with the Windows scanner. `windows/src/win/scan.rs` moved to `windows/src/core/scan.rs`, generic
+over a `Platform` (`core/screen.rs`); Windows implements it as before (`win/scan.rs`: DXGI, OCR, the foreground
+window), and the ONNX runner moved to `core/onnx.rs` with the model kinds in `core/kind.rs`. Windows' behaviour is
+unchanged. Android (`android/rust/src/monitor.rs`, `MonitorService.kt`): an accessibility service takes a screenshot
+every 5 s while the screen is on and unlocked, reads the windows' text and the browser's address bar, and runs a tick
+of the shared scanner; mip levels are made by halving the screenshot; the models are the Windows files from the
+server's `win-marqo`/`win-freepik` slots on ONNX Runtime 1.31, downloaded on Wi-Fi. The warning is an overlay card with
+the iOS copy; a new review-level event shows "Sunshine saw something concerning". Turning the service off reports
+screen off to partners. Onboarding gains the accessibility disclosure page (shared `windows/ui/app.js`, shown only
+when `SunshineDevice.accessibility`), and Home a "Turn on" while the service is off.
+
 ## Android 0.1.0-beta.1 (Dec 9)
 The Android client's skeleton (`android/`, spec `docs/superpowers/specs/2026-12-09-android-client-design.md`): a
 Kotlin app that shows the Windows settings page in a WebView and runs the Windows core, compiled by path into a Rust

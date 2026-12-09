@@ -5,18 +5,11 @@ use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBit
 use windows::Media::Ocr::OcrEngine;
 use windows::Security::Cryptography::CryptographicBuffer;
 
-use super::capture::Frame;
+use crate::core::screen::{Frame, Line};
 
 pub struct Ocr {
     engine: OcrEngine,
     pub max_dimension: u32,
-}
-
-/// One recognized line, lowercased, with the top of its first word in image pixels.
-pub struct Line {
-    pub text: String,
-    pub x: f32,
-    pub y: f32,
 }
 
 impl Ocr {
