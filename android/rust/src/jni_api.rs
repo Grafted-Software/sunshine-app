@@ -134,7 +134,7 @@ fn bgra(env: &JNIEnv, buffer: &JByteBuffer, width: jint, height: jint, stride: j
     let src = unsafe { std::slice::from_raw_parts(ptr, len) };
     let mut out = Vec::with_capacity(w * h * 4);
     for row in src.chunks(stride).take(h) {
-        for px in row[..w * 4].chunks_exact(4) {
+        for px in row[..w * 4].as_chunks::<4>().0 {
             out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
         }
     }
