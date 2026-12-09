@@ -1,17 +1,21 @@
 //! What the settings page (`windows/ui`, in the app's WebView) can ask: the same `/local/*` commands and allowlisted
 //! `/v1/*` proxy as `windows/src/win/local_api.rs`, so the page runs unchanged. The token never reaches the page.
-//! Windows-only commands (log folder, uninstall, update, models) aren't here; the page doesn't offer them on Android.
+//! Windows-only commands (log folder, uninstall, update) aren't here; the page doesn't offer them on Android.
 
 use serde_json::{Value, json};
 
 use crate::agent::{Agent, SignIn, agent};
+use std::sync::atomic::Ordering;
+
 use crate::core::api::{Api, ApiError, proxy_allowed, query_param};
 use crate::core::crypto::{pkce_challenge, pkce_verifier};
+use crate::core::kind::Kind;
 use crate::core::model::ServerSettings;
 use crate::core::state::{Developer, MANAGED_URL, ServerConfig, ServerMode, State, normalize_server_url};
 use crate::core::time::iso;
 use crate::core::tuning::Effective;
 use crate::log;
+use crate::monitor;
 
 /// A reply to the page: the HTTP status it sees and the JSON body.
 pub struct Response {
@@ -79,6 +83,26 @@ pub fn handle(method: &str, full_path: &str, body: Option<Value>) -> Response {
             std::thread::spawn(|| agent().sync_tuning(true));
             Response::ok(json!({}))
         }
+        ("POST", "/local/models/check") if dev_build() => {
+            std::thread::spawn(|| {
+                let a = agent();
+                if let Some((base, token)) = a.creds() {
+                    a.sync_models(&Api { base: &base, token: Some(&token), transport: &a.http });
+                }
+            });
+            Response::ok(json!({}))
+        }
+        ("POST", "/local/models/delete") if dev_build() => match str_field(&body, "slot") {
+            Some(slot) if Kind::ALL.iter().any(|k| k.slot() == slot) => {
+                Response::ok(json!({ "deleted": a.delete_model(slot) }))
+            }
+            _ => Response::error(400, "invalid"),
+        },
+        ("POST", "/local/episodes/reset") if dev_build() => {
+            a.reset_episodes.store(true, Ordering::Relaxed);
+            log::line("developer-reset-episodes");
+            Response::ok(json!({}))
+        }
         ("POST", "/local/reset") if dev_build() => {
             a.sign_out_reported();
             *a.sign_in.lock().unwrap() = SignIn::default();
@@ -93,13 +117,11 @@ pub fn handle(method: &str, full_path: &str, body: Option<Value>) -> Response {
     }
 }
 
-/// The page's view of the app. Same shape as Windows' `status`, so its cards render; the scan fields stay empty until
-/// monitoring arrives (phase 3), and `paused` says why.
+/// The page's view of the app: the same shape as Windows' `status`, so its cards render.
 fn status(a: &Agent, with_log: bool, dev: bool) -> Response {
     let st = a.state.lock().unwrap().clone();
     let sign_in = a.sign_in.lock().unwrap();
     let rss = memory_mb();
-    let monitoring = a.monitoring.load(std::sync::atomic::Ordering::Relaxed);
     let mut body = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "devBuild": dev_build(),
@@ -113,12 +135,10 @@ fn status(a: &Agent, with_log: bool, dev: bool) -> Response {
             "awaitingBrowser": sign_in.verifier.is_some(),
             "error": sign_in.error,
         },
-        "paused": if monitoring { Value::Null } else { json!("monitoring isn't set up yet") },
-        "capturing": monitoring,
-        "stats": {
-            "outputs": 0, "healthy": 0, "lastScanAt": null, "lastChangeAt": null, "framesAnalyzed": 0,
-            "regionsScored": 0, "stage2Runs": 0, "ocrRuns": 0, "model": "", "ocr": "", "lastScored": null,
-        },
+        "paused": monitor::pause_reason(a),
+        "capturing": a.capturing.load(Ordering::Relaxed),
+        "stats": *a.stats.lock().unwrap(),
+        "accessibility": a.monitoring.load(Ordering::Relaxed),
         "testMode": a.test_mode(),
         "testUntil": st.test_until,
         "thresholds": st.thresholds,
@@ -161,15 +181,30 @@ fn status(a: &Agent, with_log: bool, dev: bool) -> Response {
             "neutralOverrules": effective.cuts.neutral_overrules.is_some(),
             "neutralOverrulesFrom": effective.cuts.neutral_overrules,
         });
-        body["minute"] = Value::Null;
+        body["minute"] = a.minute_stats.lock().unwrap().clone().unwrap_or(Value::Null);
         body["tuning"] = json!({
             "version": st.tuning.as_ref().map(|t| t.version_label().to_string()),
             "checkedAt": st.tuning_checked_at.map(iso),
             "note": *a.tuning_note.lock().unwrap(),
             "json": st.tuning.as_ref().and_then(|t| serde_json::to_string_pretty(t).ok()),
         });
-        body["models"] = json!([]);
-        body["metered"] = json!(false);
+        let notes = a.model_notes.lock().unwrap().clone();
+        body["models"] = json!(
+            Kind::ALL
+                .iter()
+                .map(|k| {
+                    let installed = st.models.get(k.slot());
+                    json!({
+                        "slot": k.slot(),
+                        "title": k.title(),
+                        "version": installed.map(|i| i.version.clone()),
+                        "source": if installed.is_some() { "server" } else { "not checked" },
+                        "note": notes.get(k.slot()),
+                    })
+                })
+                .collect::<Vec<_>>()
+        );
+        body["metered"] = json!(a.metered.load(Ordering::Relaxed));
     }
     if with_log {
         body["log"] = json!(log::tail(60));

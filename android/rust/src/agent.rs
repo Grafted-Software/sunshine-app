@@ -1,9 +1,10 @@
 //! The signed-in state and the sync thread: the Android counterpart of `windows/src/win/agent.rs`, without the
-//! Windows parts (tray, DPAPI, DXGI). Monitoring itself (the accessibility service) comes in phase 3; until then no
-//! heartbeat is sent, so a phone being set up never opens a coverage gap for its partners.
+//! Windows parts (tray, DPAPI, DXGI). Monitoring runs while the accessibility service is on (`monitor`); until it is
+//! turned on no heartbeat is sent, so a phone being set up never opens a coverage gap for its partners.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -12,10 +13,14 @@ use serde::Serialize;
 
 use crate::core::api::Api;
 use crate::core::crypto::install_id;
+use crate::core::kind::Kind;
 use crate::core::model::{DeviceInfo, Heartbeat, ServerSettings};
+use crate::core::modelsync::{self, Outcome};
 use crate::core::queue::{FlushOutcome, SyncQueue, flush};
+use crate::core::scan::Stats;
 use crate::core::state::{ServerConfig, State};
 use crate::core::time::{iso, now_ms, parse_iso};
+use crate::core::tuning::Effective;
 use crate::http::Http;
 use crate::log;
 
@@ -67,8 +72,23 @@ pub struct Agent {
     /// Held across a sync, so syncs go out one at a time and in order.
     flush_lock: Mutex<()>,
     sync_tx: Mutex<Sender<&'static str>>,
-    /// The accessibility service is connected (phase 3). Until it is, syncs carry no heartbeat.
+    /// The accessibility service is connected. Until it is, syncs carry no heartbeat.
     pub monitoring: AtomicBool,
+    /// The scanner saw the screen lately (`Scanner::capturing`): the heartbeat's `sharing`.
+    pub capturing: AtomicBool,
+    /// A tick has run since the start, so the first heartbeat carries real capture state.
+    pub scanned: AtomicBool,
+    pub stats: Mutex<Stats>,
+    /// The last minute's `stats` summary, for Settings → Developer.
+    pub minute_stats: Mutex<Option<serde_json::Value>>,
+    /// Bumped when a model download is installed or deleted, so the scanner reloads.
+    pub models_gen: AtomicU64,
+    pub reset_episodes: AtomicBool,
+    /// The phone's connection is metered (Kotlin says so before each sync): models wait for Wi-Fi, as on Windows.
+    pub metered: AtomicBool,
+    models_retry: AtomicBool,
+    models_lock: Mutex<()>,
+    pub model_notes: Mutex<BTreeMap<String, String>>,
 }
 
 static AGENT: OnceLock<Agent> = OnceLock::new();
@@ -104,6 +124,16 @@ pub fn start(device: Device) {
         flush_lock: Mutex::new(()),
         sync_tx: Mutex::new(tx),
         monitoring: AtomicBool::new(false),
+        capturing: AtomicBool::new(false),
+        scanned: AtomicBool::new(false),
+        stats: Mutex::new(Stats::default()),
+        minute_stats: Mutex::new(None),
+        models_gen: AtomicU64::new(0),
+        reset_episodes: AtomicBool::new(false),
+        metered: AtomicBool::new(false),
+        models_retry: AtomicBool::new(false),
+        models_lock: Mutex::new(()),
+        model_notes: Mutex::new(BTreeMap::new()),
     };
     if AGENT.set(made).is_err() {
         return;
@@ -176,10 +206,15 @@ impl Agent {
 
     /// One sync with what's queued, now, on the calling thread. A heartbeat goes with it only once monitoring runs.
     pub fn flush_now(&self, sharing: bool, reason: &str) -> Option<FlushOutcome> {
+        self.flush_with(self.monitoring.load(Ordering::Relaxed).then_some(sharing), reason)
+    }
+
+    /// `flush_now` with the heartbeat's `sharing`, or no heartbeat.
+    fn flush_with(&self, sharing: Option<bool>, reason: &str) -> Option<FlushOutcome> {
         let _one = self.flush_lock.lock().unwrap();
         let (base, token) = self.creds()?;
         let api = Api { base: &base, token: Some(&token), transport: &self.http };
-        let heartbeat = self.monitoring.load(Ordering::Relaxed).then(|| self.heartbeat(sharing));
+        let heartbeat = sharing.map(|sharing| self.heartbeat(sharing));
         let outcome = flush(&self.queue, &api, heartbeat);
         let result = match &outcome {
             FlushOutcome::Ok { sent, settings } => {
@@ -203,23 +238,29 @@ impl Agent {
         Some(outcome)
     }
 
-    /// The server's tuning for Android (`tuning-android.json`), when a day has passed or `force`. A server with none
-    /// clears it; a failed request or a file that doesn't decode keeps the last good one.
+    /// The server's tuning for Android (`tuning-android.json`) and the models, when a day has passed or `force`; a
+    /// model left behind (a metered connection, a failed download) is asked again on the next sync. A server with no
+    /// tuning clears it; a failed request or a file that doesn't decode keeps the last good one.
     pub fn sync_tuning(&self, force: bool) {
         let Some((base, token)) = self.creds() else { return };
+        let api = Api { base: &base, token: Some(&token), transport: &self.http };
         let now = now_ms();
         let due = self.state.lock().unwrap().tuning_checked_at.is_none_or(|t| now - t >= TUNING_INTERVAL_MS);
         if !force && !due {
+            if self.models_retry.swap(false, Ordering::Relaxed) {
+                self.sync_models(&api);
+            }
             return;
         }
-        let api = Api { base: &base, token: Some(&token), transport: &self.http };
         let result = api.tuning_for(PLATFORM);
         let mut st = self.state.lock().unwrap();
         let line = match result {
             Ok(tuning) => {
                 st.tuning_checked_at = Some(now);
                 let line = match &tuning {
-                    Some(t) if st.tuning.as_ref() == Some(t) => format!("tuning unchanged version={}", t.version_label()),
+                    Some(t) if st.tuning.as_ref() == Some(t) => {
+                        format!("tuning unchanged version={}", t.version_label())
+                    }
                     Some(t) => format!("tuning updated version={}", t.version_label()),
                     None => "tuning none".to_string(),
                 };
@@ -232,6 +273,137 @@ impl Agent {
         drop(st);
         log::line(&line);
         *self.tuning_note.lock().unwrap() = Some(line);
+        self.sync_models(&api);
+    }
+
+    /// Downloaded models (`noBackupFilesDir/models`). The APK carries none.
+    pub fn models_dir(&self) -> PathBuf {
+        self.device.data_dir.join("models")
+    }
+
+    /// Where a model's file is: the server's download, once there is one.
+    pub fn model_path(&self, kind: Kind) -> PathBuf {
+        let st = self.state.lock().unwrap();
+        modelsync::resolve(st.models.get(kind.slot()), &self.models_dir(), self.models_dir().join(kind.file()))
+    }
+
+    /// Brings each model up to date from its server slot (`core::modelsync`), the same files Windows runs. Skipped on
+    /// a metered connection unless Developer allows it, as Windows and iOS wait for Wi-Fi.
+    pub fn sync_models(&self, api: &Api) {
+        let Ok(_one) = self.models_lock.try_lock() else {
+            log::line("models-check-skipped already-running");
+            return;
+        };
+        let dir = self.models_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let metered = self.metered.load(Ordering::Relaxed) && !self.state.lock().unwrap().developer.metered_downloads;
+        let mut installed_any = false;
+        // Marqo and Freepik always; MobileNet once it's the chosen closer look.
+        let chosen = {
+            let st = self.state.lock().unwrap();
+            Kind::stage2(Effective::new(st.tuning.as_ref(), st.thresholds, &st.developer).pipeline.model)
+        };
+        for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Mobilenet || chosen == Kind::Mobilenet) {
+            let slot = kind.slot();
+            let mut current = self.state.lock().unwrap().models.get(slot).cloned();
+            let started = now_ms();
+            let line = match modelsync::update(api, slot, current.as_ref(), &dir, |_| !metered) {
+                Ok(Outcome::Installed(i)) => {
+                    installed_any = true;
+                    let line = format!("model-installed slot={slot} version={} ms={}", i.version, now_ms() - started);
+                    current = Some(i);
+                    line
+                }
+                Ok(Outcome::Current) => format!("model-current slot={slot}"),
+                Ok(Outcome::NoModel) => format!("model-none slot={slot}"),
+                Ok(Outcome::Deferred) => {
+                    self.models_retry.store(true, Ordering::Relaxed);
+                    format!("model-deferred slot={slot} metered=1")
+                }
+                Err(e) => {
+                    self.models_retry.store(true, Ordering::Relaxed);
+                    format!("model-failed slot={slot} {e}")
+                }
+            };
+            log::line(&line);
+            self.model_notes.lock().unwrap().insert(slot.to_string(), format!("{} {}", iso(now_ms()), line));
+            if let Some(c) = current {
+                let mut st = self.state.lock().unwrap();
+                if st.models.get(slot) != Some(&c) {
+                    st.models.insert(slot.to_string(), c);
+                    self.save_state(&st);
+                }
+            }
+        }
+        let st = self.state.lock().unwrap();
+        let keep: Vec<&str> = st.models.values().map(|i| i.file.as_str()).filter(|f| !f.is_empty()).collect();
+        modelsync::prune(&dir, &keep);
+        drop(st);
+        if installed_any {
+            self.models_gen.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Settings → Developer → Delete download: the model is asked for again on the next check.
+    pub fn delete_model(&self, slot: &str) -> bool {
+        let mut st = self.state.lock().unwrap();
+        let Some(installed) = st.models.remove(slot) else { return false };
+        self.save_state(&st);
+        drop(st);
+        if !installed.file.is_empty() {
+            let _ = std::fs::remove_file(self.models_dir().join(&installed.file));
+        }
+        self.model_notes.lock().unwrap().insert(slot.to_string(), format!("{} deleted", iso(now_ms())));
+        log::line(format!("model-deleted slot={slot}"));
+        self.models_gen.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+
+    /// The heartbeat's `sharing`: the service is on and the scanner sees the screen.
+    pub fn sharing(&self) -> bool {
+        self.monitoring.load(Ordering::Relaxed) && self.capturing.load(Ordering::Relaxed)
+    }
+
+    /// The accessibility service connected: monitoring is on. An "off" partners heard about is reported back "on".
+    /// Blocks for the network, so Kotlin calls it off the main thread. The first heartbeat goes after the first tick.
+    pub fn service_on(&self) {
+        self.monitoring.store(true, Ordering::Relaxed);
+        log::line("monitoring-on");
+        let reported_off = self.state.lock().unwrap().reported_off;
+        if reported_off && let Some((base, token)) = self.creds() {
+            let api = Api { base: &base, token: Some(&token), transport: &self.http };
+            let r = api.set_monitoring("screen", "on");
+            log::line(format!("monitoring-screen-on ok={}", r.is_ok()));
+            if r.is_ok() {
+                let mut st = self.state.lock().unwrap();
+                st.reported_off = false;
+                self.save_state(&st);
+            }
+        }
+    }
+
+    /// The accessibility service was turned off: partners are told, as Windows tells them on Quit, then the last
+    /// heartbeat says not sharing. Blocks for the network calls.
+    pub fn service_off(&self) {
+        let was = self.monitoring.swap(false, Ordering::Relaxed);
+        self.capturing.store(false, Ordering::Relaxed);
+        self.scanned.store(false, Ordering::Relaxed);
+        if !was {
+            return;
+        }
+        if let Some((base, token)) = self.creds() {
+            let api = Api { base: &base, token: Some(&token), transport: &self.http };
+            let r = api.set_monitoring("screen", "off");
+            // emailed=false with ok=true is the server's one-email-per-30-minutes limit.
+            let emailed = r.as_ref().is_ok_and(|e| *e);
+            log::line(format!("monitoring-screen-off reason=service ok={} emailed={emailed}", r.is_ok()));
+            if r.is_ok() {
+                let mut st = self.state.lock().unwrap();
+                st.reported_off = true;
+                self.save_state(&st);
+            }
+        }
+        self.flush_with(Some(false), "service-off");
     }
 
     /// Signed in: store the token and server, set the time zone, and sync.
@@ -292,11 +464,10 @@ fn sync_loop(rx: std::sync::mpsc::Receiver<&'static str>) {
             Err(RecvTimeoutError::Timeout) => "timer",
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        if a.signed_in() {
-            let sharing = a.monitoring.load(Ordering::Relaxed);
-            if let Some(FlushOutcome::Ok { .. }) = a.flush_now(sharing, reason) {
-                a.sync_tuning(false);
-            }
+        if a.signed_in()
+            && let Some(FlushOutcome::Ok { .. }) = a.flush_now(a.sharing(), reason)
+        {
+            a.sync_tuning(false);
         }
     }
 }

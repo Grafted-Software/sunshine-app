@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Whether the connection is metered, so model downloads wait for Wi-Fi. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:name=".SunshineApp"
@@ -29,6 +31,20 @@
                 <data android:scheme="sunshine" android:host="auth" />
             </intent-filter>
         </activity>
+
+        <!-- Monitoring (MonitorService.kt). Only the system can bind it. -->
+        <service
+            android:name=".MonitorService"
+            android:exported="true"
+            android:label="@string/monitor_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/monitor_service" />
+        </service>
     </application>
 
     <!-- Custom Tabs for sign-in. -->

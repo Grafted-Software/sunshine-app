@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sunshine's accessibility service (MonitorService): it takes screenshots and reads window content, and never acts on
+     the phone. Not an accessibility tool (isAccessibilityTool stays false), as Google Play requires for monitoring. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews"
+    android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
+    android:description="@string/monitor_description"
+    android:isAccessibilityTool="false"
+    android:notificationTimeout="1000" />

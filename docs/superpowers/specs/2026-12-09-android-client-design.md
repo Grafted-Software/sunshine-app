@@ -18,8 +18,9 @@ A Kotlin app in `android/` that behaves like the Windows client and scores with 
   needs `cargo test` here as it does for Windows.
 - **Windows' models:** `marqo-nsfw-384.onnx` (with the soulair-vision add-on) and `freepik-nsfw-448-int8.onnx` on
   ONNX Runtime Mobile, CPU (XNNPACK) first. An NPU execution provider only after a blind eval shows the same scores.
-  Downloaded from the server's `win-marqo` and `win-freepik` slots (SHA-256 checked, unmetered networks only), with
-  the copies in the APK as the fallback, as the Windows installer does.
+  Downloaded from the server's `win-marqo` and `win-freepik` slots (SHA-256 checked, unmetered networks only). The APK
+  carries no copies (they would add 124 MB): until the first download on Wi-Fi only text is checked, and Diagnostics
+  says so.
 - **Windows' UI:** `windows/ui/` (Home, Settings in the iOS order, Sensitivity's "What is this?" and lowering alert,
   Diagnostics, Console log, Developer, onboarding) in an Android `WebView`. Its `fetch("/api/…")` calls are routed by `assets/android.js`
   through a JavaScript bridge to the same local API the Windows agent serves (ported in `android/rust/src/local_api.rs`;
@@ -38,7 +39,7 @@ Package `com.graftedsoftware.sunshine`. Minimum Android 11 (API 30), the first w
 | On-screen text | the accessibility node tree of the window in front (exact text, no OCR) | Windows OCR + window titles |
 | Browser address and search | the address bar node of Chrome, Samsung Internet, Firefox, Edge, Brave and Opera (one resource id per browser, in one table); the query parsed from the address, as iOS Safari does | the window title |
 | `found` sent | `screen`, `screen_text`, `address`, `search` | `screen`, `screen_text`, `window_title`, `search` |
-| Warning | a full-screen `TYPE_ACCESSIBILITY_OVERLAY` with "Get this content off your screen", on every urgent capture | tray notification |
+| Warning | a `TYPE_ACCESSIBILITY_OVERLAY` card with "Get this content off your screen" over the screen, on every urgent capture, for 10 s or until OK | tray notification |
 | Blocked apps | none: monitoring is always on, so there's nothing to gate (iOS shields apps while its share is off) | none |
 
 Events go to `POST /v1/sync` with `channel: "screen"`, as Windows' do. Alerts read "Android — <app>".
@@ -100,9 +101,15 @@ Windows tuning without `ocr.*` and `windowCheckSeconds`; defaults in `config/tun
 2. Skeleton (0.1.0-beta.1, Dec 9): `android/` Gradle project, the core shared with Windows over JNI, sign-in, device registration as
    `android`, partners and settings, sync and heartbeats, the WebView UI, CI. Gate: the owner signs in on a phone,
    adds a partner, and the server lists the Android device.
-3. Monitoring: the accessibility service, screenshots, models, node text and address-bar keywords, the two-capture
-   rules, episodes, the warning, test mode, off reporting, console log and Developer page. Gate: test mode's dog
-   photos and `example.com` flag end to end, and an urgent test reaches a partner.
+3. Monitoring (0.1.0-beta.2, Dec 9): the accessibility service, screenshots, models, node text and address-bar
+   keywords, the two-capture rules, episodes, the warning, test mode, off reporting, console log and Developer page.
+   Gate: test mode's dog photos and `example.com` flag end to end, and an urgent test reaches a partner.
+   Built as one scanner for both clients: `windows/src/win/scan.rs` moved to `windows/src/core/scan.rs`, generic
+   over a `Platform` (`core/screen.rs`: screen, text reader, foreground, models, log); Windows implements it with DXGI
+   and OCR (`win/scan.rs`), Android with the screenshot, halved into mip levels in Rust, and the node text
+   (`android/rust/src/monitor.rs`). The ONNX runner moved to `core/onnx.rs` (ONNX Runtime 1.31 on both). Left for
+   phase 4: the battery page and OEM steps, Advanced Protection, the search query from the address bar (the bar's
+   text and the page's text are read; only its domain is the event's source), and `secure=1` in the log.
 4. Parity and accuracy: the blind eval sets (`windows/scripts/eval-sets`) scored on Android against Windows,
    battery and memory on a mid-range phone, a Samsung, secure screens, OEM steps, restricted settings, the parity
    tables (`windows/README.md`, `docs/ROADMAP.md`). Gate: eval within Windows' numbers and the owner's field test.

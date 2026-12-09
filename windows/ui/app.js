@@ -12,6 +12,8 @@ const DEVICE = Object.assign({
   agentGone: "Sunshine isn't running. Open it from the Start menu.",
   tuningFile: "tuning-windows.json",
   logFolder: true,
+  // Android: monitoring is an accessibility service the user turns on, with its own onboarding page.
+  accessibility: false,
 }, window.SunshineDevice || {});
 
 // MARK: - Helpers
@@ -257,7 +259,7 @@ const PRESETS = [
 ];
 const presetFor = (t) => t && PRESETS.find(([, , p]) => Math.abs(p.digest - t.digest) < 0.001 && Math.abs(p.urgent - t.urgent) < 0.001);
 
-const GUIDED = ["how", "partners", "change"];
+const GUIDED = DEVICE.accessibility ? ["how", "partners", "monitor", "change"] : ["how", "partners", "change"];
 
 // Home's verses (VerseText on iOS): a new one each time the window opens.
 const VERSES = [
@@ -389,7 +391,7 @@ function view() {
   }
   if (!s.onboardingComplete) {
     const route = GUIDED.includes(ui.route) ? ui.route : "how";
-    return { how: howItWorks, partners: partnersPage, change: changePage }[route]();
+    return { how: howItWorks, partners: partnersPage, monitor: monitorPage, change: changePage }[route]();
   }
   const page = ui.stack[ui.stack.length - 1];
   const pages = { home, reports: reportsPage, settings: settingsPage, diagnostics: diagnosticsPage, log: logPage, developer: s.devBuild ? developerPage : home };
@@ -585,7 +587,35 @@ function partnersPage() {
   const ready = (ui.partners || []).some((p) => p.status !== "stopped");
   return onboardingPage("partners", "Accountability partners", "people",
     [h("p", { class: "secondary center" }, "We'll email them an invite. Reports start once they confirm."), h("section", { class: "card" }, partnersEditor(false))],
-    button("Continue", () => go("change"), { disabled: !ready }));
+    button("Continue", () => go(GUIDED[GUIDED.indexOf("partners") + 1]), { disabled: !ready }));
+}
+
+// Android: one of the phone's own settings screens (`accessibility`, or `app-info` for restricted settings).
+function openSetting(which) {
+  if (window.SunshineNative && window.SunshineNative.open) window.SunshineNative.open(which);
+}
+
+// Android: the accessibility service, with what it sees and sends said before the user turns it on (Google Play's
+// prominent disclosure), and how to turn it on.
+function monitorPage() {
+  const on = ui.status.accessibility;
+  const lines = [
+    "Sunshine uses Android's accessibility service to see your screen. It takes a screenshot every few seconds and reads the text on screen and the web address in your browser.",
+    "Everything is checked on this phone. Screenshots and text are never stored or sent.",
+    "If something is caught, only the time, the kind of content, and the website or app name go to our server, and your accountability partners are told.",
+    "Sunshine doesn't tap, type or change anything on your phone.",
+  ];
+  const steps = [
+    "Tap Agree, then choose Sunshine (under Downloaded apps) and turn it on.",
+    "If Android says the setting is restricted, open App info, tap ⋮, choose Allow restricted settings, and try again.",
+  ];
+  return onboardingPage("monitor", "Turn on monitoring", "eye",
+    [h("section", { class: "card" }, lines.map((t) => h("p", {}, t))),
+      on ? h("section", { class: "card" }, chipRow(cardLabel("Screen monitoring", "monitor"), chip("On", "sage")))
+        : h("section", { class: "card" }, steps.map((t) => h("p", { class: "secondary" }, t)),
+          button("Open App info", () => openSetting("app-info"), { prominent: false, compact: true }))],
+    on ? button("Continue", () => go("change"))
+      : [button("Agree", () => openSetting("accessibility")), button("Not now", () => go("change"), { prominent: false })]);
 }
 
 function changePage() {
@@ -618,6 +648,12 @@ function home() {
 function monitoringCard() {
   const s = ui.status;
   let c = chip("Active", "sage"), detail = null;
+  if (DEVICE.accessibility && s.signedIn && !s.accessibility) {
+    return h("section", { class: "card" },
+      chipRow(cardLabel("Screen monitoring", "monitor"), chip("Off", "coral")),
+      footnote("Turn on Sunshine in Accessibility settings to start monitoring."),
+      button("Turn on", () => openSetting("accessibility"), { compact: true }));
+  }
   if (s.paused) { c = chip("Paused", "coral"); detail = `Paused while ${s.paused}.`; }
   else if (s.stats.lastScanAt && !s.capturing) { c = chip("Not Active", "coral"); detail = "Sunshine can't see the screen. It tries again every few seconds."; }
   else if (!s.stats.lastScanAt) { c = chip("Starting…", "accent"); }
@@ -1237,7 +1273,7 @@ function visibleSignature(s) {
   const page = ui.stack[ui.stack.length - 1];
   if (s.testMode) return JSON.stringify(s) + Date.now();
   if (s.signedIn && s.onboardingComplete && ["developer", "diagnostics", "log"].includes(page)) return JSON.stringify(s);
-  return JSON.stringify([s.signedIn, s.onboardingComplete, s.signIn, s.paused, s.capturing, s.stats.outputs, s.stats.healthy, s.server, s.testMode, s.sync, s.developer]);
+  return JSON.stringify([s.signedIn, s.onboardingComplete, s.signIn, s.paused, s.capturing, s.accessibility, s.stats.outputs, s.stats.healthy, s.server, s.testMode, s.sync, s.developer]);
 }
 
 let wasSignedIn = null;

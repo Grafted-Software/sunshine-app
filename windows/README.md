@@ -9,8 +9,9 @@ A native Rust tray utility that watches the whole screen (every monitor, every a
 | `src/core/` | Platform-independent logic: the API client, sync queue, episodes, keyword and domain matching, dHash, mip levels, the photo-region finder and model input (`vision.rs`), the score mapping (`score.rs`), PKCE, state. Tested on any host. |
 | `src/win/agent.rs` | The always-running agent: tray, lock/display/sleep events, the scan and sync threads. |
 | `src/win/capture.rs` | DXGI Desktop Duplication, with GPU mip downscaling. |
-| `src/win/scan.rs` | One scan tick: change gate → dHash → photo regions → Marqo → (gated) Freepik → title/OCR keywords → episodes. |
-| `src/win/models.rs`, `ocr.rs` | The two image models on ONNX Runtime, and `Windows.Media.Ocr` (built into Windows). |
+| `src/core/scan.rs` | One scan tick: change gate → dHash → photo regions → Marqo → (gated) Freepik → title/OCR keywords → episodes. Shared with Android, generic over `core::screen::Platform`. |
+| `src/win/scan.rs` | Windows' `Platform`: DXGI capture, OCR, the foreground window and the models next to the exe. |
+| `src/core/kind.rs`, `onnx.rs`, `src/win/ocr.rs` | The image models and their runner on ONNX Runtime (shared with Android), and `Windows.Media.Ocr` (built into Windows). |
 | `src/win/http.rs`, `secret.rs`, `ipc.rs`, `local_api.rs` | WinHTTP, the DPAPI token, the agent's named pipe, and the agent's local API. |
 | `src/win/settings.rs`, `ui/` | The settings window: WebView2 via wry, in its own short-lived process. Laid out like the iOS app: Home, Settings, Diagnostics, Console log and Developer pages, the iOS cards, chips, alerts and onboarding (`ui/app.js`). |
 | `models/` | `marqo-nsfw-384.onnx` and `freepik-nsfw-448-int8.onnx`, built by `scripts/export-models.py` from pinned revisions (not committed). The installer ships them as the fallback; the agent fetches the server's copies (`core::modelsync`, server README "Windows models"). Licenses: `models/NOTICE.md`. |

@@ -2,6 +2,10 @@
 
 use std::path::PathBuf;
 
+use crate::core::screen::Foreground;
+
+use super::scan::bounds;
+
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HLOCAL, LocalFree, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
@@ -290,16 +294,6 @@ pub fn battery_saver_on() -> bool {
     unsafe { GetSystemPowerStatus(&mut s).is_ok() && s.SystemStatusFlag == 1 }
 }
 
-/// What's in front: used to crop the model input, find the address bar for OCR, and label events. The title is only
-/// matched against keywords and never kept.
-pub struct Foreground {
-    pub title: String,
-    /// Lowercased exe stem, e.g. "chrome".
-    pub app: String,
-    /// Visible bounds in desktop coordinates (no drop shadow).
-    pub rect: RECT,
-}
-
 pub fn foreground() -> Option<Foreground> {
     unsafe {
         let hwnd = GetForegroundWindow();
@@ -322,7 +316,7 @@ pub fn foreground() -> Option<Foreground> {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        Some(Foreground { title, app: process_stem(pid).unwrap_or_default(), rect })
+        Some(Foreground { title, app: process_stem(pid).unwrap_or_default(), rect: bounds(rect), address: None })
     }
 }
 

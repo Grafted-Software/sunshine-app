@@ -1,6 +1,6 @@
 [package]
 name = "sunshine-android"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -20,6 +20,9 @@ jni = "0.21.1"
 # TLS through rustls on ring (no CMake/NASM for the NDK, unlike aws-lc-rs) with the Mozilla roots.
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# The image models, as on Windows: ONNX Runtime loaded at run time (`libonnxruntime.so` from the onnxruntime-android
+# package the APK carries), so `core::onnx` runs the same files the same way.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 
 [profile.release]
 opt-level = 3

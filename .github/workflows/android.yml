@@ -1,6 +1,6 @@
 # Sunshine for Android. Started by hand only (Actions → Android → Run workflow), like every other build.
-# Runs the Windows core's tests (Android compiles that core), then builds the APK with the Rust library for arm64 and
-# x86_64. Signed with the release key when the SUNSHINE_ANDROID_* secrets are set, else the runner's debug key.
+# Runs the Windows core's tests (Android compiles that core), then builds the APK with the Rust library for arm64.
+# Signed with the release key when the SUNSHINE_ANDROID_* secrets are set, else the runner's debug key.
 name: Android
 
 on:
@@ -42,7 +42,8 @@ jobs:
           SUNSHINE_KEYSTORE_PASSWORD: ${{ secrets.SUNSHINE_ANDROID_KEYSTORE_PASSWORD }}
           SUNSHINE_KEY_ALIAS: ${{ secrets.SUNSHINE_ANDROID_KEY_ALIAS }}
           SUNSHINE_KEY_PASSWORD: ${{ secrets.SUNSHINE_ANDROID_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+        # Phones are arm64; ONNX Runtime adds 34 MB per ABI.
+        run: ./gradlew --no-daemon -Psunshine.abis=arm64-v8a assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: Sunshine-android-${{ github.sha }}
