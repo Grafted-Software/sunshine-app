@@ -4,6 +4,15 @@
 "use strict";
 
 const app = document.getElementById("app");
+// The device's own words. Windows by default; Android's shell sets `window.SunshineDevice` (android/app/src/main/
+// assets/android.js) before this file loads.
+const DEVICE = Object.assign({
+  word: "PC",
+  os: "Windows",
+  agentGone: "Sunshine isn't running. Open it from the Start menu.",
+  tuningFile: "tuning-windows.json",
+  logFolder: true,
+}, window.SunshineDevice || {});
 
 // MARK: - Helpers
 
@@ -98,9 +107,9 @@ async function api(method, path, body) {
 // sign-in was revoked (removed from another device).
 function message(e, signingIn) {
   const code = e && e.code;
-  if (code === "unauthorized" && !signingIn) return "This PC was signed out. Sign in again to keep monitoring.";
+  if (code === "unauthorized" && !signingIn) return `This ${DEVICE.word} was signed out. Sign in again to keep monitoring.`;
   const byCode = {
-    agent: "Sunshine isn't running. Open it from the Start menu.",
+    agent: DEVICE.agentGone,
     offline: "Can't reach the server. Check your connection and try again.",
     unauthorized: "That username and password don't match. Please try again.",
     signup_closed: "This server isn't taking new accounts. Ask its owner, or sign in instead.",
@@ -111,7 +120,7 @@ function message(e, signingIn) {
     email_failed: "We couldn't send the email just now. Please try again in a little while.",
     rate_limited: "That was a lot of tries. Please wait a minute and try again.",
     not_found: "That's already gone.",
-    bad_url: "That doesn't look like a web address. Try something like https://sunshine.example.com. http:// works only for a private address (this PC, your network or Tailscale), like http://192.168.1.50:8092.",
+    bad_url: `That doesn't look like a web address. Try something like https://sunshine.example.com. http:// works only for a private address (this ${DEVICE.word}, your network or Tailscale), like http://192.168.1.50:8092.`,
     cancelled: "Sign-in was cancelled.",
     failed: "Sign-in didn't complete. Please try again.",
     no_sign_in: "Sign-in didn't complete. Please try again.",
@@ -555,7 +564,7 @@ function onboardingPage(route, title, iconName, content, footer) {
 function howItWorks() {
   const steps = [
     ["eye", "What we check", [["Your screen while Sunshine is running", chip("Always", "sage")]]],
-    ["lock", "Checked on your PC", [["Everything is processed on your device"]]],
+    ["lock", `Checked on your ${DEVICE.word}`, [["Everything is processed on your device"]]],
     ["send", "What gets sent", [["If something is caught: only the time, the kind of content, and the website or app name (when known) go to our server"]]],
     ["mail", "Your partners hear about it", [["Your accountability partners are emailed right away for anything serious, and get a regular summary"]]],
   ];
@@ -874,7 +883,7 @@ function devicesCard() {
 
 function accountCard() {
   const signOut = async () => {
-    const ok = await confirmDestructive("Sign out?", "Monitoring turns off on this PC, and your partners will see it stop. You can sign back in anytime.", "Sign out");
+    const ok = await confirmDestructive("Sign out?", `Monitoring turns off on this ${DEVICE.word}, and your partners will see it stop. You can sign back in anytime.`, "Sign out");
     if (!ok) return;
     ui.busy.account = true; render();
     try { await api("POST", "/local/signout"); } catch (e) { ui.errors.account = message(e); }
@@ -926,7 +935,7 @@ function diagnosticsPage() {
       row("Text (OCR)", s.stats.ocr || "—"),
       row("Memory", `${s.memory.workingSetMb} MB in use (${s.memory.privateMb} MB private)`),
       row("Server", s.server ? `${s.server.mode === "managed" ? "Sunshine (managed)" : "Self-hosted"} · ${s.server.baseUrl}` : "Not chosen"),
-      row("This PC", `${s.device} · ${s.os}`),
+      row(`This ${DEVICE.word}`, `${s.device} · ${s.os}`),
       row("App version", s.version)),
     pageLink("Console log", "doc", "log"));
 }
@@ -936,7 +945,7 @@ function logPage() {
   return screen("Console log", null,
     h("section", { class: "card" },
       s.log ? h("pre", { class: "log" }, s.log.join("\n")) : footnote("Loading…"),
-      button("Open log folder", () => api("POST", "/local/open-logs"), { prominent: false, compact: true })));
+      DEVICE.logFolder ? button("Open log folder", () => api("POST", "/local/open-logs"), { prominent: false, compact: true }) : null));
 }
 
 // MARK: - Developer
@@ -1015,7 +1024,7 @@ function tuningCard() {
     h("div", { class: "stack s8" },
       valueRow("Version", t.version || (t.json ? "unnamed" : "none")),
       valueRow("Last asked", timeOf(t.checkedAt) || "never")),
-    devSetting(t.note || "The server's tuning for Windows (tuning-windows.json) sets this PC's levels' cut-offs, the keyword lists, the episode window and the scan interval. A setting changed here wins over it until Reset tuning. Asked on the first sync after Sunshine starts, then once a day.",
+    devSetting(t.note || `The server's tuning for ${DEVICE.os} (${DEVICE.tuningFile}) sets this ${DEVICE.word}'s levels' cut-offs, the keyword lists, the episode window and the scan interval. A setting changed here wins over it until Reset tuning. Asked on the first sync after Sunshine starts, then once a day.`,
       button(ui.busy.tuning ? "Asking…" : "Sync now", syncNow, { prominent: false, compact: true, disabled: !!ui.busy.tuning })),
     t.json ? h("details", { id: "tuning-json", open: ui.jsonOpen || false, ontoggle: (e) => { ui.jsonOpen = e.target.open; } },
       h("summary", {}, "Show the JSON"), h("pre", { class: "log" }, t.json)) : null,
@@ -1134,7 +1143,7 @@ function cutOffsCard() {
       toggle("Override cut-offs", !!o, (on) => setDeveloper({ thresholds: on ? { digest: eff.digest, urgent: eff.urgent } : null })),
       o ? stepper("Concerning from", two(o.digest), { onMinus: () => setDigest(o.digest - 0.05), onPlus: () => setDigest(o.digest + 0.05), minusDisabled: o.digest <= 0, plusDisabled: o.digest >= 1 }) : null,
       o ? stepper("Urgent from", two(o.urgent), { onMinus: () => setUrgent(o.urgent - 0.05), onPlus: () => setUrgent(o.urgent + 0.05), minusDisabled: o.urgent <= 0, plusDisabled: o.urgent >= 1 }) : null),
-    devSetting("Flags closer together than this share one event for your partners (emails); the warning on this PC doesn't wait for it. 0 sends an event for every flag. Default: off (120 s).",
+    devSetting(`Flags closer together than this share one event for your partners (emails); the warning on this ${DEVICE.word} doesn't wait for it. 0 sends an event for every flag. Default: off (120 s).`,
       toggle("Override episode window", windowOn, (on) => setDeveloper({ episodeWindowSeconds: on ? win : null })),
       windowOn ? stepper("Episode window", win === 0 ? "Every flag" : `${win} s`, {
         onMinus: () => setDeveloper({ episodeWindowSeconds: Math.max(0, win - 30) }),
@@ -1214,7 +1223,7 @@ function toolsCard() {
       button(ui.busy.report ? "Sending…" : "Send report now", send, { prominent: false, compact: true, disabled: ui.busy.report })),
     devSetting("Everything under Detection pipeline and Cut-offs and episodes goes back to the server's tuning, or the built-in default where it sets nothing.",
       button("Reset tuning", resetTuning, { prominent: false, compact: true })),
-    devSetting("Signs out and clears this PC's Sunshine data, back to the welcome screen.",
+    devSetting(`Signs out and clears this ${DEVICE.word}'s Sunshine data, back to the welcome screen.`,
       button("Reset onboarding", reset, { prominent: false, compact: true })));
 }
 

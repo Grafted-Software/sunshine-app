@@ -187,7 +187,12 @@ impl Api<'_> {
     /// The server's detection tuning (`GET /v1/config`). `Ok(None)` when it has none (404), so the caller can tell
     /// "none" (clear it) from a failed request or a file that doesn't decode (keep the last good one).
     pub fn tuning(&self) -> Result<Option<Tuning>, ApiError> {
-        match self.raw("GET", "v1/config?client=windows", None) {
+        self.tuning_for("windows")
+    }
+
+    /// `tuning` for another client of this core (`android` reads `tuning-android.json`).
+    pub fn tuning_for(&self, client: &str) -> Result<Option<Tuning>, ApiError> {
+        match self.raw("GET", &format!("v1/config?client={client}"), None) {
             Ok(data) => Tuning::parse(&data).map(Some).ok_or(ApiError::Transport),
             Err(ApiError::Http { status: 404, .. }) => Ok(None),
             Err(e) => Err(e),

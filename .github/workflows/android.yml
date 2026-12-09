@@ -1,0 +1,49 @@
+# Sunshine for Android. Started by hand only (Actions → Android → Run workflow), like every other build.
+# Runs the Windows core's tests (Android compiles that core), then builds the APK with the Rust library for arm64 and
+# x86_64. Signed with the release key when the SUNSHINE_ANDROID_* secrets are set, else the runner's debug key.
+name: Android
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked
+      - name: Android NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "platforms;android-36" > /dev/null
+      - name: Shared core tests
+        working-directory: windows
+        run: cargo test
+      - name: Clippy (Android library)
+        working-directory: android/rust
+        run: cargo clippy --release -- -D warnings
+      - name: Release key
+        env:
+          KEYSTORE_B64: ${{ secrets.SUNSHINE_ANDROID_KEYSTORE_B64 }}
+        if: env.KEYSTORE_B64 != ''
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/sunshine.jks"
+          echo "SUNSHINE_KEYSTORE=$RUNNER_TEMP/sunshine.jks" >> "$GITHUB_ENV"
+      - name: Build APK
+        working-directory: android
+        env:
+          SUNSHINE_KEYSTORE_PASSWORD: ${{ secrets.SUNSHINE_ANDROID_KEYSTORE_PASSWORD }}
+          SUNSHINE_KEY_ALIAS: ${{ secrets.SUNSHINE_ANDROID_KEY_ALIAS }}
+          SUNSHINE_KEY_PASSWORD: ${{ secrets.SUNSHINE_ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sunshine-android-${{ github.sha }}
+          path: android/app/build/outputs/apk/release/*.apk

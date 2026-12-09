@@ -26,3 +26,8 @@ xcuserdata/
 .superpowers/
 BlindEval/Info.plist
 */__pycache__/
+# Android (android/): Gradle and Rust build output, and the SDK path of this machine
+android/.gradle/
+android/local.properties
+android/app/build/
+android/rust/target/
