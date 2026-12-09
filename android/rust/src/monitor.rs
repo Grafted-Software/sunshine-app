@@ -113,8 +113,8 @@ pub struct Phone {
 /// Windows, DXGI says whether anything was presented).
 fn signature(data: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for chunk in data.chunks_exact(8) {
-        h = (h ^ u64::from_le_bytes(chunk.try_into().unwrap())).wrapping_mul(0x0100_0000_01b3);
+    for chunk in data.as_chunks::<8>().0 {
+        h = (h ^ u64::from_le_bytes(*chunk)).wrapping_mul(0x0100_0000_01b3);
     }
     h
 }
