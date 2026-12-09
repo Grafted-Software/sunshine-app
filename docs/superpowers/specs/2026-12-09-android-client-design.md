@@ -13,7 +13,7 @@ A Kotlin app in `android/` that behaves like the Windows client and scores with 
   (server: Android's screen off emails, as a computer's does, sunshine-server PR 3).
 - **Windows' detection, unchanged:** the platform-independent Rust in `windows/src/core/` (API client, sync queue,
   episodes, two-capture confirmation, keyword and domain matching, dHash, score mapping, tuning, model sync, PKCE)
-  is built for Android with `cargo-ndk` (`arm64-v8a`, `x86_64`) and called from Kotlin through UniFFI. Keywords keep
+  is compiled by path into `android/rust` (no copy, no move), built for Android with `cargo-ndk` (`arm64-v8a`, `x86_64`), and called from Kotlin through three plain JNI functions that pass strings and JSON (`jni_api.rs`; simpler than UniFFI for so small a surface). Keywords keep
   coming from `Core/Detection/*.txt` by `include_str!`, so a keyword change reaches every client in one edit and
   needs `cargo test` here as it does for Windows.
 - **Windows' models:** `marqo-nsfw-384.onnx` (with the soulair-vision add-on) and `freepik-nsfw-448-int8.onnx` on
@@ -21,9 +21,10 @@ A Kotlin app in `android/` that behaves like the Windows client and scores with 
   Downloaded from the server's `win-marqo` and `win-freepik` slots (SHA-256 checked, unmetered networks only), with
   the copies in the APK as the fallback, as the Windows installer does.
 - **Windows' UI:** `windows/ui/` (Home, Settings in the iOS order, Sensitivity's "What is this?" and lowering alert,
-  Diagnostics, Console log, Developer, onboarding) in an Android `WebView`. Its `fetch("/api/…")` calls are answered
-  in Kotlin (`shouldInterceptRequest`) by the same local API the Windows agent serves, so the copy and layout stay
-  one file. Android-only pages (accessibility, restricted settings, battery) are added there behind a platform check.
+  Diagnostics, Console log, Developer, onboarding) in an Android `WebView`. Its `fetch("/api/…")` calls are routed by `assets/android.js`
+  through a JavaScript bridge to the same local API the Windows agent serves (ported in `android/rust/src/local_api.rs`;
+  `shouldInterceptRequest` can't see POST bodies), so the copy and layout stay one file. The page's device words
+  ("PC" or "phone") come from `window.SunshineDevice`. Android-only pages (accessibility, restricted settings, battery) are added there behind a platform check.
 
 Package `com.graftedsoftware.sunshine`. Minimum Android 11 (API 30), the first with
 `AccessibilityService.takeScreenshot`. Target the API level Play requires (36 now). Version `0.1.0-beta.1`.
@@ -96,7 +97,7 @@ Windows tuning without `ocr.*` and `windowCheckSeconds`; defaults in `config/tun
 ## Phases
 
 1. Spec and server prep. Done Dec 9 (this file; sunshine-server PR 3).
-2. Skeleton: `android/` Gradle project, the core shared with Windows through UniFFI, sign-in, device registration as
+2. Skeleton (0.1.0-beta.1, Dec 9): `android/` Gradle project, the core shared with Windows over JNI, sign-in, device registration as
    `android`, partners and settings, sync and heartbeats, the WebView UI, CI. Gate: the owner signs in on a phone,
    adds a partner, and the server lists the Android device.
 3. Monitoring: the accessibility service, screenshots, models, node text and address-bar keywords, the two-capture

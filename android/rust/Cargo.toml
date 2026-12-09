@@ -1,0 +1,29 @@
+[package]
+name = "sunshine-android"
+version = "0.1.0-beta.1"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# The Android client's native library: the Windows client's platform-independent core (`../../windows/src/core`,
+# compiled here by path so both clients run the same code), plus the agent that Kotlin drives over JNI.
+[lib]
+name = "sunshine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+getrandom = "0.4.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
+jni = "0.21.1"
+# TLS through rustls on ring (no CMake/NASM for the NDK, unlike aws-lc-rs) with the Mozilla roots.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
