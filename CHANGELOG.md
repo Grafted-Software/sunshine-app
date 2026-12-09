@@ -2,6 +2,12 @@
 
 All dates are 2026. New entries go at the top.
 
+## Android 0.1.0-beta.4 (Dec 9)
+Sign-in shows sooner: the app asks the page to look as soon as the WorkOS callback is done, the page moves on
+before partners and settings load (shared `windows/ui/app.js`, Windows too), and the time zone goes after. The page
+no longer redraws under a finger held down, which could swallow a tap on Developer while monitoring runs (shared).
+A `/v1/*` request from the page that fails is logged with its status.
+
 ## Android 0.1.0-beta.3 (Dec 9)
 Model downloads work: they went through the plain request path, which stops at 16 MB and 30 s, so both models
 (22 MB and 102 MB) failed. `android/rust/src/http.rs` now streams downloads to the core's checker with no size or
