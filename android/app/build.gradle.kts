@@ -18,7 +18,7 @@ android {
         applicationId = "com.graftedsoftware.sunshine"
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
+        versionCode = 3
         versionName = cargoVersion
         // Phones are arm64; x86_64 is for the emulator. `-Psunshine.abis=arm64-v8a` builds one (the release APK does).
         ndk { abiFilters += abis }

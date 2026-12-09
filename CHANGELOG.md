@@ -2,6 +2,11 @@
 
 All dates are 2026. New entries go at the top.
 
+## Android 0.1.0-beta.3 (Dec 9)
+Model downloads work: they went through the plain request path, which stops at 16 MB and 30 s, so both models
+(22 MB and 102 MB) failed. `android/rust/src/http.rs` now streams downloads to the core's checker with no size or
+overall time limit, as Windows' WinHTTP transport does.
+
 ## Android 0.1.0-beta.2 (Dec 9)
 Monitoring on Android, with the Windows scanner. `windows/src/win/scan.rs` moved to `windows/src/core/scan.rs`, generic
 over a `Platform` (`core/screen.rs`); Windows implements it as before (`win/scan.rs`: DXGI, OCR, the foreground
