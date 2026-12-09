@@ -357,8 +357,14 @@ fn proxy(a: &Agent, method: &str, path: &str, body: Option<Value>) -> Response {
                     a.save_state(&st);
                 }
             }
+            if !(200..300).contains(&status) {
+                log::line(format!("proxy {method} {path} status={status}"));
+            }
             Response { status, body }
         }
-        Err(e) => api_error(e),
+        Err(e) => {
+            log::line(format!("proxy {method} {path} failed {e:?}"));
+            api_error(e)
+        }
     }
 }

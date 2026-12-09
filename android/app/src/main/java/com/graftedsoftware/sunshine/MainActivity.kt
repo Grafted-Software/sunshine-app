@@ -90,13 +90,16 @@ class MainActivity : Activity() {
         Native.event("foreground")
     }
 
-    /** The server's `sunshine://auth?code=…` redirect, back from the Custom Tab. The page follows by its poll. */
+    /** The server's `sunshine://auth?code=…` redirect, back from the Custom Tab. The page is asked to look at once. */
     private fun handleAuth(intent: Intent?) {
         val uri = intent?.data ?: return
         if (uri.scheme != "sunshine" || uri.host != "auth") return
         setIntent(Intent(this, MainActivity::class.java))
         val body = JSONObject().put("url", uri.toString()).toString()
-        pool.execute { Native.handle("POST", "/local/auth-callback", body) }
+        pool.execute {
+            Native.handle("POST", "/local/auth-callback", body)
+            web.post { web.evaluateJavascript("typeof poll === 'function' && poll()", null) }
+        }
     }
 
     @Deprecated("Android 11 and 12 only; later versions use the dispatcher above.")

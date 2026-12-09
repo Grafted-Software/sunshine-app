@@ -418,13 +418,18 @@ impl Agent {
             self.save_state(&st);
         }
         *self.token.lock().unwrap() = Some(token.clone());
-        let api = Api { base: &server.base_url, token: Some(&token), transport: &self.http };
-        if !self.device.tz.is_empty()
-            && let Ok(s) = api.update_settings(&serde_json::json!({ "tz": self.device.tz }))
-        {
-            self.cache_settings(&s);
-        }
         log::line("auth-signed-in");
+        // The time zone after the page moves on, so sign-in doesn't wait for one more round trip.
+        if !self.device.tz.is_empty() {
+            let base = server.base_url.clone();
+            std::thread::spawn(move || {
+                let a = agent();
+                let api = Api { base: &base, token: Some(&token), transport: &a.http };
+                if let Ok(s) = api.update_settings(&serde_json::json!({ "tz": a.device.tz })) {
+                    a.cache_settings(&s);
+                }
+            });
+        }
         self.request_flush("sign-in");
         true
     }

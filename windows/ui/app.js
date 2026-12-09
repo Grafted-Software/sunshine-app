@@ -1300,7 +1300,8 @@ async function poll() {
   const s = ui.status;
   if (s && s.signedIn && wasSignedIn !== true) {
     if (!s.onboardingComplete && !GUIDED.includes(ui.route)) ui.route = "how";
-    await loadAccount();
+    // The next page shows at once; partners and settings fill in when they arrive.
+    loadAccount().then(render);
   }
   if (s && !s.signedIn && wasSignedIn === true) {
     // Signed out elsewhere (another device removed this one, or the token was revoked).
@@ -1316,15 +1317,22 @@ async function poll() {
     wantReports = false;
     if (s.signedIn && s.onboardingComplete) openReports();
   }
-  // Don't redraw under an open dialog or while the user is typing.
+  // Don't redraw under an open dialog, while the user is typing, or under a finger or button held down: a redraw
+  // replaces the button, and a tap that straddles it never becomes a click (Android, where Developer redraws on every
+  // poll while monitoring runs).
   const typing = document.activeElement && ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "checkbox";
   const sig = visibleSignature(s) + (ui.errors.agent || "");
-  if ((changed || sig !== shown) && !document.querySelector("dialog[open]") && !typing) {
+  if ((changed || sig !== shown) && !document.querySelector("dialog[open]") && !typing && !pressing) {
     shown = sig;
     render();
   }
 }
 
+let pressing = false;
+document.addEventListener("pointerdown", () => { pressing = true; }, true);
+for (const type of ["pointerup", "pointercancel"]) {
+  document.addEventListener(type, () => { setTimeout(() => { pressing = false; }, 0); }, true);
+}
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || !ui.status || !ui.status.signedIn) return;
   loadAccount().then(render);
