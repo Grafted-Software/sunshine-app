@@ -42,7 +42,7 @@ fn split_url(url: &str) -> Option<(bool, String, u16, String)> {
 
 impl WinHttp {
     pub fn new() -> Option<WinHttp> {
-        let agent = HSTRING::from(format!("Soulair-Windows/{}", env!("CARGO_PKG_VERSION")));
+        let agent = HSTRING::from(format!("Sunshine-Windows/{}", env!("CARGO_PKG_VERSION")));
         let session =
             unsafe { WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0) };
         if session.is_null() {

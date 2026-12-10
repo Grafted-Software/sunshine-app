@@ -1,4 +1,4 @@
-# Link the C runtime statically into Soulair.exe, so it starts on a PC without the Visual C++ runtime installed.
+# Link the C runtime statically into Sunshine.exe, so it starts on a PC without the Visual C++ runtime installed.
 # (onnxruntime.dll still needs it; the installer ships those DLLs next to the exe.)
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

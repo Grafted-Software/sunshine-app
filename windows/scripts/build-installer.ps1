@@ -6,7 +6,7 @@ Builds Sunshine for Windows and its installer, on Windows 10/11 x64.
 
 Output:
   dist\SunshineSetup-<version>.exe   the installer
-  dist\Soulair\                     the same files, unpacked (runs as is)
+  dist\Sunshine\                     the same files, unpacked (runs as is)
 
 Prerequisites (once): Rust with the MSVC build tools, Python 3.12, Inno Setup 6. See README.md, "Build the installer".
 The first run takes a while: it downloads PyTorch to export the two image models (later runs reuse them).
@@ -116,13 +116,13 @@ if (-not $crt) {
 }
 Write-Host "Using $($crt.FullName)"
 
-# --- Stage dist\Soulair ----------------------------------------------------------------------------------------------
-Step "Staging dist\Soulair"
+# --- Stage dist\Sunshine ----------------------------------------------------------------------------------------------
+Step "Staging dist\Sunshine"
 $dist = Join-Path $root "dist"
-$stage = Join-Path $dist "Soulair"
+$stage = Join-Path $dist "Sunshine"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force (Join-Path $stage "models"), (Join-Path $stage "licenses") | Out-Null
-Copy-Item "target\release\soulair.exe" (Join-Path $stage "Soulair.exe")
+Copy-Item "target\release\sunshine.exe" (Join-Path $stage "Sunshine.exe")
 Copy-Item "onnxruntime\onnxruntime.dll" $stage
 foreach ($f in $crtFiles) { Copy-Item (Join-Path $crt.FullName $f) $stage }
 Copy-Item $models (Join-Path $stage "models")
@@ -132,12 +132,12 @@ Copy-Item "onnxruntime\ThirdPartyNotices.txt" (Join-Path $stage "licenses\onnxru
 # The app icon (the iOS one), for the installer, Start menu and Apps list.
 $iconSrc = Join-Path $root "..\App\Assets.xcassets\AppIcon.appiconset\AppIcon.png"
 & $venvPy -m pip install pillow --quiet; Check "pip install pillow"
-& $venvPy -c "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGBA').save(sys.argv[2], sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])" $iconSrc (Join-Path $stage "soulair.ico")
+& $venvPy -c "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGBA').save(sys.argv[2], sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])" $iconSrc (Join-Path $stage "sunshine.ico")
 Check "icon"
 
 # --- Installer -------------------------------------------------------------------------------------------------------
 Step "Building the installer"
-& $iscc /Q "/DAppVersion=$version" "/DNumericVersion=$numericVersion" "/DSourceDir=$stage" "/DOutputDir=$dist" installer\soulair.iss
+& $iscc /Q "/DAppVersion=$version" "/DNumericVersion=$numericVersion" "/DSourceDir=$stage" "/DOutputDir=$dist" installer\sunshine.iss
 Check "ISCC"
 
 $setup = Join-Path $dist "SunshineSetup-$version.exe"

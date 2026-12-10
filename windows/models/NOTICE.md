@@ -1,6 +1,6 @@
 # Model notices
 
-The model files in this folder are built by `scripts/export-models.py` and ship next to `Soulair.exe`. They are not
+The model files in this folder are built by `scripts/export-models.py` and ship next to `Sunshine.exe`. They are not
 in git.
 
 ## marqo-nsfw-384.onnx

@@ -48,7 +48,7 @@ pub fn handle(req: Request) -> Response {
             Response::ok(json!({}))
         }
         ("POST", "/local/delete-account") => delete_account(),
-        // From the uninstaller (`Soulair.exe --uninstall`): uninstalling is a deliberate "off", reported like Quit.
+        // From the uninstaller (`Sunshine.exe --uninstall`): uninstalling is a deliberate "off", reported like Quit.
         ("POST", "/local/uninstall") => {
             let a = agent();
             a.report_off("uninstall");
