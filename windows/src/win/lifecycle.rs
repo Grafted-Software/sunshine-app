@@ -1,5 +1,5 @@
-//! What the installer and uninstaller run: `Soulair.exe --stop-for-update` before replacing files, and
-//! `Soulair.exe --uninstall` before removing them.
+//! What the installer and uninstaller run: `Sunshine.exe --stop-for-update` before replacing files, and
+//! `Sunshine.exe --uninstall` before removing them.
 
 use std::time::Duration;
 
@@ -38,7 +38,7 @@ fn wait_for_agent_exit() {
     }
 }
 
-/// An open settings window would keep Soulair.exe locked while files are replaced or removed.
+/// An open settings window would keep Sunshine.exe locked while files are replaced or removed.
 fn close_settings_window() {
     unsafe {
         if let Some(h) = system::settings_window() {

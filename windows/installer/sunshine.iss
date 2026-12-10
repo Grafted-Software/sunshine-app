@@ -1,5 +1,6 @@
 ; Sunshine for Windows installer (Inno Setup 6). Built by scripts\build-installer.ps1, which passes the defines below.
-; Per-user install into %LOCALAPPDATA%\Programs\Soulair: no admin prompt, and it starts monitoring when it finishes.
+; Per-user install into %LOCALAPPDATA%\Programs\Sunshine: no admin prompt, and it starts monitoring when it finishes.
+; Installs from before 0.1.0-beta.16 are in Programs\Soulair, and an update stays there (Inno reuses the previous folder).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -8,7 +9,7 @@
   #define NumericVersion "0.0.0.0"
 #endif
 #ifndef SourceDir
-  #define SourceDir "..\dist\Soulair"
+  #define SourceDir "..\dist\Sunshine"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\dist"
@@ -23,7 +24,7 @@ AppVerName=Sunshine {#AppVersion}
 AppPublisher=Grafted Software
 AppPublisherURL=https://sunshine.graftedsoftware.com
 VersionInfoVersion={#NumericVersion}
-DefaultDirName={autopf}\Soulair
+DefaultDirName={autopf}\Sunshine
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -33,8 +34,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir={#OutputDir}
 OutputBaseFilename=SunshineSetup-{#AppVersion}
-SetupIconFile={#SourceDir}\soulair.ico
-UninstallDisplayIcon={app}\soulair.ico
+SetupIconFile={#SourceDir}\sunshine.ico
+UninstallDisplayIcon={app}\sunshine.ico
 UninstallDisplayName=Sunshine
 Compression=lzma2/max
 SolidCompression=yes
@@ -49,28 +50,37 @@ SignTool={#SignTool}
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [InstallDelete]
-; The Start menu entry was "Soulair" before 0.1.0-beta.10 (the rebrand); the exe, its folders and the AppId keep that name.
+; The Start menu entry was "Soulair" before 0.1.0-beta.10 (the rebrand). The AppId keeps the old install's identity.
 Type: files; Name: "{autoprograms}\Soulair.lnk"
+; The exe and icon were Soulair.exe and soulair.ico up to 0.1.0-beta.15. PrepareToInstall has stopped the old agent;
+; the new one removes the old autostart entry when it starts, and moves %LOCALAPPDATA%\Soulair to ...\Sunshine.
+Type: files; Name: "{app}\Soulair.exe"
+Type: files; Name: "{app}\soulair.ico"
 
 [Icons]
-Name: "{autoprograms}\Sunshine"; Filename: "{app}\Soulair.exe"; Parameters: "--settings"; IconFilename: "{app}\soulair.ico"
+Name: "{autoprograms}\Sunshine"; Filename: "{app}\Sunshine.exe"; Parameters: "--settings"; IconFilename: "{app}\sunshine.ico"
 
 [Run]
 ; Start (or restart, after an update) the agent. It registers its own autostart and opens Sunshine when nobody is
 ; signed in yet.
-Filename: "{app}\Soulair.exe"; Flags: nowait
+Filename: "{app}\Sunshine.exe"; Flags: nowait
 
 [UninstallRun]
 ; Uninstalling is a deliberate "off": partners are emailed, as with Quit. Also removes autostart and the URL scheme.
-Filename: "{app}\Soulair.exe"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "ReportUninstall"
+Filename: "{app}\Sunshine.exe"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "ReportUninstall"
 
 [Code]
-// An update: ask the running agent to send what's queued and exit, so its files can be replaced.
+// An update: ask the running agent to send what's queued and exit, so its files can be replaced. Before 0.1.0-beta.16
+// the exe was Soulair.exe; it's the one asked when it's there (both share the agent mutex, so either can stop it).
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
+  Exe: String;
 begin
   Result := '';
-  if FileExists(ExpandConstant('{app}\Soulair.exe')) then
-    Exec(ExpandConstant('{app}\Soulair.exe'), '--stop-for-update', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exe := ExpandConstant('{app}\Soulair.exe');
+  if not FileExists(Exe) then
+    Exe := ExpandConstant('{app}\Sunshine.exe');
+  if FileExists(Exe) then
+    Exec(Exe, '--stop-for-update', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;

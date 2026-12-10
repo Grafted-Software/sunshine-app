@@ -2,6 +2,17 @@
 
 All dates are 2026. New entries go at the top.
 
+## Windows 0.1.0-beta.16 (Dec 10)
+The program is `Sunshine.exe` now, so Task Manager and Startup apps say Sunshine instead of `soulair.exe` (the cargo
+bin is `sunshine`; the library crate keeps its name). An update from an older install upgrades in place: the installer
+stops the old `Soulair.exe` agent, removes it and `soulair.ico`, and starts `Sunshine.exe`, which replaces the
+`Soulair` Run-key value with `Sunshine` (no double start at sign-in) and renames `%LOCALAPPDATA%\Soulair` to
+`%LOCALAPPDATA%\Sunshine` with `soulair.log` → `sunshine.log`, so the sign-in, queue, state and downloaded models carry
+over. If a file there is still held open the rename waits for the next start, and the old folder is used meanwhile. New
+installs go to `Programs\Sunshine`; existing ones stay in `Programs\Soulair` (Inno keeps the previous folder). The
+mutex, pipe, DPAPI and AppId names don't change, so the old and new agents still find each other and the token opens.
+The HTTP user agent is `Sunshine-Windows/<version>`.
+
 ## Android 0.1.0-beta.5 (Dec 9)
 Monitoring starts again after the phone is unlocked. The screen receiver in `MonitorService.kt` was registered as not
 exported, which on Android 12 and older puts it behind a permission the system's own broadcasts don't carry, so the

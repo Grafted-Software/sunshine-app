@@ -57,7 +57,7 @@ These are hard-won facts. Check here before repeating a mistake.
   - `ILearningModelSessionOptionsNative` is under `Win32::System::WinRT::ML`.
   - Pipe `ConnectNamedPipe` and `ReadFile`/`WriteFile` need the `Win32_System_IO` feature.
 - **wry on Windows serves a custom protocol at `http://<scheme>.localhost/`.**
-- **onnxruntime.dll (1.31, win-x64) imports MSVCP140, MSVCP140_1, VCRUNTIME140 and VCRUNTIME140_1.** The installer ships them app-local, from the Build Tools' `VC\Redist\MSVC\<ver>\x64\Microsoft.VC14x.CRT`, so no admin install of the redistributable is needed. `Soulair.exe` links its CRT statically (`.cargo/config.toml`).
+- **onnxruntime.dll (1.31, win-x64) imports MSVCP140, MSVCP140_1, VCRUNTIME140 and VCRUNTIME140_1.** The installer ships them app-local, from the Build Tools' `VC\Redist\MSVC\<ver>\x64\Microsoft.VC14x.CRT`, so no admin install of the redistributable is needed. `Sunshine.exe` links its CRT statically (`.cargo/config.toml`).
 - **Background processes can't take the foreground.** The tray agent's `ShellExecute` and its spawned windows stay behind other windows. So URLs open from the settings process, which the user clicked, and the `sunshine://` hand-off (started by the browser) calls `AllowSetForegroundWindow(ASFW_ANY)` and raises the window itself.
 - **A named pipe's default DACL lets Everyone read, and any user can create the name first.** Give it an explicit DACL (this user + SYSTEM), and have clients check `GetNamedPipeServerProcessId`'s owner before sending secrets.
 - **Never trust a re-rendered `<details open>`.** Its `toggle` event fires again, which looped the settings page; act only on a real change.

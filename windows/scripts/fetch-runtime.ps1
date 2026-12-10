@@ -1,5 +1,5 @@
 # Downloads ONNX Runtime 1.31.0 for Windows x64 (Microsoft's official NuGet package, MIT) into onnxruntime\, checking
-# its hash. The app loads onnxruntime.dll from next to Soulair.exe. Usage: powershell -File scripts\fetch-runtime.ps1
+# its hash. The app loads onnxruntime.dll from next to Sunshine.exe. Usage: powershell -File scripts\fetch-runtime.ps1
 # (The GitHub release zip, onnxruntime-win-x64-1.31.0.zip, answered 404 on Dec 6 2026; the NuGet package carries the
 # same CPU build.)
 $ErrorActionPreference = "Stop"

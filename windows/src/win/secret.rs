@@ -1,4 +1,4 @@
-//! The device token, encrypted with DPAPI for the current Windows user (`%LOCALAPPDATA%\Soulair\token.bin`).
+//! The device token, encrypted with DPAPI for the current Windows user (`%LOCALAPPDATA%\Sunshine\token.bin`).
 
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
 use windows::Win32::Security::Cryptography::*;

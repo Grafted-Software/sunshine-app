@@ -515,7 +515,7 @@ impl Agent {
     }
 }
 
-/// Downloaded models (`%LOCALAPPDATA%\\Soulair\\models`); the installer's copies stay next to the exe.
+/// Downloaded models (`%LOCALAPPDATA%\\Sunshine\\models`); the installer's copies stay next to the exe.
 fn models_dir() -> PathBuf {
     system::data_dir().join("models")
 }
@@ -1091,6 +1091,7 @@ pub fn run() {
         // Physical pixels everywhere, so window rectangles line up with captured frames.
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
+    system::migrate_data_dir();
     system::set_background_qos();
     system::register_autostart();
     system::register_url_scheme();

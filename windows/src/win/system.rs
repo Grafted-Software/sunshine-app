@@ -22,12 +22,41 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-/// `%LOCALAPPDATA%\Soulair`, created on first use.
+fn local_app_data() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+}
+
+/// `%LOCALAPPDATA%\Sunshine`, created on first use. Up to 0.1.0-beta.15 it was `%LOCALAPPDATA%\Soulair`; until the
+/// agent has moved that folder (`migrate_data_dir`), the old one is still used, so nothing is split across the two.
 pub fn data_dir() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let dir = base.join("Soulair");
+    let base = local_app_data();
+    let dir = base.join("Sunshine");
+    if !dir.exists() {
+        let old = base.join("Soulair");
+        if old.exists() {
+            return old;
+        }
+    }
     let _ = std::fs::create_dir_all(&dir);
     dir
+}
+
+/// Moves the pre-0.1.0-beta.16 data folder (`%LOCALAPPDATA%\Soulair`: sign-in token, state, queue, downloaded models,
+/// WebView2 profile) to `%LOCALAPPDATA%\Sunshine`, and its log to `sunshine.log`. Run by the agent once it holds the
+/// agent mutex, before it reads anything. A rename moves it all at once; if anything in it is still open (a settings
+/// window from the old version), the rename fails, the old folder keeps being used, and the next start tries again.
+pub fn migrate_data_dir() {
+    let base = local_app_data();
+    let (old, new) = (base.join("Soulair"), base.join("Sunshine"));
+    if !old.exists() || new.exists() {
+        return;
+    }
+    if std::fs::rename(&old, &new).is_ok() {
+        for (from, to) in [("soulair.log", "sunshine.log"), ("soulair.log.1", "sunshine.log.1")] {
+            let _ = std::fs::rename(new.join(from), new.join(to));
+        }
+        super::log::line("data folder moved from Soulair to Sunshine");
+    }
 }
 
 pub fn exe_path() -> String {
@@ -148,9 +177,20 @@ fn get_reg_dword(root: HKEY, subkey: &str, name: &str) -> Option<u32> {
     Some(v)
 }
 
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
 /// Starts the agent at sign-in. Re-asserted on every start; there is deliberately no switch for it in the UI.
+/// Up to 0.1.0-beta.15 the value was named "Soulair" and pointed at `Soulair.exe`; it's removed here, so an updated
+/// install doesn't start twice (or start a missing exe) at sign-in.
 pub fn register_autostart() -> bool {
-    set_hkcu(r"Software\Microsoft\Windows\CurrentVersion\Run", Some("Soulair"), &format!("\"{}\"", exe_path()))
+    delete_hkcu_value(RUN_KEY, "Soulair");
+    set_hkcu(RUN_KEY, Some("Sunshine"), &format!("\"{}\"", exe_path()))
+}
+
+fn delete_hkcu_value(key: &str, name: &str) {
+    unsafe {
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name));
+    }
 }
 
 /// `sunshine://` (the scheme the server's WorkOS callback redirects to) opens this exe with the URL.
@@ -164,12 +204,9 @@ pub fn register_url_scheme() -> bool {
 
 /// Undoes `register_autostart` and `register_url_scheme` (uninstall).
 pub fn unregister() {
+    delete_hkcu_value(RUN_KEY, "Sunshine");
+    delete_hkcu_value(RUN_KEY, "Soulair");
     unsafe {
-        let _ = RegDeleteKeyValueW(
-            HKEY_CURRENT_USER,
-            &HSTRING::from(r"Software\Microsoft\Windows\CurrentVersion\Run"),
-            &HSTRING::from("Soulair"),
-        );
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(r"Software\Classes\sunshine"));
     }
 }
@@ -325,7 +362,7 @@ pub fn foreground() -> Option<Foreground> {
 pub const SETTINGS_TITLE: &str = "Sunshine";
 
 /// This program's open settings window: a top-level window titled `SETTINGS_TITLE` whose process runs an exe with
-/// this one's name (`Soulair.exe`; a second launch and the installer's `--stop-for-update` run the same file).
+/// this one's name (`Sunshine.exe`; a second launch and the installer's `--stop-for-update` run the same file).
 /// Since the Nov 16 rename the title alone isn't unique, and an update closes the window it finds.
 pub fn settings_window() -> Option<windows::Win32::Foundation::HWND> {
     let own = std::env::current_exe().ok()?.file_stem()?.to_string_lossy().to_lowercase();
