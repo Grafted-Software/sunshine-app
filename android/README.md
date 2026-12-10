@@ -53,6 +53,10 @@ builds the APK and uploads it as an artifact. It signs with the release key when
 Install on a phone with `adb install -r app/build/outputs/apk/release/app-release.apk`, or open the APK on the phone
 and allow installing from that app.
 
+On a Mac or Linux machine with the phone on USB, `scripts/run-on-device.sh` does it in one go: builds the arm64 APK
+signed with the release key (read from a file outside the repository, see the script's header), installs it with
+`adb install -r`, starts it and follows the app's logcat. `--no-build`, `--log` and `--no-log` skip steps.
+
 ## Status
 
 - 0.1.0-beta.1 (Dec 9, phase 2): sign-in (Sunshine or a self-hosted server), partners, reports, settings,
