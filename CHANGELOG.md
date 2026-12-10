@@ -2,6 +2,13 @@
 
 All dates are 2026. New entries go at the top.
 
+## Android 0.1.0-beta.5 (Dec 9)
+Monitoring starts again after the phone is unlocked. The screen receiver in `MonitorService.kt` was registered as not
+exported, which on Android 12 and older puts it behind a permission the system's own broadcasts don't carry, so the
+unlock broadcast never arrived and scanning stayed off after the first lock until the service was turned off and on.
+It is now exported (only the system sends those actions), and while the screen is on but locked the service looks
+again every 2 s, so a missed unlock can't leave scanning off.
+
 ## Android 0.1.0-beta.4 (Dec 9)
 Sign-in shows sooner: the app asks the page to look as soon as the WorkOS callback is done, the page moves on
 before partners and settings load (shared `windows/ui/app.js`, Windows too), and the time zone goes after. The page
