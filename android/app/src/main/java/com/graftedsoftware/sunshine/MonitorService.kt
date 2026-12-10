@@ -59,7 +59,10 @@ class MonitorService : AccessibilityService() {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         }
-        ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Exported: on Android 12 and older a not-exported receiver is registered behind a permission the system's
+        // own broadcasts don't carry, so USER_PRESENT never arrived and scanning stayed off after the first lock. Only
+        // the system can send these three actions.
+        ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_EXPORTED)
         handler.post {
             Native.monitor("on", "")
             schedule(0)
@@ -103,9 +106,15 @@ class MonitorService : AccessibilityService() {
         if (!running) return@Runnable
         val power = getSystemService(PowerManager::class.java)
         val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        if (power?.isInteractive != true || locked) {
-            // Nothing to see until the phone is unlocked; the receiver starts again then.
+        if (power?.isInteractive != true) {
+            // Nothing to see until the screen is on again; the receiver starts again then.
             Native.monitor("screen-off", "")
+            return@Runnable
+        }
+        if (locked) {
+            // Lit but locked: look again shortly, so a missed unlock broadcast can't leave scanning off.
+            Native.monitor("screen-off", "")
+            schedule(LOCKED_RECHECK_MS)
             return@Runnable
         }
         metered(this)
@@ -215,6 +224,7 @@ class MonitorService : AccessibilityService() {
     }
 
     companion object {
+        private const val LOCKED_RECHECK_MS = 2_000L
         private const val MAX_NODES = 3000
         private const val MAX_CHARS = 20_000
 
