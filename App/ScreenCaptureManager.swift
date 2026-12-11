@@ -275,6 +275,20 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
         }
     }
 
+    /// "Not now" on the backdrop: the share prompt is gone (or never came) and
+    /// the user wants Sunshine, not the share. As a picker cancel: no prompt at
+    /// the next open, Home's Start turns it on again.
+    func declineShareConsent() {
+        precondition(Thread.isMainThread, "Capture UI API must run on the main thread")
+        CaptureLaunch.pendingShareConsent = false
+        guard stream == nil else { return }
+        settlePendingStopAsDeclined(reason: "not-now")
+        markUserWantsCapture(false)
+        pickerAttempt = UUID()
+        CaptureLog.line("share-not-now state=\(broadcastState.rawValue)")
+        transition(to: .idle)
+    }
+
     func contentSharingPickerStartDidFailWithError(_ error: any Error) {
         DispatchQueue.main.async { [weak self] in
             CaptureLog.line("picker-fail \(error.localizedDescription)")
@@ -574,6 +588,16 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
         }
         shareStartedAt = nil
         shortcutCover = false
+        if broadcastState == .starting, stream == nil {
+            // Left with the share prompt up and nothing chosen (1.7.13, the owner's
+            // test, Dec 11): iOS takes the prompt down with no cancel, so Sunshine came
+            // back to its "Choose what to share" backdrop with nothing to tap until the
+            // 90 s timeout. The attempt ends here; `userWantsCapture` stays, so the
+            // prompt opens again the next time Sunshine is in front, as at a launch.
+            pickerAttempt = UUID()
+            CaptureLog.line("picker-left")
+            transition(to: .idle)
+        }
         if !isCapturing {
             releaseModels(reason: "background")
         }
