@@ -163,6 +163,7 @@ struct ContentView: View {
 /// picker is all you see. `quiet` (1.7.7, Start Sharing's shortcut): the sun
 /// alone, since the shortcut takes the user back as soon as the share is on.
 private struct ShareConsentBackdrop: View {
+    @Environment(ScreenCaptureManager.self) private var manager
     var quiet = false
 
     var body: some View {
@@ -178,6 +179,12 @@ private struct ShareConsentBackdrop: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                // A way out when the prompt is gone or was dismissed without a cancel (Dec 11).
+                Button("Not now") {
+                    manager.declineShareConsent()
+                }
+                .buttonStyle(SunButtonStyle(prominent: false, compact: true))
+                .padding(.top, 8)
             }
         }
         .padding(32)

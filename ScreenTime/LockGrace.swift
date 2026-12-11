@@ -49,6 +49,8 @@ enum LockGrace {
         static let firedAt = "lockGraceBackstopFiredAt"
         static let firedLine = "lockGraceBackstopFiredLine"
         static let lastEnd = "lockGraceLastEnd"
+        static let armedAt = "lockGraceBackstopArmedAt"
+        static let rearms = "lockGraceBackstopRearms"
         // Mirror of CaptureDefaultsKeys.remoteTuningData (the server's tuning).
         static let remoteTuningData = "remoteTuningData"
         // Mirrors of CaptureDefaultsKeys.
@@ -249,6 +251,7 @@ enum LockGrace {
         writeProbe()
         log("lock-grace start code=\(code) \(settingsLine) locked=\(lockedState)")
         if mode == .all || mode == .picked, backstopOn {
+            defaults?.set(0, forKey: Keys.rearms)
             armBackstop()
         }
         return true
@@ -278,8 +281,17 @@ enum LockGrace {
     /// shields too.
     private static func armBackstop() {
         let center = DeviceActivityCenter()
+        // Dec 11 (the owner's test): with the interval starting at midnight, Screen
+        // Time fired the event seconds after the lock, counting the day's earlier use
+        // despite `includesPastActivity: false`, and the shield stopped the audio of
+        // the app that was in front. The interval starts now when it can (Screen
+        // Time wants at least 15 minutes of it), and an early fire is caught below.
+        let calendar = Calendar.current
+        let now = Date()
+        let fromNow = calendar.dateComponents([.hour, .minute, .second], from: now)
+        let minutesLeft = (23 - (fromNow.hour ?? 0)) * 60 + (59 - (fromNow.minute ?? 0))
         let schedule = DeviceActivitySchedule(
-            intervalStart: DateComponents(hour: 0, minute: 0, second: 0),
+            intervalStart: minutesLeft >= 16 ? fromNow : DateComponents(hour: 0, minute: 0, second: 0),
             intervalEnd: DateComponents(hour: 23, minute: 59, second: 59),
             repeats: false
         )
@@ -305,7 +317,8 @@ enum LockGrace {
         do {
             try center.startMonitoring(activity, during: schedule, events: [event: watched])
             backstopArmed = true
-            log("lock-backstop armed threshold=\(backstopSeconds)s")
+            defaults?.set(now, forKey: Keys.armedAt)
+            log("lock-backstop armed threshold=\(backstopSeconds)s from-now=\(minutesLeft >= 16 ? 1 : 0)")
         } catch {
             backstopArmed = false
             log("lock-backstop arm-failed \(error)")
@@ -337,6 +350,23 @@ enum LockGrace {
             DeviceActivityCenter().stopMonitoring([activity])
             backstopArmed = false
             return
+        }
+        // The threshold can't truly be reached sooner than its own length after the
+        // arm: Screen Time counted older use. Watch again from now, at most 3 times
+        // per grace, then shield as before (fail closed).
+        if trigger == "threshold", let armedAt = defaults?.object(forKey: Keys.armedAt) as? Date {
+            let elapsed = Int(Date().timeIntervalSince(armedAt).rounded())
+            let rearms = defaults?.integer(forKey: Keys.rearms) ?? 0
+            if elapsed < backstopSeconds - 1, rearms < 3 {
+                DeviceActivityCenter().stopMonitoring([activity])
+                backstopArmed = false
+                defaults?.set(rearms + 1, forKey: Keys.rearms)
+                let line = "lock-backstop threshold-early after-arm=\(elapsed)s rearm=\(rearms + 1) locked=\(locked)"
+                defaults?.set("\(stamp()) \(line)", forKey: Keys.firedLine)
+                log(line)
+                armBackstop()
+                return
+            }
         }
         since = nil
         DeviceActivityCenter().stopMonitoring([activity])

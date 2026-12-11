@@ -2,6 +2,33 @@
 
 All dates are 2026. New entries go at the top.
 
+## iOS 1.7.13 (new build, Dec 11, later): the backstop no longer fires at the lock
+The owner's test of build 82: audio from an app that was already playing in the background went on, but with YouTube in
+front at the lock it stopped a few seconds later, when a shield went up. With the backstop off it played on, so the
+lock grace's backstop was firing seconds after it was armed. Its Screen Time interval started at midnight, and Screen
+Time counted the day's earlier use despite `includesPastActivity: false`. A shield doesn't stop an app already playing
+in the background (field log 14), but it does stop the app that was in front.
+- **The interval starts at the lock** (`LockGrace.armBackstop`), or at midnight when under 16 minutes of the day are left
+  (Screen Time wants 15). Logs `lock-backstop armed … from-now=1`.
+- **An early fire is caught** (`LockGrace.backstopFired`): a threshold reached sooner than its own length after the arm
+  can't be real use, so the backstop watches again from now (`lock-backstop threshold-early after-arm= rearm=`), up to
+  3 times per grace, then shields as before.
+- Known gap, unchanged: unlocking straight into an open app leaves it unshielded until the backstop's use
+  (`lockGrace.backstopSeconds`, 60 s) or until Sunshine runs.
+
+## iOS 1.7.13 (next build, Dec 11): the share prompt can be left without getting stuck
+The owner's test on build 82: Sunshine opened with the share prompt (sharing was still wanted from before), and after
+switching away without choosing, he came back to the "Choose what to share" backdrop with no prompt and no way to
+Settings. Root cause: iOS takes the prompt down when the app leaves, without a cancel callback, so the state stayed
+`starting` (which shows only the backdrop) until the 90 s picker timeout, and the timer doesn't run in the background.
+- **Leaving ends the attempt** (`ScreenCaptureManager.appDidEnterBackground`, log `picker-left`): `starting` with no
+  stream yet goes back to idle. Sharing is still wanted, so the prompt opens again the next time Sunshine is in front,
+  as at a launch; Cancel there, as before, stops asking.
+- **"Not now" on the backdrop** (`declineShareConsent`, log `share-not-now`): a way out whenever the backdrop is up
+  without a prompt over it. Same as a cancel: Home shows, and Home's switch turns sharing on again.
+- Files: `App/ScreenCaptureManager.swift`, `App/ContentView.swift`.
+- **Parity:** iOS only. The Mac takes stills with no share prompt; Windows and Android have none either.
+
 ## iOS 1.7.13 (new build, Dec 11): background audio keeps playing through a lock
 The owner's test: with the lock grace on All open, a video playing in a monitored app paused the moment the phone
 locked, and the block screen was waiting at unlock. On iOS 27 a lock ends the share with -3817 (userStopped), the code
