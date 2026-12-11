@@ -212,11 +212,11 @@ struct LockTestsCard: View {
     private static func modeNote(_ mode: LockGraceMode) -> String {
         switch mode {
         case .off:
-            return "Shield: the shields go up as soon as a lock stops the share. Default."
+            return "Shield: the shields go up as soon as a lock stops the share."
         case .hold:
             return "Hold: every monitored app stays open for a set time after the lock, then the shields go up. If audio stops at that moment, the shield is what stops it."
         case .all:
-            return "All open: every monitored app stays open while the phone is locked. The shields go back up when Sunshine runs again, the shortcut runs or the backstop fires."
+            return "All open: every monitored app stays open while the phone is locked. The shields go back up when Sunshine runs again, the shortcut runs or the backstop fires. Default, unless the server's tuning says otherwise."
         case .picked:
             return "Picked: only the apps chosen below stay open while the phone is locked; the rest are shielded at once. The shields go back up as with All open."
         }

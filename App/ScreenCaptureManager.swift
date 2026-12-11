@@ -610,7 +610,14 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
                 // ended the share this way). Shield now, then tell a lock from a stop by
                 // the lock signal before reporting "off" (`classifyUserStop`).
                 self.lastError = "\(error.localizedDescription) (code \(value.code))"
-                self.transition(to: .interrupted)
+                if self.beginGraceWhileTellingApart(code: value.code) {
+                    // Dec 11 (the owner's test): shielding first, even for a moment, paused
+                    // the video app's audio at the lock. With a lock grace mode on, the
+                    // apps stay open until the stop is told apart, at most the window.
+                    self.transition(to: .paused)
+                } else {
+                    self.transition(to: .interrupted)
+                }
                 self.classifyUserStop(code: value.code)
             } else {
                 // Any other stop. userWantsCapture is false after our own requestStop,
@@ -660,12 +667,39 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
         )
         if asLock {
             // Unless the share was started again or stopped from Home meanwhile.
-            guard broadcastState == .interrupted, CaptureDefaults.userWantsCapture, lastFilter != nil else { return }
+            guard broadcastState == .interrupted || broadcastState == .paused,
+                  CaptureDefaults.userWantsCapture, lastFilter != nil else {
+                endLockGrace(reason: "lock-check-moot")
+                return
+            }
             pauseForLock(code: pending.code)
-        } else if CaptureDefaults.userWantsCapture {
-            // Home Off meanwhile already reported it (userWantsCapture is false then).
-            onMonitoringChange?("off")
+        } else {
+            // A deliberate stop: the grace begun while telling it apart ends, and the
+            // shields go up (`transition` ends it and applies them).
+            if broadcastState == .paused && !resumeAfterUnlock {
+                transition(to: .interrupted)
+            } else {
+                endLockGrace(reason: "user-stop")
+            }
+            if CaptureDefaults.userWantsCapture {
+                // Home Off meanwhile already reported it (userWantsCapture is false then).
+                onMonitoringChange?("off")
+            }
         }
+    }
+
+    /// A -3817 stop with a lock grace mode on and a lock signal to wait for: the
+    /// grace begins now, before any shield, so a lock never shields the video app
+    /// first. A deliberate stop ends it when told apart (`settleUserStop`).
+    private func beginGraceWhileTellingApart(code: Int) -> Bool {
+        guard lastFilter != nil, LockGrace.mode != .off,
+              LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+        else { return false }
+        guard LockGrace.begin(code: code) else { return false }
+        if LockGrace.mode == .hold {
+            scheduleHoldEnd()
+        }
+        return true
     }
 
     /// The share prompt was cancelled or timed out while a -3817 stop was still
@@ -685,7 +719,8 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
         lastError = "Paused on lock. Share again when you're back."
         CaptureDefaults.lastError = lastError
         CaptureLog.line("paused-for-lock code=\(code)")
-        if LockGrace.begin(code: code), LockGrace.mode == .hold {
+        // A grace begun while the stop was told apart goes on (its hold, if any, is set).
+        if !LockGrace.isActive, LockGrace.begin(code: code), LockGrace.mode == .hold {
             scheduleHoldEnd()
         }
         transition(to: .paused)
