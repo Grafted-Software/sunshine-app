@@ -4,13 +4,15 @@ import Foundation
 import ManagedSettings
 
 /// What happens to the monitored apps while the phone is locked and the share is
-/// paused (1.7.1, Developer only, off by default). Built to find out whether a
-/// video app's background audio can keep playing through a lock while the
-/// shield is still sure to be back before the app can be seen again.
+/// paused (1.7.1). Lets a video app's background audio keep playing through a
+/// lock while the shield is still sure to be back before the app can be seen
+/// again. All open by default from Dec 11 (the owner's call); the server's
+/// tuning (`lockGrace.mode`) can change that default, and a mode picked in
+/// Developer on the device wins over both.
 ///
-/// Off: the shields go up the moment the lock stops the share (shipped behaviour).
+/// Off: the shields go up the moment the lock stops the share.
 enum LockGraceMode: String, CaseIterable {
-    /// Shield at once (shipped behaviour).
+    /// Shield at once (the default until Dec 11).
     case off
     /// Keep every app open for `holdSeconds`, then shield, while the app can
     /// still run: shows whether the shield going up is what stops the audio.
@@ -47,6 +49,8 @@ enum LockGrace {
         static let firedAt = "lockGraceBackstopFiredAt"
         static let firedLine = "lockGraceBackstopFiredLine"
         static let lastEnd = "lockGraceLastEnd"
+        // Mirror of CaptureDefaultsKeys.remoteTuningData (the server's tuning).
+        static let remoteTuningData = "remoteTuningData"
         // Mirrors of CaptureDefaultsKeys.
         static let appBlockingEnabled = "appBlockingEnabled"
         static let blockedApps = "blockedApps"
@@ -58,9 +62,35 @@ enum LockGrace {
 
     // MARK: - Settings (Developer → Lock and background audio)
 
+    /// Built in when neither Developer nor the server's tuning sets one (Dec 11).
+    static let defaultMode: LockGraceMode = .all
+    static let defaultBackstopSeconds = 60
+
+    /// Developer's choice on this device, else the server's `lockGrace.mode`, else All open.
     static var mode: LockGraceMode {
-        get { defaults?.string(forKey: Keys.mode).flatMap(LockGraceMode.init(rawValue:)) ?? .off }
+        get {
+            defaults?.string(forKey: Keys.mode).flatMap(LockGraceMode.init(rawValue:))
+                ?? remote?.mode.flatMap(LockGraceMode.init(rawValue:))
+                ?? defaultMode
+        }
         set { setting(Keys.mode, newValue.rawValue, log: "mode=\(newValue.rawValue)") }
+    }
+
+    /// The `lockGrace` part of the server's tuning (`RemoteTuning`, which the
+    /// extension doesn't compile). Unknown or out-of-range values are dropped.
+    private struct Remote: Decodable {
+        var mode: String?
+        var backstopSeconds: Int?
+    }
+
+    private struct RemoteTuningPart: Decodable {
+        var lockGrace: Remote?
+    }
+
+    private static var remote: Remote? {
+        defaults?.data(forKey: Keys.remoteTuningData)
+            .flatMap { try? JSONDecoder().decode(RemoteTuningPart.self, from: $0) }?
+            .lockGrace
     }
 
     /// Hold mode: seconds the shields wait after the lock. Within the ~30 s the
@@ -92,8 +122,13 @@ enum LockGrace {
 
     static var backstopSeconds: Int {
         get {
-            let value = defaults?.object(forKey: Keys.backstopSeconds) as? Int ?? 60
-            return backstopChoices.contains(value) ? value : 60
+            if let value = defaults?.object(forKey: Keys.backstopSeconds) as? Int, backstopChoices.contains(value) {
+                return value
+            }
+            if let value = remote?.backstopSeconds, backstopChoices.contains(value) {
+                return value
+            }
+            return defaultBackstopSeconds
         }
         set { setting(Keys.backstopSeconds, newValue, log: "backstop-s=\(newValue)") }
     }

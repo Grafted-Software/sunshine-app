@@ -2,6 +2,24 @@
 
 All dates are 2026. New entries go at the top.
 
+## iOS 1.7.13 (new build, Dec 11): background audio keeps playing through a lock
+The owner's test: with the lock grace on All open, a video playing in a monitored app paused the moment the phone
+locked, and the block screen was waiting at unlock. On iOS 27 a lock ends the share with -3817 (userStopped), the code
+Control Center uses, so the app shielded at once and only began the grace once the lock signal told the two apart
+(1.7.3). That moment of shield was enough to pause the audio, which doesn't come back by itself.
+- **No shield before a lock is told apart** (`ScreenCaptureManager.beginGraceWhileTellingApart`): with a grace mode on,
+  a passcode and a share choice, a -3817 stop begins the grace at once and the share goes to paused, not interrupted.
+  A lock then carries on as before (`pauseForLock` keeps the grace it finds). A deliberate stop (no lock signal within
+  the 20 s window, or Sunshine back in front first) ends the grace, shields and reports "off" as before. Known cost: a
+  Control Center stop leaves the monitored apps open for up to that window.
+- **All open by default** (`LockGrace.defaultMode`; the owner's call, Dec 11): every user's monitored apps stay open
+  through a lock until Sunshine runs again, the Check Monitoring shortcut runs or the backstop fires (1 min of use).
+  Developer → Lock and background audio still overrides it on the device.
+- **Server tuning** (`lockGrace.mode`: `off`, `hold`, `all`, `picked`; `lockGrace.backstopSeconds`: 15, 30, 60, 120,
+  300 or 900), read straight from the App Group by `LockGrace`, so the ActivityMonitor extension sees it too. Server
+  README "Detection tuning".
+- **Parity:** iOS only. Windows, the Mac and Android have no app shields to lift at a lock.
+
 ## Windows 0.1.0-beta.16 (Dec 10)
 The program is `Sunshine.exe` now, so Task Manager and Startup apps say Sunshine instead of `soulair.exe` (the cargo
 bin is `sunshine`; the library crate keeps its name). An update from an older install upgrades in place: the installer
