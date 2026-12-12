@@ -47,6 +47,12 @@ It runs every step below, then the blind eval of the new model on the GPU, with 
 the beach and pool look-alikes 3 times (`--neg-weight`). The labels say who's in a photo, not who wears what, so a
 few mixed photos are mislabelled. The previous model is kept as `models\marqo-soulair-384.previous.onnx`.
 
+**Round 3 (Dec 12).** A giant Ganesha statue on X, bare-chested with cloth at the waist, was reported as swimwear
+(the add-on's swimwear output 0.65 on Medium). `pick.py` now adds an `art` bucket (sculpture, statues, carvings,
+paintings, murals, temples, shrines, religion) where Open Images' Barechested label doesn't count, and `train.py`
+weights it 3 times like the other look-alikes. An art image with a swimwear, underwear or other revealing label still
+counts as positive.
+
 `cv.py` compares head setups by cross-validation over all the photos, on the features alone (minutes on the GPU).
 
 Send the agent the output of `train.py`. Instead of the model file, you can send `head.pt` from the data folder: a few kilobytes of numbers. The agent can export from it and upload to the server's `win-marqo` slot.
