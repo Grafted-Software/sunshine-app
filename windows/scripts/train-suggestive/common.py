@@ -32,6 +32,11 @@ BOXED = {"/m/01gkx_": "swimwear", "/m/01gmv2": "underwear", "/m/01cmb2": "reveal
 # trunks), Barechested, Board short.
 MAN, WOMAN = "/m/04yx4", "/m/03bt1vf"
 MEN_NEUTRAL = ["/m/01gkx_", "/m/01g8j", "/m/032th_", "/m/0dm6dl", "/m/04tlvt"]
+# Statues, sculpture, religious art and paintings are neutral (Dec 12: a giant Ganesha statue on X, bare-chested with
+# cloth at the waist, was reported as swimwear at 0.65). In an image with one of the "art" labels below, Barechested
+# doesn't count, and it goes in the "art" bucket as a hard negative unless swimwear, underwear or another revealing
+# label counts.
+ART_NEUTRAL = ["/m/0dm6dl"]  # Barechested
 # Excluded everywhere: Girl, Boy, Baby, Toddler, Child, Adolescent; and Nipple.
 MINORS = ["/m/05r655", "/m/01bl7v", "/m/0jnvp", "/m/01bgsw", "/m/0ytgt", "/m/0ldpy"]
 NUDITY = ["/m/08_h7n"]
@@ -42,6 +47,12 @@ NEUTRAL = {
     # raw meat and dough look like skin): Meat, Dough, Kitchen, Chef, Cook, Baking, Grilling, Barbecue, Steak.
     "cooking": ["/m/04scj", "/m/01x9mn", "/m/0d4wf", "/m/01pn0r", "/m/04y7xr", "/m/0dv34", "/m/0dxlf", "/m/0983v",
                 "/m/0grtl"],
+    # An image with one of these goes in the art bucket, even if it shows people (pick.py): Sculpture, Statue, Bronze
+    # sculpture, Classical sculpture, Stone carving, Carving, Relief, Figurine, Monument, Painting, Mural, Art, Visual
+    # arts, Modern art, Mythology, Hindu temple, Temple, Shrine, Place of worship, Religion.
+    "art": ["/m/06msq", "/m/013_1c", "/m/01yx86", "/m/095yjj", "/m/02wtjj", "/m/0jwzhtg", "/m/02nnps", "/m/01xmqj",
+            "/m/02ljgl", "/m/05qdh", "/m/04rd7", "/m/0jjw", "/m/0p9xx", "/m/015r61", "/m/04zhd", "/m/06y_bg",
+            "/m/0cx45", "/m/02cwf_", "/m/02nvjx", "/m/06bvp"],
     "people": ["/m/01g317", "/m/03bt1vf", "/m/04yx4", "/m/0dzct", "/m/0sgh53y", "/m/03qtwd", "/m/032tl", "/m/02hqr87"],
     "sport": ["/m/027x7n", "/m/087zy", "/m/01ddm", "/m/0b3yr", "/m/0b_rs", "/m/06z6r"],
     "food": ["/m/02wbm", "/m/02q08p0", "/m/01ykh", "/m/01mtb", "/m/04scj", "/m/0kdzn", "/m/01b9xk", "/m/09728", "/m/0663v"],
@@ -58,9 +69,9 @@ HARD_ABSENT = ["/m/01gkx_", "/m/01g8j", "/m/01gmv2", "/m/09hyx", "/m/09j1x"]
 # positive image's bucket is its rarest class. Open Images' train split has about 2,800 swimwear, 2,100 underwear and
 # 2,100 revealing images without a child label, so the positive targets take nearly all of them.
 TARGETS = {"swimwear": 3000, "underwear": 2200, "revealing": 2200, "hard": 8000, "menswim": 2500, "cooking": 3000,
-           "people": 5000, "sport": 2500, "food": 2500, "skin": 2500, "drawings": 2000, "screens": 2000}
+           "art": 3000, "people": 5000, "sport": 2500, "food": 2500, "skin": 2500, "drawings": 2000, "screens": 2000}
 # Buckets of look-alikes the head should learn to leave alone; train.py weights them (--neg-weight).
-HARD_NEGATIVES = ["hard", "menswim", "cooking"]
+HARD_NEGATIVES = ["hard", "menswim", "cooking", "art"]
 SPARE = 2  # candidates written per bucket, as a multiple of its target
 
 

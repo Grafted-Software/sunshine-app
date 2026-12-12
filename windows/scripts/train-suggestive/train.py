@@ -6,7 +6,7 @@ precision on validation, and reports what it does at the app's suggestive cut-of
   all three) would flag at the same cut-offs.
 Validation images are counted once per layout (page and thumbnail).
 
-Hard negatives (common.HARD_NEGATIVES: beach and pool scenes, men in swim shorts, cooking close-ups) count
+Hard negatives (common.HARD_NEGATIVES: beach and pool scenes, men in swim shorts, cooking close-ups, statues and art) count
 --neg-weight times in the loss (default 3), so the head learns to leave them alone. Per bucket works too:
 --neg-weight menswim=3,cooking=3,hard=1 (a bucket left out counts 1). Only negatives are weighted, so the
 outputs can only shift down, never flag more.

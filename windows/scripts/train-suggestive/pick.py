@@ -7,7 +7,8 @@ Reads each split's human-verified image labels and bounding boxes (train, valida
   garment's box, not the person's), so distant figures don't count. An image with only a small box for a class is
   ambiguous and is left out. An image without any boxes can't be checked and counts by its label.
 - Neutral images are the blind eval's strata (people, sport, food, skin, drawings, screens), plus hard negatives: a
-  beach, pool, swim, gym, dress or shorts scene with swimwear and underwear verified absent.
+  beach, pool, swim, gym, dress or shorts scene with swimwear and underwear verified absent; men in swim shorts
+  (menswim); and statues, sculpture, religious art and paintings (art), where a bare chest doesn't count.
 - Left out everywhere: images labelled with a child or Nipple, and every image in the blind eval's lists.
 - Train and validation (for the head) are split 90/10 by image ID, the same way every run.
 
@@ -25,8 +26,8 @@ import urllib.request
 
 import polars as pl
 
-from common import (BOXED, CLASSES, GROUPS, HARD_ABSENT, HARD_CONTEXT, MAN, MEN_NEUTRAL, MINORS, NEUTRAL, NUDITY, SPARE,
-                    TARGETS, WOMAN, data_dir)
+from common import (ART_NEUTRAL, BOXED, CLASSES, GROUPS, HARD_ABSENT, HARD_CONTEXT, MAN, MEN_NEUTRAL, MINORS, NEUTRAL,
+                    NUDITY, SPARE, TARGETS, WOMAN, data_dir)
 
 V7 = "https://storage.googleapis.com/openimages/v7"
 SPLITS = {
@@ -106,7 +107,7 @@ def main():
     buckets = {b: [] for b in TARGETS}
     rows, available = {}, set()
     skipped = {"child or nudity label": 0, "in the eval list": 0, "only a small box": 0}
-    men_only = 0
+    men_only = art_only = 0
     for split in SPLITS:
         images, areas, boxable = load(split, root, relevant)
         print(f"{split}: {len(images)} images with a relevant label or box", flush=True)
@@ -122,6 +123,11 @@ def main():
             menswim = MAN in pos_set and WOMAN not in pos_set and bool(pos_set & set(MEN_NEUTRAL))
             counted = pos_set - set(MEN_NEUTRAL) if menswim else pos_set
             men_only += menswim
+            # Art: a statue's or a painting's bare chest doesn't count (common.ART_NEUTRAL).
+            art = bool(pos_set & set(NEUTRAL["art"]))
+            if art:
+                counted = counted - set(ART_NEUTRAL)
+                art_only += bool(pos_set & set(ART_NEUTRAL))
             y, weak = {c: 0 for c in CLASSES}, set()
             for label, g in BOXED.items():
                 if menswim and label in MEN_NEUTRAL:
@@ -142,6 +148,8 @@ def main():
                 bucket = min((c for c in CLASSES if y[c]), key=lambda c: TARGETS[c])
             elif menswim:
                 bucket = "menswim"
+            elif art:
+                bucket = "art"
             elif neg_set & set(HARD_ABSENT) and pos_set & set(HARD_CONTEXT):
                 bucket = "hard"
             else:
@@ -173,6 +181,7 @@ def main():
             f.write(f"{i}\t{y['swimwear']}\t{y['underwear']}\t{y['revealing']}\t{bucket}\t{split}\t{oi_split}\n")
     print(f"skipped: {skipped}")
     print(f"men in swimwear or bare-chested, no woman: {men_only} (neutral; bucket menswim unless another label counts)")
+    print(f"art with a bare chest: {art_only} (neutral; bucket art unless another label counts)")
     print("candidates (target): " + ", ".join(
         f"{b} {min(len(ids), SPARE * TARGETS[b])} ({TARGETS[b]})" for b, ids in buckets.items()))
     print("likely downloadable: " + ", ".join(f"{b} {sum(i in available for i in ids)}" for b, ids in buckets.items()))
