@@ -2,6 +2,22 @@
 
 All dates are 2026. New entries go at the top.
 
+## iOS 1.7.14 (Dec 12): App Review fixes
+App Review's notes on 1.7.13 (81) and an audit against the guidelines after them. Sign-in stays required (answered in
+the review reply); account-less use is planned in case Apple asks again (ROADMAP).
+- **5.1.1(iv):** the Permissions page's buttons say Continue (Screen Time, Notifications) and Open Settings (Sensitive
+  Content Warning), never Allow.
+- **4.5.4 and 5.1.1(iv):** every permission is optional. The page's Continue works whatever was chosen; Home no longer
+  asks for notifications on open. Safari and Blocked apps offer Not now until they're done (Home and Settings finish
+  them later).
+- **Block screen without notifications:** its Start works through a notification, so the app keeps the notification
+  state in the App Group (`ShieldStart.notificationsAllowed`) and, when they're off, the block screen says "Open
+  Sunshine and start monitoring to open this app." ShieldConfig now compiles `Shared/CaptureLaunch.swift`.
+- **3.1.1:** Settings' Privacy and Support links add `?from=app`; the website hides Donate, Pricing, Self-host and Home
+  there (sunshine-server, same day).
+- **Mac (parity):** the Permissions page's buttons say Continue, Screen Recording is optional (Not now), and Home's
+  button says Turn On Screen Recording. Windows has no permission prompts.
+
 ## iOS 1.7.13 (new build, Dec 11, later): the backstop no longer fires at the lock
 The owner's test of build 82: audio from an app that was already playing in the background went on, but with YouTube in
 front at the lock it stopped a few seconds later, when a shield went up. With the backstop off it played on, so the

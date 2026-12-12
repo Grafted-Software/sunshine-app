@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Page 4: Safari setup. Continue waits for the check page's proof.
+/// Page 4: Safari setup. Continue once the check page proves it; Not now
+/// before that (1.7.14), since Home's Safari card finishes setup later.
 struct SafariSetupPage: View {
     @Environment(OnboardingFlow.self) private var flow
     let nav: OnboardingNav
@@ -12,9 +13,9 @@ struct SafariSetupPage: View {
         OnboardingPage(nav: nav, title: "Safari monitoring", width: 680, icon: "safari", iconDone: flow.checks.safariDone) {
             SafariChecklist(showsBanner: false)
         } footer: {
-            Button("Continue", action: nav.next)
-                .buttonStyle(SunButtonStyle())
-                .disabled(!flow.checks.safariDone)
+            let done = flow.checks.safariDone
+            Button(done ? "Continue" : "Not now", action: nav.next)
+                .buttonStyle(SunButtonStyle(prominent: done))
         }
     }
 }

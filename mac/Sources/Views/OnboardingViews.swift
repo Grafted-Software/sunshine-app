@@ -378,7 +378,8 @@ struct PermissionsPage: View {
     @Environment(ScreenCaptureManager.self) private var manager
 
     var body: some View {
-        SetupPage(title: "Permissions", icon: "checkmark.shield", canContinue: screen, onContinue: onContinue) {
+        // Both optional (App Review 5.1.1(iv), carried from iOS 1.7.14): Not now until Screen Recording is on.
+        SetupPage(title: "Permissions", icon: "checkmark.shield", continueTitle: screen ? "Continue" : "Not now", onContinue: onContinue) {
             VStack(alignment: .leading, spacing: 12) {
                 ChipRow(chip: screen
                     ? StatusChip(text: "On", color: Theme.sage)
@@ -387,7 +388,7 @@ struct PermissionsPage: View {
                         .font(.headline)
                 }
                 if !screen {
-                    Button("Allow Screen Recording") {
+                    Button("Continue") {
                         manager.requestPermission()
                     }
                     .buttonStyle(SunButtonStyle(compact: true))
@@ -409,7 +410,7 @@ struct PermissionsPage: View {
                         .font(.headline)
                 }
                 if notifications == .notDetermined {
-                    Button("Allow notifications") {
+                    Button("Continue") {
                         Task {
                             _ = try? await UNUserNotificationCenter.current()
                                 .requestAuthorization(options: [.alert, .sound, .badge])

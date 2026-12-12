@@ -1,5 +1,4 @@
 import SwiftUI
-import UserNotifications
 
 struct HomeView: View {
     @Environment(ScreenCaptureManager.self) private var manager
@@ -87,14 +86,6 @@ struct HomeView: View {
         }
         .task {
             await refresh()
-        }
-        .task {
-            // The block screen's Start button needs notifications. Covers 1.3 upgrades,
-            // which never saw the onboarding ask.
-            let center = UNUserNotificationCenter.current()
-            if AppBlocker.shared.enabled, await center.notificationSettings().authorizationStatus == .notDetermined {
-                _ = try? await center.requestAuthorization(options: [.alert, .sound])
-            }
         }
     }
 

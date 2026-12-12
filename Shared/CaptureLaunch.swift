@@ -41,6 +41,20 @@ enum ShieldStart {
             .queryItems?.contains { $0.name == queryName && $0.value == queryValue } == true
     }
 
+    /// Whether Sunshine may post notifications, as the app last saw it, in the
+    /// App Group. The block screen's Start works through a notification (an
+    /// extension can't open the app), so with notifications off (optional since
+    /// 1.7.14, App Review 4.5.4) the block screen says to open Sunshine instead.
+    /// Never written counts as allowed.
+    static var notificationsAllowed: Bool {
+        get { groupDefaults?.object(forKey: notificationsKey) as? Bool ?? true }
+        set { groupDefaults?.set(newValue, forKey: notificationsKey) }
+    }
+
+    private static let notificationsKey = "shieldNotificationsAllowed"
+    /// Mirrors `CaptureIDs.defaultsSuite` on iOS, which the extensions don't compile.
+    private static var groupDefaults: UserDefaults? { UserDefaults(suiteName: "group.com.graftedsoftware.sunshine") }
+
     /// One line in the app's console log (Diagnostics), from the ShieldAction
     /// extension, which doesn't compile Core's `CaptureLog`. Same file, stamp
     /// and single `O_APPEND` write as `CaptureLog`; the names mirror

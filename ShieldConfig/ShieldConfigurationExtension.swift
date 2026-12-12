@@ -46,7 +46,13 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             backgroundColor: background,
             icon: UIImage(systemName: "sun.max")?.withTintColor(amber, renderingMode: .alwaysOriginal),
             title: ShieldConfiguration.Label(text: "Monitoring is off", color: title),
-            subtitle: ShieldConfiguration.Label(text: "Start monitoring to open this app.", color: subtitle),
+            // Start needs a notification; without them, say where to start instead.
+            subtitle: ShieldConfiguration.Label(
+                text: ShieldStart.notificationsAllowed
+                    ? "Start monitoring to open this app."
+                    : "Open Sunshine and start monitoring to open this app.",
+                color: subtitle
+            ),
             primaryButtonLabel: ShieldConfiguration.Label(text: "Start", color: ink),
             primaryButtonBackgroundColor: amber,
             secondaryButtonLabel: ShieldConfiguration.Label(text: "Close", color: title)
