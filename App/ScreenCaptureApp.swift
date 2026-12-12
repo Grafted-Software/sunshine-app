@@ -97,6 +97,10 @@ struct ScreenCaptureApp: App {
                         manager.preloadStage2()
                         AppBlocker.shared.apply(sharingActive: manager.isCapturing)
                         AppBlocker.shared.checkAccess()
+                        Task {
+                            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                            ShieldStart.notificationsAllowed = status != .denied
+                        }
                     }
                 } else if phase == .background {
                     // The swipe-back hint has done its job once the user is away.

@@ -88,15 +88,16 @@ struct OnboardingChecks: Equatable {
     /// Optional.
     var sensitiveContent: StepState { done(scaEnabled) }
 
-    /// Continue's gate: Screen Time and notifications.
+    /// Both asks answered yes. Not a gate since 1.7.14: every permission is
+    /// optional (App Review 4.5.4, 5.1.1(iv)).
     var permissionsDone: Bool {
         screenTime == .done && notifications == .done
     }
 
     // MARK: Safari (page 4)
 
-    /// Continue's gate: the extension ran on the check page in a regular and a
-    /// Private tab after the Safari page first appeared.
+    /// The extension ran on the check page in a regular and a Private tab
+    /// after the Safari page first appeared. Until then the page offers Not now.
     var safariDone: Bool { safariProven(since: safariSetupStartedAt) }
 
     /// Both tab types seen after `since`. Nil never proves anything.
@@ -112,7 +113,7 @@ struct OnboardingChecks: Equatable {
         done(blockedCount > 0 && blockingEnabled)
     }
 
-    /// Continue's gate: at least one app chosen and blocking on.
+    /// At least one app chosen and blocking on. Until then the page offers Not now.
     var blockedAppsDone: Bool { apps == .done }
 
     private func done(_ ok: Bool) -> StepState {

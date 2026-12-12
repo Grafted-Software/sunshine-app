@@ -60,9 +60,10 @@ struct BlockedAppsPage: View {
             )
             .sensoryFeedback(.success, trigger: checks.blockedCount) { old, new in old == 0 && new > 0 }
         } footer: {
-            Button("Continue", action: nav.next)
-                .buttonStyle(SunButtonStyle())
-                .disabled(!checks.blockedAppsDone)
+            // Not now until apps are chosen (1.7.14); Settings adds them later.
+            let done = checks.blockedAppsDone
+            Button(done ? "Continue" : "Not now", action: nav.next)
+                .buttonStyle(SunButtonStyle(prominent: done))
         }
         .animation(.smooth, value: checks.blockedCount > 0)
         .appsPicker(isPresented: $picking)

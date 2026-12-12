@@ -17,6 +17,7 @@ final class OnboardingFlow {
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         var next = checks
         next.notification = Self.notif(status)
+        ShieldStart.notificationsAllowed = next.notification != .denied
         update(next)
         reload()
     }

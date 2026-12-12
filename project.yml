@@ -86,7 +86,7 @@ targets:
         # DEVELOPMENT_TEAM or pick the team in Xcode after generating.
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
         CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
-        MARKETING_VERSION: "1.7.13"
+        MARKETING_VERSION: "1.7.14"
         ENABLE_PREVIEWS: YES
 
   CaptureWidget:
@@ -111,7 +111,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
         CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
-        MARKETING_VERSION: "1.7.13"
+        MARKETING_VERSION: "1.7.14"
         TARGETED_DEVICE_FAMILY: "1,2" # embedded in an iPad-capable app, so iPad too
         SKIP_INSTALL: YES
         IPHONEOS_DEPLOYMENT_TARGET: "27.0"
@@ -145,7 +145,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
         CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
-        MARKETING_VERSION: "1.7.13"
+        MARKETING_VERSION: "1.7.14"
         TARGETED_DEVICE_FAMILY: "1,2" # embedded in an iPad-capable app, so iPad too
         SKIP_INSTALL: YES
         IPHONEOS_DEPLOYMENT_TARGET: "27.0"
@@ -157,6 +157,7 @@ targets:
     deploymentTarget: "27.0"
     sources:
       - ShieldConfig
+      - Shared/CaptureLaunch.swift # ShieldStart.notificationsAllowed; Foundation only
     info:
       path: ShieldConfig/Info.plist
       properties:
@@ -174,7 +175,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
         CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
-        MARKETING_VERSION: "1.7.13"
+        MARKETING_VERSION: "1.7.14"
         TARGETED_DEVICE_FAMILY: "1,2" # embedded in an iPad-capable app, so iPad too
         SKIP_INSTALL: YES
         IPHONEOS_DEPLOYMENT_TARGET: "27.0"
@@ -208,7 +209,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
         CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
-        MARKETING_VERSION: "1.7.13"
+        MARKETING_VERSION: "1.7.14"
         TARGETED_DEVICE_FAMILY: "1,2" # embedded in an iPad-capable app, so iPad too
         SKIP_INSTALL: YES
         IPHONEOS_DEPLOYMENT_TARGET: "27.0"
@@ -242,7 +243,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
         CURRENT_PROJECT_VERSION: ${CURRENT_PROJECT_VERSION}
-        MARKETING_VERSION: "1.7.13"
+        MARKETING_VERSION: "1.7.14"
         TARGETED_DEVICE_FAMILY: "1,2" # embedded in an iPad-capable app, so iPad too
         SKIP_INSTALL: YES
         IPHONEOS_DEPLOYMENT_TARGET: "27.0"

@@ -56,7 +56,7 @@ struct HomeView: View {
                     .foregroundStyle(.secondary)
             }
             if manager.needsPermission {
-                Button("Allow Screen Recording") {
+                Button("Turn On Screen Recording") {
                     manager.requestPermission()
                 }
                 .buttonStyle(SunButtonStyle(compact: true))
