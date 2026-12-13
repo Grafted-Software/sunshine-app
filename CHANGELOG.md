@@ -2,6 +2,16 @@
 
 All dates are 2026. New entries go at the top.
 
+## iOS 1.7.15 (Dec 13): a blocked category no longer blocks its websites in Safari
+The owner's report: with X blocked, x.com was blocked in Safari too whenever the share was off. Safari has its own
+monitoring (the extension), so its websites shouldn't depend on the share. The share guard wasn't the cause: the shields
+set `webDomainCategories` from the chosen categories, so a chosen category (Social) shielded its websites as well.
+- **Categories shield apps only** (`LockGrace.applyShields`): `webDomainCategories` is always nil. Websites picked one by
+  one in the picker still shield, since the user chose them.
+- **The block screen logs the websites it covers** (`shield-web category= domain=`): iOS is reported to shield an app's
+  own website when the app is shielded (Apple forums 771947), which no API turns off. If x.com is still blocked with
+  only the X app chosen, the log shows it. Mac, Windows and Android don't shield websites, so there is no parity change.
+
 ## iOS 1.7.14 (Dec 12): App Review fixes
 App Review's notes on 1.7.13 (81) and an audit against the guidelines after them. Sign-in stays required (answered in
 the review reply); account-less use is planned in case Apple asks again (ROADMAP).
