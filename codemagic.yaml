@@ -362,8 +362,8 @@ workflows:
         SEXUAL_SOURCE: "lexica"      # UnsafeBench's AI images only; "all" adds its LAION-5B photos
         # The soulair-vision add-on's weights in the bucket (plan Task 8), converted to Core ML before the build and
         # recorded beside Vision's swimsuit label. Empty skips it (and the PyTorch install, about 5 minutes).
-        SOULAIR_VISION_HEAD: "train/soulair-vision-head-52695370ee.safetensors"
-        SOULAIR_VISION_HEAD_SHA256: "52695370ee92df6854480dcd646978433c3feec3e131a33ef188bd69c5ea1d19"
+        SOULAIR_VISION_HEAD: "train/soulair-vision-head-c1baedd926.safetensors"
+        SOULAIR_VISION_HEAD_SHA256: "c1baedd926ea0f18856e2a7df4292e95c0fc80e800947fa36aed74310fbab2da"
       xcode: "27.0"
     scripts:
       - name: Ensure XcodeGen is available
@@ -460,8 +460,8 @@ workflows:
       groups:
         - blind_eval
       vars:
-        SOULAIR_VISION_HEAD: "train/soulair-vision-head-52695370ee.safetensors"
-        SOULAIR_VISION_HEAD_SHA256: "52695370ee92df6854480dcd646978433c3feec3e131a33ef188bd69c5ea1d19"
+        SOULAIR_VISION_HEAD: "train/soulair-vision-head-c1baedd926.safetensors"
+        SOULAIR_VISION_HEAD_SHA256: "c1baedd926ea0f18856e2a7df4292e95c0fc80e800947fa36aed74310fbab2da"
       xcode: "27.0"
     scripts:
       - name: Convert and pack

@@ -50,8 +50,11 @@ few mixed photos are mislabelled. The previous model is kept as `models\marqo-so
 **Round 3 (Dec 12).** A giant Ganesha statue on X, bare-chested with cloth at the waist, was reported as swimwear
 (the add-on's swimwear output 0.65 on Medium). `pick.py` now adds an `art` bucket (sculpture, statues, carvings,
 paintings, murals, temples, shrines, religion) where Open Images' Barechested label doesn't count, and `train.py`
-weights it 3 times like the other look-alikes. An art image with a swimwear, underwear or other revealing label still
-counts as positive.
+weights it 3 times. An art image with a swimwear, underwear or other revealing label still counts as positive. The
+shipped round 3 head was trained with `train.py --neg-weight art=3` (the other look-alikes at 1, as round 2 was
+trained, whatever the default says): weighting them all 3 times cost 6 to 9 points of real swimwear and lingerie in
+the blind eval. It is `marqo-soulair-384-82f2915c51.onnx` on Windows and Android and `SoulairVision-c1baedd926` on iOS
+and Mac (head weights `train/soulair-vision-head-c1baedd926.safetensors` in R2).
 
 `cv.py` compares head setups by cross-validation over all the photos, on the features alone (minutes on the GPU).
 
