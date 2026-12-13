@@ -13,12 +13,16 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
         Self.sunshine
     }
 
+    // 1.7.15: logged, because iOS is reported to shield an app's own website along with
+    // the app, which Sunshine can't turn off. The domain shows which website was shielded.
     override func configuration(shielding webDomain: WebDomain) -> ShieldConfiguration {
-        Self.sunshine
+        ShieldStart.log("shield-web category=0 domain=\(webDomain.domain ?? "?")")
+        return Self.sunshine
     }
 
     override func configuration(shielding webDomain: WebDomain, in category: ActivityCategory) -> ShieldConfiguration {
-        Self.sunshine
+        ShieldStart.log("shield-web category=1 domain=\(webDomain.domain ?? "?")")
+        return Self.sunshine
     }
 
     /// Dynamic colors (light, dark) so the text reads in both modes.

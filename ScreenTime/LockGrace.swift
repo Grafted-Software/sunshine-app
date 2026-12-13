@@ -226,7 +226,10 @@ enum LockGrace {
         store.shield.applications = shield && !shieldedApps.isEmpty ? shieldedApps : nil
         store.shield.applicationCategories = shield && !categories.isEmpty ? .specific(categories, except: exempt) : nil
         store.shield.webDomains = shield && !domains.isEmpty ? domains : nil
-        store.shield.webDomainCategories = shield && !categories.isEmpty ? .specific(categories) : nil
+        // 1.7.15: a chosen category no longer shields its websites. Safari has its own
+        // monitoring (the extension), so with Social chosen x.com stayed blocked in Safari
+        // whenever the share was off. Websites picked one by one still shield.
+        store.shield.webDomainCategories = nil
     }
 
     // MARK: - Begin and end (the app)
