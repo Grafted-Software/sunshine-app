@@ -675,7 +675,7 @@ function syncStatus() {
   const until = s.testMode && s.testUntil ? Date.parse(s.testUntil) : 0;
   const minutes = Math.ceil((until - Date.now()) / 60000);
   return h("div", { class: "syncline" },
-    h("span", {}, when ? `Last synced ${when}${retrying}` : "Not synced yet"),
+    h("span", {}, when ? `Last synced ${when}${retrying}` : `Not synced yet${retrying}`),
     minutes > 0 && s.devBuild
       ? h("button", { type: "button", class: "chiplink", onclick: () => push("developer"), "aria-label": "Test mode on, opens Developer" }, chip(`Test mode on: ${minutes}m left`, "accent"))
       : minutes > 0 ? chip(`Test mode on: ${minutes}m left`, "accent") : null);
@@ -769,6 +769,7 @@ function settingsPage() {
     sensitivityCard(),
     monitoringCard(),
     devicesCard(),
+    updatesCard(),
     accountCard(),
     pageLink("Diagnostics", "pulse", "diagnostics"),
     ui.status.devBuild ? pageLink("Developer", "wrench", "developer") : null);
@@ -884,6 +885,22 @@ function sensitivityCard() {
     ] : ui.errors.sensitivity ? null : footnote("Sensitivity loads from your server."),
     dev ? h("p", { class: "warnline" }, `Overridden in Developer: concerning from ${two(dev.digest)}, urgent from ${two(dev.urgent)}.`) : null,
     errorText(ui.errors.sensitivity));
+}
+
+// Automatic updates (the Mac's Updates card). Only the Windows agent reports `autoUpdate`; Android updates through
+// its store, so the card hides there.
+function updatesCard() {
+  const s = ui.status;
+  if (typeof s.autoUpdate !== "boolean") return null;
+  const set = async (on) => {
+    ui.errors.updates = null;
+    try { await api("PUT", "/local/auto-update", { on }); } catch (e) { ui.errors.updates = message(e); }
+    await refreshStatus(); render();
+  };
+  return card("Updates", null,
+    toggle("Automatic updates", s.autoUpdate, set),
+    footnote("Sunshine checks for a new version every 6 hours and installs it on its own."),
+    errorText(ui.errors.updates));
 }
 
 function devicesCard() {

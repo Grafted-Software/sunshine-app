@@ -57,6 +57,8 @@ const TUNING_INTERVAL_MS: i64 = 24 * 60 * 60_000;
 /// Automatic updates (`crate::update`): the first check a few minutes after a start, then every six hours.
 const UPDATE_FIRST_CHECK: Duration = Duration::from_secs(3 * 60);
 const UPDATE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+/// After a check or download that failed (offline at boot, say), the next try comes this soon instead.
+const UPDATE_RETRY: Duration = Duration::from_secs(10 * 60);
 const QUIT_TIMER: usize = 1;
 /// The longest Quit waits for the "off" report and last heartbeat before closing anyway.
 const QUIT_DEADLINE_MS: u32 = 20_000;
@@ -986,43 +988,48 @@ fn quit(hwnd: HWND) {
 fn update_loop() {
     std::thread::sleep(UPDATE_FIRST_CHECK);
     loop {
-        check_for_update();
-        std::thread::sleep(UPDATE_INTERVAL);
+        let failed = check_for_update();
+        std::thread::sleep(if failed { UPDATE_RETRY } else { UPDATE_INTERVAL });
     }
 }
 
 /// A signed, newer installer is downloaded (not on a metered connection, as models) and run silently. The installer
 /// stops this agent with `--stop-for-update`, replaces the files and starts the new version; if it fails, it starts
-/// this one again (`sunshine.iss`). Signed in or not: an update never changes the sign-in.
-fn check_for_update() {
+/// this one again (`sunshine.iss`). Signed in or not: an update never changes the sign-in. Skipped while Settings →
+/// Automatic updates is off. Returns true when the check or download failed, so it's tried again soon.
+fn check_for_update() -> bool {
     let a = agent();
+    if a.state.lock().unwrap().updates_off {
+        log::line("update-skipped off");
+        return false;
+    }
     let dir = system::data_dir().join("updates");
     let m = match update::check(&a.http, env!("CARGO_PKG_VERSION"), &update::PUBLIC_KEY) {
         Ok(Check::Current) => {
             update::prune(&dir, None);
             log::line("update-current");
-            return;
+            return false;
         }
         Ok(Check::Newer(m)) => m,
         Err(e) => {
             log::line(format!("update-failed {e}"));
-            return;
+            return true;
         }
     };
     if system::metered() && !a.state.lock().unwrap().developer.metered_downloads {
         log::line(format!("update-deferred version={} metered=1", m.version));
-        return;
+        return false;
     }
     let path = match update::download(&a.http, &m, &dir) {
         Ok(path) => path,
         Err(e) => {
             log::line(format!("update-failed version={} {e}", m.version));
-            return;
+            return true;
         }
     };
     update::prune(&dir, Some(&m.file));
     if QUITTING.load(Ordering::Relaxed) {
-        return;
+        return false;
     }
     log::line(format!("update-installing version={}", m.version));
     let install_log = system::data_dir().join("update-install.log");
@@ -1032,7 +1039,9 @@ fn check_for_update() {
         .spawn();
     if let Err(e) = started {
         log::line(format!("update-failed version={} launch {e}", m.version));
+        return true;
     }
+    false
 }
 
 fn finish_quit(hwnd: HWND) {
