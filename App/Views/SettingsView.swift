@@ -586,6 +586,7 @@ enum SignOutFlow {
 /// is on, and removing apps tells partners (AppBlocker reports it).
 private struct AppBlockingCard: View {
     @State private var picking = false
+    @State private var confirmClear = false
     private var blocker: AppBlocker { AppBlocker.shared }
 
     var body: some View {
@@ -606,10 +607,26 @@ private struct AppBlockingCard: View {
                 }
             }
             .font(.footnote)
-            Button("Choose apps") {
-                picking = true
+            HStack(spacing: 12) {
+                Button("Choose apps") {
+                    picking = true
+                }
+                .buttonStyle(SunButtonStyle(prominent: false, compact: true))
+                // 1.7.16: an uninstalled app stays chosen (and its website blocked), but
+                // Apple's picker no longer shows it to untick. Removing all clears it.
+                if blocker.count > 0 {
+                    Button("Remove all") {
+                        confirmClear = true
+                    }
+                    .buttonStyle(SunButtonStyle(prominent: false, compact: true))
+                }
             }
-            .buttonStyle(SunButtonStyle(prominent: false, compact: true))
+            .confirmationDialog("Remove all apps?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Remove all", role: .destructive) { blocker.removeAll() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Includes apps you've deleted, which Apple's list no longer shows. Your partners will see the change.")
+            }
         }
         .sunCard()
         .appsPicker(isPresented: $picking)

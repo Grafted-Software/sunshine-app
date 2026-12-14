@@ -104,6 +104,13 @@ final class AppBlocker {
         onReport?("on", count, previous)
     }
 
+    /// Settings' Remove all (1.7.16): the only way to drop a deleted app, which stays
+    /// in the selection (still shielded, website included) but not in Apple's picker.
+    /// Reported like any removal.
+    func removeAll() {
+        choose(FamilyActivitySelection())
+    }
+
     /// The toggle. Off clears the shields and tells partners.
     func setEnabled(_ on: Bool) {
         guard on != enabled else { return }

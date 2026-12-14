@@ -2,6 +2,14 @@
 
 All dates are 2026. New entries go at the top.
 
+## iOS 1.7.16 (Dec 14): Remove all in App Monitoring
+The owner's report: after deleting X, x.com stayed blocked in Safari, and X couldn't be unticked. A deleted app's token
+stays in the selection, so it stays shielded (and iOS blocks its website with it), but Apple's picker no longer lists it.
+- **Settings → App Monitoring → Remove all** (`AppBlocker.removeAll`), with a confirmation: clears the whole selection,
+  deleted apps included, and is reported like any removal. Then Choose apps picks the rest again. Keeping a deleted app
+  shielded otherwise is right: reinstalling it doesn't get round the block.
+- iOS only: Windows, Mac and Android have no app blocking.
+
 ## iOS 1.7.15 (Dec 13): a blocked category no longer blocks its websites in Safari
 The owner's report: with X blocked, x.com was blocked in Safari too whenever the share was off. Safari has its own
 monitoring (the extension), so its websites shouldn't depend on the share. The share guard wasn't the cause: the shields
