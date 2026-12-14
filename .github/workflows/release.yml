@@ -1,7 +1,8 @@
 # A GitHub Release for a Mac/Windows/Android beta (docs/UPDATES.md, step 6). Started by hand (Actions → Release →
 # Run workflow) once the version is published on freesunshine.app. It downloads the published files, so the release
 # carries exactly what the website and the update feeds serve, and checks the Windows installer against the signed
-# windows.json. Notes come from docs/releases/<version>.md.
+# windows.json. Notes come from docs/releases/<version>.md. A normal release marked Latest (titled "(beta)"), so it
+# shows on the repository's main page; run again for a version that already has one, it's updated to match.
 name: Release
 
 on:
@@ -46,8 +47,17 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ inputs.commit }}
         run: |
-          gh release create "v$VERSION" out/* \
-            --target "$COMMIT" \
-            --title "Sunshine $VERSION (beta)" \
-            --notes-file "docs/releases/$VERSION.md" \
-            --prerelease
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" out/* --clobber
+            gh release edit "v$VERSION" \
+              --title "Sunshine $VERSION (beta)" \
+              --notes-file "docs/releases/$VERSION.md" \
+              --prerelease=false \
+              --latest
+          else
+            gh release create "v$VERSION" out/* \
+              --target "$COMMIT" \
+              --title "Sunshine $VERSION (beta)" \
+              --notes-file "docs/releases/$VERSION.md" \
+              --latest
+          fi

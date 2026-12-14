@@ -43,4 +43,4 @@ will through the Play Store, so neither has an updater.
    update.
 6. Upload the release-signed APK to R2 `downloads/Sunshine.apk`, add `docs/releases/<version>.md` (the release
    notes), then run Actions → **Release** with the version and the commit the builds came from. It makes the GitHub
-   Release `v<version>` (prerelease) from the files freesunshine.app serves, with SHA256SUMS.txt.
+   Release `v<version>` (a normal release marked Latest, titled "(beta)") from the files freesunshine.app serves, with SHA256SUMS.txt.
