@@ -8,7 +8,7 @@ too.
 **Screenshots never leave the device and are never stored.** Frames and page text are checked in memory and
 discarded. Only labels, such as "flagged at 9:41 PM", go to the Sunshine server.
 
-Website: [sunshine.graftedsoftware.com](https://sunshine.graftedsoftware.com)
+Website: [freesunshine.app](https://freesunshine.app)
 
 ## Clients in this repository
 

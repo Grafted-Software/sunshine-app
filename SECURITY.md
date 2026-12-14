@@ -2,14 +2,14 @@
 
 Please report security problems privately, not in a public issue. Use GitHub's
 [private vulnerability reporting](../../security/advisories/new) on this repository, or email
-sunshine@graftedsoftware.com.
+sunshine@freesunshine.app.
 
 Include what you found, how to reproduce it, and what it affects. You will get a reply within a week.
 
 In scope:
 
 - the apps (iOS, Mac, Windows), the Safari extension and the server in this project's repositories;
-- the managed service at sunshine.graftedsoftware.com;
+- the managed service at freesunshine.app (API: sunshine.graftedsoftware.com);
 - ways to turn off or get around monitoring **without the accountability partner being told**. Sunshine's promise is
   that switching it off is reported, so a silent bypass is a security bug.
 

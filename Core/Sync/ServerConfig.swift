@@ -23,8 +23,8 @@ struct ServerConfig: Codable, Equatable {
     /// The landing page's policy and help (1.7.13), linked from Settings.
     /// Fixed to the managed site, whatever server is used. `from=app` (1.7.14)
     /// shows the app's view, without Donate or Pricing (App Store 3.1.1).
-    static let privacyPolicyURL = URL(string: "https://sunshine.graftedsoftware.com/privacy?from=app")!
-    static let supportURL = URL(string: "https://sunshine.graftedsoftware.com/support?from=app")!
+    static let privacyPolicyURL = URL(string: "https://freesunshine.app/privacy?from=app")!
+    static let supportURL = URL(string: "https://freesunshine.app/support?from=app")!
 
     /// The managed server's address until Nov 16. It still answers, but a
     /// device signed in then is moved to `managedURL` (`migrated`).
