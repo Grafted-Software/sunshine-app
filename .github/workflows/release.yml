@@ -1,0 +1,53 @@
+# A GitHub Release for a Mac/Windows/Android beta (docs/UPDATES.md, step 6). Started by hand (Actions → Release →
+# Run workflow) once the version is published on freesunshine.app. It downloads the published files, so the release
+# carries exactly what the website and the update feeds serve, and checks the Windows installer against the signed
+# windows.json. Notes come from docs/releases/<version>.md.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as 0.3.1"
+        required: true
+      commit:
+        description: "Commit the builds came from (tag target)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the published files
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9A-Za-z.-]+$ ]] || { echo "Bad version"; exit 1; }
+          test -f "docs/releases/$VERSION.md" || { echo "Missing docs/releases/$VERSION.md"; exit 1; }
+          mkdir out
+          base=https://freesunshine.app
+          curl -fsSL -o "out/Sunshine-$VERSION.dmg" "$base/updates/Sunshine-$VERSION.dmg"
+          curl -fsSL -o "out/SunshineSetup-$VERSION.exe" "$base/updates/SunshineSetup-$VERSION.exe"
+          curl -fsSL -o "out/Sunshine-$VERSION.apk" "$base/download/android"
+          # The installer must be the one the signed Windows feed names, when the feed is on this version.
+          curl -fsSL -o windows.json "$base/updates/windows.json"
+          if [ "$(jq -r .version windows.json)" = "$VERSION" ]; then
+            echo "$(jq -r .sha256 windows.json)  out/SunshineSetup-$VERSION.exe" | sha256sum -c
+          fi
+          (cd out && sha256sum * | tee SHA256SUMS.txt)
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          gh release create "v$VERSION" out/* \
+            --target "$COMMIT" \
+            --title "Sunshine $VERSION (beta)" \
+            --notes-file "docs/releases/$VERSION.md" \
+            --prerelease

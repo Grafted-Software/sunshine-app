@@ -41,4 +41,6 @@ will through the Play Store, so neither has an updater.
    website's `downloads/SunshineSetup.exe` and `downloads/Sunshine.dmg` so new installs get the same build.
 5. Check: `curl https://freesunshine.app/updates/windows.json` and `appcast.xml`, then watch a PC and a Mac log the
    update.
-6. GitHub Release `v<version>` on this repository with the Windows installer, the Mac DMG and the Android APK.
+6. Upload the release-signed APK to R2 `downloads/Sunshine.apk`, add `docs/releases/<version>.md` (the release
+   notes), then run Actions → **Release** with the version and the commit the builds came from. It makes the GitHub
+   Release `v<version>` (prerelease) from the files freesunshine.app serves, with SHA256SUMS.txt.
