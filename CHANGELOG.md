@@ -2,6 +2,15 @@
 
 All dates are 2026. New entries go at the top.
 
+## Unreleased (next Mac and Windows build)
+- **Settings → Automatic updates** on the Mac and Windows, on by default (`docs/UPDATES.md`). Turning it off keeps
+  monitoring running and isn't reported to partners.
+- **Mac:** the first update check waits 3 minutes after launch, as Windows does. 0.3.2's first field test missed its
+  check: the Mac opened Sunshine at login before the network was up, and the failed check waited 6 hours.
+- **Mac and Windows:** a failed update check or download is tried again after 10 minutes instead of 6 hours.
+- **iOS and Mac:** a sync that fails (offline at launch, say) is tried again after 1, 2, 4 and 8 minutes before the
+  15-minute timer takes over, and Home says "Not synced yet · retrying soon" meanwhile (Windows shows the same line).
+
 ## Mac, Windows and Android 0.3.2 (Dec 14): the website's address for Sunshine's server
 - Where the apps show Sunshine's own server (sign-in, Settings → Account, Diagnostics), they show `freesunshine.app`
   instead of `sunshine.graftedsoftware.com` (`ServerConfig.displayAddress`, `shownAddress` in the Windows/Android UI).

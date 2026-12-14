@@ -24,6 +24,7 @@ struct SettingsView: View {
     @State private var accountBusy = false
     @State private var accountError: String?
     @State private var showLicenses = false
+    @State private var autoUpdate = Updater.shared.automatic
 
     var body: some View {
         ScrollView {
@@ -38,6 +39,7 @@ struct SettingsView: View {
                     .sunCard()
                 loginItemCard
                 devicesCard
+                updatesCard
                 accountCard
                 pageLink("Diagnostics", systemImage: "stethoscope") { DiagnosticsView() }
                 if Self.showsDeveloper(settings) {
@@ -308,6 +310,20 @@ struct SettingsView: View {
             }
         }
         .sunCard()
+    }
+
+    // MARK: - Updates
+
+    /// Automatic updates (Windows' Updates card): on by default.
+    private var updatesCard: some View {
+        SunSection("Updates") {
+            Toggle("Automatic updates", isOn: $autoUpdate)
+                .tint(Theme.sage)
+                .onChange(of: autoUpdate) { _, on in Updater.shared.automatic = on }
+            Text("Sunshine checks for a new version every 6 hours and installs it on its own.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
     }
 
     // MARK: - Devices

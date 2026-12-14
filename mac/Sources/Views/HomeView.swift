@@ -82,9 +82,9 @@ struct HomeView: View {
     }
 
     private var syncLine: String {
-        guard let at = syncQueue.lastSyncAt else { return "Not synced yet" }
-        let when = Date().timeIntervalSince(at) < 60 ? "just now" : at.formatted(.relative(presentation: .named))
         let retrying = syncQueue.lastSyncResult?.hasPrefix("failed") == true ? " · retrying soon" : ""
+        guard let at = syncQueue.lastSyncAt else { return "Not synced yet\(retrying)" }
+        let when = Date().timeIntervalSince(at) < 60 ? "just now" : at.formatted(.relative(presentation: .named))
         return "Last synced \(when)\(retrying)"
     }
 

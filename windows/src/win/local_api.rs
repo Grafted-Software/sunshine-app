@@ -65,6 +65,7 @@ pub fn handle(req: Request) -> Response {
             a.request_exit();
             Response::ok(json!({}))
         }
+        ("PUT", "/local/auto-update") => set_auto_update(&req.body),
         ("PUT", "/local/developer") if dev_build() => set_developer(&req.body),
         ("POST", "/local/developer/reset-tuning") if dev_build() => {
             let a = agent();
@@ -152,6 +153,8 @@ fn status(with_log: bool, dev: bool) -> Response {
         "os": a.os,
         "device": system::device_name(),
         // Clicks on the review notification so far: an open window goes to Reports when this goes up.
+        // Settings → Automatic updates (Windows only: the Android shell leaves it out, so the card hides).
+        "autoUpdate": !st.updates_off,
         "reportsAsk": REPORTS_ASKS.load(std::sync::atomic::Ordering::Relaxed),
     });
     if dev_build() {
@@ -224,6 +227,21 @@ fn status(with_log: bool, dev: bool) -> Response {
 }
 
 /// Settings → Developer: changes the fields sent (`null` puts one back to the tuning's value) and keeps the rest.
+/// Settings → Automatic updates: `{ "on": bool }`.
+fn set_auto_update(body: &Option<Value>) -> Response {
+    let Some(on) = body.as_ref().and_then(|b| b.get("on")).and_then(Value::as_bool) else {
+        return Response::error(400, "invalid");
+    };
+    let a = agent();
+    let mut st = a.state.lock().unwrap();
+    if st.updates_off == on {
+        st.updates_off = !on;
+        a.save_state(&st);
+        log::line(format!("auto-update {}", if on { "on" } else { "off" }));
+    }
+    Response::ok(json!({ "autoUpdate": on }))
+}
+
 fn set_developer(body: &Option<Value>) -> Response {
     let Some(Value::Object(changes)) = body else { return Response::error(400, "invalid") };
     let a = agent();

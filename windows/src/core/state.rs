@@ -44,6 +44,8 @@ pub struct State {
     pub models: BTreeMap<String, Installed>,
     /// Settings → Developer (pre-release builds), as on iOS: local only, never sent.
     pub developer: Developer,
+    /// Settings → Automatic updates turned off (on by default; Dec 14, 0.3.3). Local only, never sent.
+    pub updates_off: bool,
 }
 
 /// Developer overrides of the server's and the tuning's values (`CaptureDefaults.developer*` on iOS). `None` is the

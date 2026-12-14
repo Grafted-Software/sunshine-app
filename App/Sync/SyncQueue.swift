@@ -31,6 +31,11 @@ final class SyncQueue: EventSink {
     @ObservationIgnored private var flushing = false
     @ObservationIgnored private var flushAgain = false
     @ObservationIgnored private var timer: Timer?
+    /// After a failed flush (offline at launch, say): another try in 1 minute, then 2, 4 and 8, before the 15-minute
+    /// timer takes over. Reset by a flush that reaches the server.
+    @ObservationIgnored private var retryTimer: Timer?
+    @ObservationIgnored private var retryDelay: TimeInterval = SyncQueue.firstRetryDelay
+    static let firstRetryDelay: TimeInterval = 60
 
     init(api: @escaping () -> SunshineAPI?, fileURL: URL = SyncQueue.defaultFileURL) {
         self.api = api
@@ -119,6 +124,7 @@ final class SyncQueue: EventSink {
                 if result.hasPrefix("ok") {
                     self.lastSyncAt = Date()
                 }
+                self.scheduleRetry(failed: !removeSent)
                 self.lastSyncResult = result
                 CaptureLog.line("sync-\(result) reason=\(reason) pending=\(self.pending.count)")
                 self.flushing = false
@@ -127,6 +133,21 @@ final class SyncQueue: EventSink {
                 }
             }
             background.end()
+        }
+    }
+
+    private func scheduleRetry(failed: Bool) {
+        retryTimer?.invalidate()
+        retryTimer = nil
+        guard failed else {
+            retryDelay = Self.firstRetryDelay
+            return
+        }
+        guard retryDelay < Self.flushInterval else { return }
+        let delay = retryDelay
+        retryDelay *= 2
+        retryTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            self?.flush(reason: "retry")
         }
     }
 
@@ -151,6 +172,7 @@ final class SyncQueue: EventSink {
         _ = SharedEventQueue.drain() // the extension's queued events go with the account
         lastSyncAt = nil
         lastSyncResult = nil
+        scheduleRetry(failed: false)
         persist()
     }
 
