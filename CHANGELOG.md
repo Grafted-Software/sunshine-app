@@ -3,6 +3,10 @@
 All dates are 2026. New entries go at the top.
 
 ## Unreleased (next Mac and Windows build)
+- **Eval tooling (no app change):** `eval_summary --tuning <file>` scores blind-eval results with a server tuning file
+  as the Windows scan reads it, and `--tiers <out.jsonl>` writes each image's tier per level. The summary now takes
+  each level's tier at the cut-offs the scan scores at: High's 0.60 / 0.80, not its preset 0.45, so earlier summaries
+  overstated what High reports between 0.45 and 0.60.
 - **Settings → Automatic updates** on the Mac and Windows, on by default (`docs/UPDATES.md`). Turning it off keeps
   monitoring running and isn't reported to partners.
 - **Mac:** the first update check waits 3 minutes after launch, as Windows does. 0.3.2's first field test missed its

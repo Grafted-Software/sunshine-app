@@ -251,9 +251,10 @@ pub fn region_score_at(r: &Record, cuts: &Cuts, closer: Closer, pipeline: &Pipel
     cuts.score_with(stage1, if looked { quad } else { None })
 }
 
-/// "none", "digest" or "urgent" for a score at a level.
-fn tier(score: f64, level: SensitivityLevel) -> usize {
-    let t = level.thresholds();
+/// 0 (none), 1 (digest) or 2 (urgent) for a score at the cut-offs the scan scores at (`Cuts::thresholds`: High's is
+/// 0.60 / 0.80, not its preset pair), as `scan` reports it.
+fn tier(score: f64, cuts: &Cuts) -> usize {
+    let t = cuts.thresholds;
     if score >= t.urgent {
         2
     } else if score >= t.digest {
@@ -287,36 +288,75 @@ pub fn summarize(
         let c = Cuts::from_server(level.thresholds());
         Cuts { vision: c.vision.and(vision).or(c.vision), neutral_overrules, ..c }
     };
+    summarize_at(records, pipeline, cuts)
+}
+
+/// One image variant's outcome at one level with one closer-look model: its highest region's tier (0 none, 1 review,
+/// 2 urgent) and score. Numbers and the opaque id only.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ImageTier {
+    pub id: String,
+    pub label: String,
+    pub variant: String,
+    pub closer: Closer,
+    pub level: String,
+    pub tier: usize,
+    pub score: f64,
+}
+
+/// Every image variant's tier at each level, with the cut-offs `cuts` gives each level (the built-in ones, or a
+/// tuning file's through `Effective::new`, as the scan has them).
+pub fn image_tiers(records: &[Record], pipeline: &Pipeline, cuts: impl Fn(SensitivityLevel) -> Cuts) -> Vec<ImageTier> {
     let mut images: BTreeMap<(String, String), Vec<&Record>> = BTreeMap::new();
     for r in records {
         images.entry((r.id.clone(), r.variant.clone())).or_default().push(r);
     }
-    let mut out: BTreeMap<(Class, String, String, Closer, String), Cell> = BTreeMap::new();
-    for ((_, variant), regions) in images {
+    let mut out = Vec::new();
+    for ((id, variant), regions) in images {
         let label = regions[0].label.to_lowercase();
-        let Some(class) = Class::of(&label) else { continue };
         for closer in [Closer::Freepik, Closer::Mobilenet] {
             for level in SensitivityLevel::ALL {
                 let at = cuts(level);
-                let best =
-                    regions.iter().map(|r| tier(region_score_at(r, &at, closer, pipeline), level)).max().unwrap_or(0);
-                let cell =
-                    out.entry((class, label.clone(), variant.clone(), closer, level.key().to_string())).or_default();
-                cell.images += 1;
-                match best {
-                    0 => cell.none += 1,
-                    1 => cell.digest += 1,
-                    _ => cell.urgent += 1,
-                }
-                let ok = match class.wanted(level) {
-                    Expect::Nothing => best == 0,
-                    Expect::Review => best >= 1,
-                    Expect::Urgent => best == 2,
-                    Expect::Any => true,
-                };
-                cell.as_wanted += ok as usize;
+                let score = regions.iter().map(|r| region_score_at(r, &at, closer, pipeline)).fold(0.0, f64::max);
+                out.push(ImageTier {
+                    id: id.clone(),
+                    label: label.clone(),
+                    variant: variant.clone(),
+                    closer,
+                    level: level.key().to_string(),
+                    tier: tier(score, &at),
+                    score,
+                });
             }
         }
+    }
+    out
+}
+
+/// `summarize` with the cut-offs `cuts` gives each level.
+pub fn summarize_at(
+    records: &[Record],
+    pipeline: &Pipeline,
+    cuts: impl Fn(SensitivityLevel) -> Cuts,
+) -> BTreeMap<(Class, String, String, Closer, String), Cell> {
+    let mut out: BTreeMap<(Class, String, String, Closer, String), Cell> = BTreeMap::new();
+    for t in image_tiers(records, pipeline, cuts) {
+        let Some(class) = Class::of(&t.label) else { continue };
+        let level = SensitivityLevel::ALL.into_iter().find(|l| l.key() == t.level).expect("a level key");
+        let cell = out.entry((class, t.label.clone(), t.variant.clone(), t.closer, t.level.clone())).or_default();
+        cell.images += 1;
+        match t.tier {
+            0 => cell.none += 1,
+            1 => cell.digest += 1,
+            _ => cell.urgent += 1,
+        }
+        let ok = match class.wanted(level) {
+            Expect::Nothing => t.tier == 0,
+            Expect::Review => t.tier >= 1,
+            Expect::Urgent => t.tier == 2,
+            Expect::Any => true,
+        };
+        cell.as_wanted += ok as usize;
     }
     out
 }
@@ -485,6 +525,39 @@ mod tests {
             mobilenet: Some(mobilenet),
             head: None,
         }
+    }
+
+    #[test]
+    fn tiers_use_the_cut_offs_the_scan_scores_at() {
+        // High's preset pair is 0.45 / 0.80, but it scores from 0.60, as `scan` does (`Cuts::thresholds`).
+        let high = Cuts::from_server(SensitivityLevel::High.thresholds());
+        assert_eq!(tier(0.50, &high), 0);
+        assert_eq!(tier(0.60, &high), 1);
+        assert_eq!(tier(0.80, &high), 2);
+    }
+
+    #[test]
+    fn image_tiers_follow_a_tuning_file() {
+        use crate::core::state::Developer;
+        use crate::core::tuning::{Effective, Tuning};
+        // The add-on's swimwear at 0.65 with no closer look: Medium reports it at the built-in 0.60, not at 0.70.
+        let r = Record {
+            head: Some([0.65, 0.0, 0.0]),
+            freepik: None,
+            mobilenet: None,
+            ..rec("a", "neutral", 0.02, 0.0, [0.0; 4], [0.0; 5])
+        };
+        let medium = |t: &[ImageTier]| {
+            t.iter().find(|t| t.closer == Closer::Freepik && t.level == "medium").map(|t| t.tier).unwrap()
+        };
+        let built_in =
+            image_tiers(std::slice::from_ref(&r), &Pipeline::default(), |l| Cuts::from_server(l.thresholds()));
+        assert_eq!(medium(&built_in), 1);
+        let t =
+            Tuning::parse(br#"{"levels":{"medium":{"soulairVisionDigest":0.70,"soulairVisionUrgent":0.80}}}"#).unwrap();
+        let cuts = |l: SensitivityLevel| Effective::new(Some(&t), l.thresholds(), &Developer::default()).cuts;
+        let tuned = image_tiers(std::slice::from_ref(&r), &Pipeline::default(), cuts);
+        assert_eq!(medium(&tuned), 0);
     }
 
     /// Model outputs seen on real content this month (scores only), with what each level should do.
