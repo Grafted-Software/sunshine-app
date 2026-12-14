@@ -80,7 +80,7 @@ struct SignInView: View {
                 Image(systemName: "lock.fill").foregroundStyle(Theme.sage).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Sunshine").font(.subheadline.weight(.semibold))
-                    Text(server.baseURL.host() ?? server.baseURL.absoluteString)
+                    Text(server.displayAddress)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

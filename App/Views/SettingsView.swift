@@ -447,7 +447,7 @@ struct SettingsView: View {
             if let config = auth.config {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(config.mode == .managed ? "Sunshine" : "Your own server")
-                    Text(config.baseURL.absoluteString)
+                    Text(config.displayAddress)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

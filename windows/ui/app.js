@@ -230,6 +230,10 @@ function timeOf(iso) {
   return iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) : null;
 }
 
+// The managed server shows as the website's address (Dec 14); the API stays on its own host. A self-hosted one shows
+// its URL. As iOS's `ServerConfig.displayAddress`.
+const shownAddress = (server) => (server.mode === "managed" ? "freesunshine.app" : server.baseUrl);
+
 const two = (v) => (Math.round(v * 100) / 100).toFixed(2);
 
 // MARK: - State
@@ -427,7 +431,7 @@ function signInPage() {
   const s = ui.status.signIn;
   const server = s.server || { mode: "managed", baseUrl: ui.status.managedUrl };
   const managed = server.mode === "managed";
-  const host = (() => { try { return new URL(server.baseUrl).host; } catch { return server.baseUrl; } })();
+  const host = server.mode === "managed" ? shownAddress(server) : (() => { try { return new URL(server.baseUrl).host; } catch { return server.baseUrl; } })();
   const err = errorText(ui.errors.signin || (s.error && message({ code: s.error })));
   const other = button("Use a different server", () => { ui.errors.signin = null; go("server"); }, { prominent: false, disabled: ui.busy.signin });
   if (s.auth !== "local") {
@@ -933,7 +937,7 @@ function accountCard() {
   return card("Account", null,
     server ? h("div", { class: "stack s0" },
       h("span", {}, server.mode === "managed" ? "Sunshine" : "Your own server"),
-      h("span", { class: "footnote secondary" }, server.baseUrl)) : null,
+      h("span", { class: "footnote secondary" }, shownAddress(server))) : null,
     button("Sign out", signOut, { prominent: false, disabled: ui.busy.account }),
     button("Delete account", del, { prominent: false, disabled: ui.busy.account, iconName: "trash" }),
     errorText(ui.errors.account));
@@ -959,7 +963,7 @@ function diagnosticsPage() {
       row("Frames checked", `${s.stats.framesAnalyzed} (${s.stats.ocrRuns} read for text)`),
       row("Text (OCR)", s.stats.ocr || "—"),
       row("Memory", `${s.memory.workingSetMb} MB in use (${s.memory.privateMb} MB private)`),
-      row("Server", s.server ? `${s.server.mode === "managed" ? "Sunshine (managed)" : "Self-hosted"} · ${s.server.baseUrl}` : "Not chosen"),
+      row("Server", s.server ? `${s.server.mode === "managed" ? "Sunshine (managed)" : "Self-hosted"} · ${shownAddress(s.server)}` : "Not chosen"),
       row(`This ${DEVICE.word}`, `${s.device} · ${s.os}`),
       row("App version", s.version)),
     pageLink("Console log", "doc", "log"));

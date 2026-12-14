@@ -73,7 +73,7 @@ struct DiagnosticsView: View {
     private var server: String {
         guard let config = auth.config else { return "Not chosen" }
         let mode = config.mode == .managed ? "Sunshine (managed)" : "Self-hosted"
-        return "\(mode) · \(config.baseURL.absoluteString)"
+        return "\(mode) · \(config.displayAddress)"
     }
 
     private var appVersion: String {
