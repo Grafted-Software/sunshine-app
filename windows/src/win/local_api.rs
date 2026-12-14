@@ -114,9 +114,11 @@ pub fn handle(req: Request) -> Response {
     }
 }
 
-/// Pre-release builds (a version with a `-` suffix) show the Developer card, like TestFlight builds on iOS.
+/// Pre-release builds (a version with a `-` suffix, or any 0.x beta from 0.3.1) show the Developer card, like
+/// TestFlight builds on iOS.
 pub fn dev_build() -> bool {
-    env!("CARGO_PKG_VERSION").contains('-')
+    let v = env!("CARGO_PKG_VERSION");
+    v.contains('-') || v.starts_with("0.")
 }
 
 /// `dev`: the Developer page's extras (tuning JSON, models, a metered-connection query), only while it's open.

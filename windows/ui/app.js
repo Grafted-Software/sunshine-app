@@ -236,7 +236,7 @@ const two = (v) => (Math.round(v * 100) / 100).toFixed(2);
 
 const ui = {
   status: null,
-  // Signed out: "intro" | "signin" | "server". Onboarding: "how" | "partners" | "change".
+  // Signed out: "signin" | "server". Onboarding: "how" | "partners" | "change".
   route: null,
   // Signed in and onboarded: the page stack, Home first.
   stack: ["home"],
@@ -308,8 +308,8 @@ function draw() {
 
 // Onboarding and signed-out routes: forward slides in from the right, back from the left (RouteMotion on iOS).
 function go(route) {
-  const order = ["intro", "signin", "server", ...GUIDED];
-  ui.motion = route === "intro" ? "fade" : order.indexOf(route) < order.indexOf(ui.route) ? "back" : "";
+  const order = ["signin", "server", ...GUIDED];
+  ui.motion = order.indexOf(route) < order.indexOf(ui.route) ? "back" : "";
   ui.route = route;
   render();
 }
@@ -386,8 +386,8 @@ function view() {
     return h("div", { class: "screen" }, ui.errors.agent ? h("section", { class: "card" }, errorText(ui.errors.agent)) : footnote("Loading…"));
   }
   if (!s.signedIn) {
-    const route = ["intro", "server", "signin"].includes(ui.route) ? ui.route : "intro";
-    return { intro, server: serverPage, signin: signInPage }[route]();
+    const route = ui.route === "server" ? "server" : "signin";
+    return { server: serverPage, signin: signInPage }[route]();
   }
   if (!s.onboardingComplete) {
     const route = GUIDED.includes(ui.route) ? ui.route : "how";
@@ -419,22 +419,6 @@ function pageLink(title, iconName, page) {
 
 // MARK: - Signed out
 
-function intro() {
-  const begin = async () => {
-    // Sign in goes to Sunshine unless "Use a different server" picks another one.
-    if (!ui.status.signIn.server) {
-      try { await api("POST", "/local/server", { mode: "managed" }); } catch (e) { ui.errors.signin = message(e); }
-      await refreshStatus();
-    }
-    go("signin");
-  };
-  return h("div", { class: "intro" },
-    h("div", { class: "disc", "aria-hidden": "true" }),
-    h("div", { class: "wordmark" }, "sunshine"),
-    h("div", { class: "tagline" }, "let the light in"),
-    button("Begin", begin));
-}
-
 function halo(iconName, big) {
   return h("div", { class: `halo${big ? " big" : ""}`, "aria-hidden": "true" }, h("span", {}, icon(iconName)));
 }
@@ -450,6 +434,11 @@ function signInPage() {
     // Sunshine, or a self-hosted server that signs in on the web (WorkOS).
     const start = async () => {
       ui.errors.signin = null;
+      // Sign in goes to Sunshine unless "Use a different server" picked another one.
+      if (!ui.status.signIn.server) {
+        try { await api("POST", "/local/server", { mode: "managed" }); } catch (e) { ui.errors.signin = message(e); }
+        await refreshStatus();
+      }
       try { await api("POST", "/local/signin/browser"); } catch (e) { ui.errors.signin = message(e); }
       await refreshStatus(); render();
     };
@@ -924,7 +913,7 @@ function accountCard() {
     ui.busy.account = true; render();
     try { await api("POST", "/local/signout"); } catch (e) { ui.errors.account = message(e); }
     ui.busy.account = false;
-    forgetAccount(); ui.route = "intro";
+    forgetAccount(); ui.route = "signin";
     await refreshStatus(); render();
   };
   const del = async () => {
@@ -933,7 +922,7 @@ function accountCard() {
     ui.busy.account = true; render();
     try {
       await api("POST", "/local/delete-account");
-      forgetAccount(); ui.route = "intro";
+      forgetAccount(); ui.route = "signin";
     } catch (e) {
       ui.errors.account = message(e);
     }
@@ -1251,7 +1240,7 @@ function toolsCard() {
     const ok = await confirmDestructive("Reset Sunshine?", "You'll be signed out, and your partners will be told.", "Reset");
     if (!ok) return;
     try { await api("POST", "/local/reset"); } catch (e) { ui.errors.dev = message(e); }
-    forgetAccount(); ui.route = "intro";
+    forgetAccount(); ui.route = "signin";
     await refreshStatus(); render();
   };
   return devCard("Tools", "wrench",
@@ -1305,7 +1294,7 @@ async function poll() {
   }
   if (s && !s.signedIn && wasSignedIn === true) {
     // Signed out elsewhere (another device removed this one, or the token was revoked).
-    ui.route = "intro"; forgetAccount();
+    ui.route = "signin"; forgetAccount();
   }
   const changed = s && wasSignedIn !== s.signedIn;
   if (s) wasSignedIn = s.signedIn;

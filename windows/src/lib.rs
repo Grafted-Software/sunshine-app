@@ -4,5 +4,6 @@
 #![allow(clippy::new_without_default, clippy::len_without_is_empty, clippy::result_unit_err)]
 
 pub mod core;
+pub mod update;
 #[cfg(windows)]
 pub mod win;

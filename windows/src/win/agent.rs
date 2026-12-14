@@ -32,6 +32,7 @@ use crate::core::queue::{FlushOutcome, SyncQueue, flush};
 use crate::core::state::{ServerConfig, State};
 use crate::core::time::{iso, now_ms, parse_iso};
 use crate::core::tuning::{Effective, Tuning};
+use crate::update::{self, Check};
 
 use super::http::WinHttp;
 use super::models::Kind;
@@ -53,6 +54,9 @@ pub static REPORTS_ASKS: AtomicU64 = AtomicU64::new(0);
 /// The server's detection tuning and models are asked for at most this often (and on the first sync after a start;
 /// a model that couldn't be fetched is asked again on the next sync).
 const TUNING_INTERVAL_MS: i64 = 24 * 60 * 60_000;
+/// Automatic updates (`crate::update`): the first check a few minutes after a start, then every six hours.
+const UPDATE_FIRST_CHECK: Duration = Duration::from_secs(3 * 60);
+const UPDATE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const QUIT_TIMER: usize = 1;
 /// The longest Quit waits for the "off" report and last heartbeat before closing anyway.
 const QUIT_DEADLINE_MS: u32 = 20_000;
@@ -978,6 +982,59 @@ fn quit(hwnd: HWND) {
     finish_quit(hwnd);
 }
 
+/// Checks for a newer version now and then, for as long as the agent runs.
+fn update_loop() {
+    std::thread::sleep(UPDATE_FIRST_CHECK);
+    loop {
+        check_for_update();
+        std::thread::sleep(UPDATE_INTERVAL);
+    }
+}
+
+/// A signed, newer installer is downloaded (not on a metered connection, as models) and run silently. The installer
+/// stops this agent with `--stop-for-update`, replaces the files and starts the new version; if it fails, it starts
+/// this one again (`sunshine.iss`). Signed in or not: an update never changes the sign-in.
+fn check_for_update() {
+    let a = agent();
+    let dir = system::data_dir().join("updates");
+    let m = match update::check(&a.http, env!("CARGO_PKG_VERSION"), &update::PUBLIC_KEY) {
+        Ok(Check::Current) => {
+            update::prune(&dir, None);
+            log::line("update-current");
+            return;
+        }
+        Ok(Check::Newer(m)) => m,
+        Err(e) => {
+            log::line(format!("update-failed {e}"));
+            return;
+        }
+    };
+    if system::metered() && !a.state.lock().unwrap().developer.metered_downloads {
+        log::line(format!("update-deferred version={} metered=1", m.version));
+        return;
+    }
+    let path = match update::download(&a.http, &m, &dir) {
+        Ok(path) => path,
+        Err(e) => {
+            log::line(format!("update-failed version={} {e}", m.version));
+            return;
+        }
+    };
+    update::prune(&dir, Some(&m.file));
+    if QUITTING.load(Ordering::Relaxed) {
+        return;
+    }
+    log::line(format!("update-installing version={}", m.version));
+    let install_log = system::data_dir().join("update-install.log");
+    let started = std::process::Command::new(&path)
+        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"])
+        .arg(format!("/LOG={}", install_log.display()))
+        .spawn();
+    if let Err(e) = started {
+        log::line(format!("update-failed version={} launch {e}", m.version));
+    }
+}
+
 fn finish_quit(hwnd: HWND) {
     log::line("agent-quit");
     unsafe {
@@ -1137,6 +1194,7 @@ pub fn run() {
     std::thread::Builder::new().name("scan".into()).spawn(scanner_loop).expect("thread");
     std::thread::Builder::new().name("sync".into()).spawn(move || sync_loop(rx)).expect("thread");
     std::thread::Builder::new().name("pipe".into()).spawn(|| ipc::serve(local_api::handle)).expect("thread");
+    std::thread::Builder::new().name("update".into()).spawn(update_loop).expect("thread");
 
     unsafe {
         let instance = GetModuleHandleW(None).unwrap_or_default();

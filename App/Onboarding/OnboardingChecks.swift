@@ -1,7 +1,6 @@
 import Foundation
 
 enum AppRoute: Hashable {
-    case welcome
     case server
     case signIn
     // The guided pages, in `guided` order.
@@ -21,10 +20,10 @@ enum AppRoute: Hashable {
 
     /// Place in the onboarding run (Sign in, then `guided`), for the page
     /// slide. Server (Connect to a server) is a step off Sign in, so it slides
-    /// in from the right and back out. Nil for the intro and Home, which fade.
+    /// in from the right and back out. Nil for Home, which fades.
     var flowIndex: Int? {
         switch self {
-        case .welcome, .home: return nil
+        case .home: return nil
         case .signIn: return 0
         case .server: return 1
         default: return AppRoute.guided.firstIndex(of: self).map { $0 + 2 }

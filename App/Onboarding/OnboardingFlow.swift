@@ -69,6 +69,8 @@ struct OnboardingNav {
     /// 0 for How it works through the last page, It's time for a change; the
     /// progress bar fills to here.
     let step: Int
+    /// False on the first page: there's nothing before it once signed in (the intro is gone).
+    var canGoBack = true
     let back: () -> Void
     let next: () -> Void
 }
@@ -98,6 +100,9 @@ struct OnboardingPage<Content: View, Footer: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 BackButton(action: nav.back)
+                    .opacity(nav.canGoBack ? 1 : 0)
+                    .disabled(!nav.canGoBack)
+                    .accessibilityHidden(!nav.canGoBack)
                 ProgressSegments(filled: nav.step)
                     .padding(.trailing, regular ? 48 : 16)
             }

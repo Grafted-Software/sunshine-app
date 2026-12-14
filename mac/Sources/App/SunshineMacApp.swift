@@ -53,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
         model.launch()
+        Updater.shared.start()
         // Nothing to watch yet: show the window so sign-in or setup can carry on.
         if !(model.auth.isSignedIn && model.auth.onboardingComplete) {
             Self.showMainWindow()
@@ -86,6 +87,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let model = AppModel.shared
+        // An automatic update (Updater.swift): Sparkle replaces the app and relaunches it at once, so this isn't a
+        // choice to stop either. The queue stays on disk for the new version to send.
+        if Updater.shared.installing {
+            model.manager.requestStop()
+            return .terminateNow
+        }
         // Shutdown and logout aren't a choice to stop (Windows sends nothing then, either); the gap shows up on
         // the server if the Mac doesn't come back.
         guard model.auth.isSignedIn, !model.poweringOff else { return .terminateNow }

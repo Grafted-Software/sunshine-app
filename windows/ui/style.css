@@ -229,17 +229,6 @@ details[open] summary { margin-bottom: 8px; }
 .serverchip { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 16px; padding: 12px 16px; box-shadow: var(--shadow); }
 .serverchip .icon { color: var(--sage); }
 
-/* Intro: the iOS golden-hour palette, wordmark lowercase flat white. */
-.intro {
-  position: fixed; inset: 0;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-  background: linear-gradient(#2B2F55 0%, #8C4A5C 45%, #E8A33D 78%, #F6D28B 100%);
-  color: #fff; text-align: center; padding: 24px;
-}
-.intro .wordmark { font: 300 64px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: .02em; }
-.intro .tagline { font-size: 18px; opacity: .9; margin-bottom: 36px; }
-.intro .disc { width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle, #FFF4D6 0%, #FFD58A 55%, rgba(255, 213, 138, 0) 72%); margin-bottom: 18px; }
-.intro .btn { background: #fff; color: #1C1A17; max-width: 260px; }
 
 /* Alerts (iOS .alert and .confirmationDialog): title, message, stacked actions. */
 dialog { border: 0; border-radius: 16px; background: var(--card); color: var(--ink); width: min(340px, calc(100vw - 48px)); padding: 0; box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }

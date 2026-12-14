@@ -2,6 +2,20 @@
 
 All dates are 2026. New entries go at the top.
 
+## Mac, Windows and Android 0.3.1 (Dec 14): automatic updates, one version, no intro
+- **Automatic updates on the Mac and Windows** (`docs/UPDATES.md`). Mac: Sparkle 2 reads a signed appcast and installs
+  at once, without the Quit prompt or a partner email. Windows: the agent reads a signed manifest every 6 hours,
+  downloads the newer installer, checks its SHA-256 and runs it silently; the installer restarts the old agent if an
+  update fails. Both fetch `https://freesunshine.app/updates/` with no identifiers, and one Ed25519 key signs both
+  feeds (`scripts/publish-update.py`). Android updates through its store, so it has none (not a detection parity gap).
+- **One beta version:** Mac (was 0.1.1), Windows (0.1.0-beta.16) and Android (0.1.0-beta.5, versionCode 6) are all
+  0.3.1. Windows and Android keep the Developer page on any 0.x version, since 0.3.1 has no `-beta` suffix.
+- **No intro screen** on iOS, Mac, Windows and Android: the sunrise with "sunshine" / "let the light in" and Begin is
+  gone, and a new install opens on Sign in. On iOS the first guided page has no back button, since nothing is before
+  it once signed in. iOS keeps `WelcomeView` for screenshot mode only; the Mac no longer compiles the sunrise. iOS
+  ships it in its next TestFlight build.
+- Sparkle's license is in `Core/Licenses/ThirdPartyNotices.txt` and `NOTICE`.
+
 ## iOS 1.7.15 (Dec 13): a blocked category no longer blocks its websites in Safari
 The owner's report: with X blocked, x.com was blocked in Safari too whenever the share was off. Safari has its own
 monitoring (the extension), so its websites shouldn't depend on the share. The share guard wasn't the cause: the shields
