@@ -90,10 +90,11 @@ GitHub Actions → **Windows** → Run workflow runs the same script and uploads
 
 **The installer:**
 - **Install:** per user, into `%LOCALAPPDATA%\Programs\Sunshine` (installs from before 0.1.0-beta.16 stay in `Programs\Soulair`), with no admin prompt. It starts Sunshine when it finishes, and Sunshine opens its sign-in the first time.
+- **Automatic updates** (0.3.1): the agent checks `freesunshine.app/updates/windows.json` every 6 hours and runs a newer signed installer silently (`docs/UPDATES.md`).
 - **Update:** running a newer installer asks the running agent to send what's queued and exit (`Sunshine.exe --stop-for-update`, or `Soulair.exe` for an install from before 0.1.0-beta.16), replaces the files, and starts it again.
 - **Uninstall** (Settings → Apps): runs `Sunshine.exe --uninstall`, which is reported like Quit, so partners are emailed. It also removes autostart and the `sunshine:` URL scheme.
   - The data folder `%LOCALAPPDATA%\Sunshine` stays, so a reinstall keeps the sign-in.
-- **SmartScreen:** the installer isn't code-signed yet, so Windows shows "Windows protected your PC" → **More info** → **Run anyway**. Signing is a roadmap item; `sunshine.iss` accepts a `SignTool` define when there's a certificate.
+- **SmartScreen:** the installer isn't code-signed yet, so a download from the website shows "Windows protected your PC" → **More info** → **Run anyway**. Automatic updates aren't downloaded by a browser, so they don't ask. Signing is a roadmap item; `sunshine.iss` accepts a `SignTool` define when there's a certificate.
 
 **Files in `dist\Sunshine\`:**
 - `Sunshine.exe` (its C runtime is linked statically);

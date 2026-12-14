@@ -70,6 +70,10 @@ Filename: "{app}\Sunshine.exe"; Flags: nowait
 Filename: "{app}\Sunshine.exe"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "ReportUninstall"
 
 [Code]
+var
+  StoppedExe: String;
+  Installed: Boolean;
+
 // An update: ask the running agent to send what's queued and exit, so its files can be replaced. Before 0.1.0-beta.16
 // the exe was Soulair.exe; it's the one asked when it's there (both share the agent mutex, so either can stop it).
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -82,5 +86,30 @@ begin
   if not FileExists(Exe) then
     Exe := ExpandConstant('{app}\Sunshine.exe');
   if FileExists(Exe) then
+  begin
     Exec(Exe, '--stop-for-update', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    StoppedExe := Exe;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    Installed := True;
+end;
+
+// An update that stopped the agent and then failed or was cancelled starts it again, so a broken update (the
+// automatic one runs silently) never leaves monitoring off. After a good install [Run] starts the new one instead.
+procedure DeinitializeSetup();
+var
+  Code: Integer;
+  Exe: String;
+begin
+  if Installed or (StoppedExe = '') or CheckForMutexes('Local\SoulairAgent') then
+    exit;
+  Exe := ExpandConstant('{app}\Sunshine.exe');
+  if not FileExists(Exe) then
+    Exe := StoppedExe;
+  if FileExists(Exe) then
+    Exec(Exe, '', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;

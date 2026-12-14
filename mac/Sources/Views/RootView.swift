@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The window's pages, as the iOS app's `ContentView` routes them: the intro, sign-in (or another server), setup,
+/// The window's pages, as the iOS app's `ContentView` routes them: sign-in (or another server), setup,
 /// then Home. Setup on the Mac is partners, permissions and Safari; the iOS pages about shields and Screen Time don't
 /// apply.
 enum MacRoute: Hashable {
-    case welcome, server, signIn, partners, permissions, safari, home
+    case server, signIn, partners, permissions, safari, home
 }
 
 struct RootView: View {
@@ -25,24 +25,22 @@ struct RootView: View {
         .onChange(of: auth.isSignedIn) { _, signedIn in
             if !signedIn {
                 model.manager.requestStop()
-                route = auth.config == nil ? .welcome : .signIn
+                if auth.config == nil { server = nil }
+                route = .signIn
             }
         }
     }
 
     private var currentRoute: MacRoute {
         if let route { return route }
-        guard auth.isSignedIn else { return .welcome }
+        // No intro since Dec 14 (0.3.1): a new install opens on Sign in.
+        guard auth.isSignedIn else { return .signIn }
         return auth.onboardingComplete ? .home : .partners
     }
 
     @ViewBuilder
     private var page: some View {
         switch currentRoute {
-        case .welcome:
-            WelcomeView {
-                go(auth.isSignedIn ? .partners : .signIn)
-            }
         case .server:
             ServerConnectView(
                 current: server ?? auth.config,

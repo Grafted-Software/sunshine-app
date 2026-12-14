@@ -45,9 +45,11 @@ fn str_field<'a>(body: &'a Option<Value>, key: &str) -> Option<&'a str> {
     body.as_ref()?.get(key)?.as_str()
 }
 
-/// Pre-release builds (a version with a `-` suffix) show the Developer page, as on Windows and TestFlight.
+/// Pre-release builds (a version with a `-` suffix, or any 0.x beta from 0.3.1) show the Developer page, as on
+/// Windows and TestFlight.
 pub fn dev_build() -> bool {
-    env!("CARGO_PKG_VERSION").contains('-')
+    let v = env!("CARGO_PKG_VERSION");
+    v.contains('-') || v.starts_with("0.")
 }
 
 pub fn handle(method: &str, full_path: &str, body: Option<Value>) -> Response {

@@ -13,5 +13,8 @@ This product includes or downloads third-party models under their own licenses:
   (App/Detection/FreepikNSFW-LICENSE.txt).
 - GantMan/nsfw_model MobileNetV2, Copyright (c) 2020 The nsfw_model Developers, MIT License.
 
+The Mac app includes Sparkle 2 (automatic updates), Copyright (c) 2006-2013 Andy Matuschak and others, MIT License,
+with bsdiff, sais-lite and other parts under their own licenses (all in Core/Licenses/ThirdPartyNotices.txt).
+
 The full notices ship in the apps (Core/Licenses/ThirdPartyNotices.txt, Settings → Licenses) and in the Windows
 installer's licenses folder (windows/models/NOTICE.md, plus ONNX Runtime's license and notices).

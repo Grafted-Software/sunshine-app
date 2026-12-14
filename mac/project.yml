@@ -8,11 +8,18 @@ options:
   deploymentTarget:
     macOS: "15.0"
 
+# Automatic updates (Dec 14, 0.3.1): Sparkle 2 reads the signed appcast at freesunshine.app/updates/appcast.xml
+# (docs/UPDATES.md). The Mac App Store build, when there is one, leaves it out: the store updates that copy.
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.8.0"
+
 settings:
   base:
     SWIFT_VERSION: "5.0"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
-    MARKETING_VERSION: "0.1.1"
+    MARKETING_VERSION: "0.3.1"
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
@@ -34,12 +41,11 @@ targets:
       - path: ../App/Capture/ContentWarning.swift
       - path: ../App/Detection/Stage2Classifier.swift
       - path: ../App/Detection/Stage2ModelStore.swift
-      # The intro's sunrise and Home's Bible verses (the user's own copy), SwiftUI only.
-      - path: ../App/Views/SunriseScene.swift
-      - path: ../App/Views/IntroTimeline.swift
+      # Home's Bible verses (the user's own copy), SwiftUI only.
       - path: ../App/Views/VerseText.swift
     dependencies:
       - target: SafariExtension
+      - package: Sparkle
     entitlements:
       path: Sunshine.entitlements
       properties:
@@ -68,6 +74,15 @@ targets:
         NSHumanReadableCopyright: Grafted Software
         NSScreenCaptureUsageDescription: Sunshine checks your screen for explicit content and tells your accountability partners.
         SunshineManagedURL: https://sunshine.graftedsoftware.com
+        # Sparkle: check every 6 hours and install on its own (Updater.swift installs at once, not at the next quit).
+        # The check sends no system profile. SUPublicEDKey is the update key's public half (docs/UPDATES.md).
+        SUFeedURL: https://freesunshine.app/updates/appcast.xml
+        SUPublicEDKey: O0mSG0UbU8xfAzgrLH1yutCuH9SS2PlrRnzln4pOGUI=
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
+        SUAllowsAutomaticUpdates: true
+        SUScheduledCheckInterval: 21600
+        SUEnableSystemProfiling: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.graftedsoftware.sunshine

@@ -687,6 +687,8 @@ workflows:
           spctl -a -t open --context context:primary-signature -v /tmp/Sunshine.dmg
           rm -f "$KEY"
           shasum -a 256 /tmp/Sunshine.dmg
+          # The appcast's sparkle:version (docs/UPDATES.md).
+          echo "CFBundleVersion $BUILD_NUMBER"
     artifacts:
       - /tmp/Sunshine.dmg
       - /tmp/xcodebuild-mac.log

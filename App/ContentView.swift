@@ -43,30 +43,25 @@ struct ContentView: View {
             if !signedIn {
                 // Covers a 401 too; requestStop is idempotent.
                 manager.requestStop()
-                // No server after Settings → Developer reset: start over from Welcome.
+                // No server after Settings → Developer reset: start over on Sign in to Sunshine.
                 if auth.config == nil {
                     server = nil
-                    go(.welcome)
-                } else {
-                    go(.signIn)
                 }
+                go(.signIn)
             }
         }
     }
 
     private var currentRoute: AppRoute {
         if let route { return route }
-        guard auth.isSignedIn else { return .welcome }
+        // No intro since Dec 14 (0.3.1 round): a new install opens on Sign in.
+        guard auth.isSignedIn else { return .signIn }
         return auth.onboardingComplete ? .home : AppRoute.guided[0]
     }
 
     @ViewBuilder
     private var rootView: some View {
         switch currentRoute {
-        case .welcome:
-            WelcomeView {
-                go(auth.isSignedIn ? AppRoute.guided[0] : .signIn)
-            }
         case .server:
             ServerConnectView(
                 current: server ?? auth.config,
@@ -116,7 +111,8 @@ struct ContentView: View {
         let index = pages.firstIndex(of: currentRoute) ?? 0
         return OnboardingNav(
             step: index,
-            back: { go(index == 0 ? .welcome : pages[index - 1]) },
+            canGoBack: index > 0,
+            back: { go(pages[max(index - 1, 0)]) },
             next: { go(pages[min(index + 1, pages.count - 1)]) }
         )
     }
