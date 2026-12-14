@@ -2,7 +2,7 @@
 
 Please report security problems privately, not in a public issue. Use GitHub's
 [private vulnerability reporting](../../security/advisories/new) on this repository, or email
-sunshine@freesunshine.app.
+team@freesunshine.app.
 
 Include what you found, how to reproduce it, and what it affects. You will get a reply within a week.
 

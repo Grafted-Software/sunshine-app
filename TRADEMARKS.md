@@ -12,4 +12,4 @@ Grafted Software publishes. You may say that your project is based on Sunshine, 
 If you publish a fork, give it its own name and icon, and change the identifiers listed in CONTRIBUTING.md so it does
 not collide with the official apps or connect to the official server.
 
-Questions: sunshine@freesunshine.app.
+Questions: team@freesunshine.app.
