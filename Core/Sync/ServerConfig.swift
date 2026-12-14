@@ -20,6 +20,14 @@ struct ServerConfig: Codable, Equatable {
         return URL(string: "https://sunshine.graftedsoftware.com")!
     }
 
+    /// What the apps show for the managed server: the website's address (Dec 14). The API stays on `managedURL`.
+    static let managedDisplayHost = "freesunshine.app"
+
+    /// The address to show for this server: the website for Sunshine's own, the URL for a self-hosted one.
+    var displayAddress: String {
+        mode == .managed ? Self.managedDisplayHost : baseURL.absoluteString
+    }
+
     /// The landing page's policy and help (1.7.13), linked from Settings.
     /// Fixed to the managed site, whatever server is used. `from=app` (1.7.14)
     /// shows the app's view, without Donate or Pricing (App Store 3.1.1).

@@ -2,6 +2,13 @@
 
 All dates are 2026. New entries go at the top.
 
+## Mac, Windows and Android 0.3.2 (Dec 14): the website's address for Sunshine's server
+- Where the apps show Sunshine's own server (sign-in, Settings → Account, Diagnostics), they show `freesunshine.app`
+  instead of `sunshine.graftedsoftware.com` (`ServerConfig.displayAddress`, `shownAddress` in the Windows/Android UI).
+  The API stays on `sunshine.graftedsoftware.com`; a self-hosted server still shows its own address. iOS has the same
+  change for its next build.
+- The first version 0.3.1 installs take as an automatic update.
+
 ## Mac, Windows and Android 0.3.1 (Dec 14): automatic updates, one version, no intro
 - **Automatic updates on the Mac and Windows** (`docs/UPDATES.md`). Mac: Sparkle 2 reads a signed appcast and installs
   at once, without the Quit prompt or a partner email. Windows: the agent reads a signed manifest every 6 hours,

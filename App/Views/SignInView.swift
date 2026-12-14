@@ -128,7 +128,7 @@ struct SignInView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Sunshine")
                         .font(.subheadline.weight(.semibold))
-                    Text(server.baseURL.host() ?? server.baseURL.absoluteString)
+                    Text(server.displayAddress)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
