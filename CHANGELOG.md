@@ -7,6 +7,11 @@ All dates are 2026. New entries go at the top.
   instead of `sunshine.graftedsoftware.com` (`ServerConfig.displayAddress`, `shownAddress` in the Windows/Android UI).
   The API stays on `sunshine.graftedsoftware.com`; a self-hosted server still shows its own address. iOS has the same
   change for its next build.
+- **Mac: Diagnostics and Developer pages** (Settings), as iOS and Windows have: Diagnostics with the console log
+  (refresh, share, clear) for everyone; Developer for accounts the server marks `developer`, with the last scored
+  snapshot, the server's tuning (Sync now, the JSON), the cut-off and episode-window overrides, "a listed word needs
+  support", Reset episodes, Send report now and Reset tuning. iOS's screen share, Safari pipeline and Screen Time
+  settings aren't on the Mac.
 - The first version 0.3.1 installs take as an automatic update.
 
 ## Mac, Windows and Android 0.3.1 (Dec 14): automatic updates, one version, no intro

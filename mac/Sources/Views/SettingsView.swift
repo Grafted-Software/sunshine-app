@@ -39,6 +39,10 @@ struct SettingsView: View {
                 loginItemCard
                 devicesCard
                 accountCard
+                pageLink("Diagnostics", systemImage: "stethoscope") { DiagnosticsView() }
+                if Self.showsDeveloper(settings) {
+                    pageLink("Developer", systemImage: "hammer") { DeveloperView() }
+                }
                 Button("Licenses") { showLicenses = true }
                     .buttonStyle(.link)
                     .font(.footnote)
@@ -53,6 +57,31 @@ struct SettingsView: View {
         .sheet(isPresented: $showLicenses) { LicensesView() }
         .task { await load() }
         .onAppear { model.refreshLoginItemStatus() }
+    }
+
+    /// A card-sized row that opens another page (iOS's `pageLink`).
+    private func pageLink<Destination: View>(
+        _ title: String, systemImage: String, @ViewBuilder destination: @escaping () -> Destination
+    ) -> some View {
+        NavigationLink(destination: destination()) {
+            HStack {
+                Label(title, systemImage: systemImage).font(.headline)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+            .sunCard()
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Debug builds, and accounts the server marks `developer`, as iOS (1.7.13).
+    private static func showsDeveloper(_ settings: ServerSettings?) -> Bool {
+        #if DEBUG
+        return true
+        #else
+        return settings?.developer == true
+        #endif
     }
 
     // MARK: - Reports
