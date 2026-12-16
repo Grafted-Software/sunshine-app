@@ -119,6 +119,7 @@ class MonitorService : AccessibilityService() {
         }
         metered(this)
         val plan = JSONObject(Native.monitor("plan", if (powerSave()) "1" else "0"))
+        if (plan.optBoolean("signInLost")) warning.signedOut()
         if (!plan.optBoolean("scan")) {
             schedule(plan.optLong("delayMs", 5000))
             return@Runnable
@@ -291,6 +292,16 @@ class Warning(private val service: AccessibilityService) {
 
     fun notice() = main.post {
         Toast.makeText(service, "Sunshine saw something concerning. It will be in your next report.", Toast.LENGTH_LONG).show()
+    }
+
+    /** "Sunshine is signed out" (Dec 16): the token was refused. Opens Sunshine, which is on Sign in. */
+    fun signedOut() = main.post {
+        Toast.makeText(service, "Sunshine is signed out. Sign in again to keep monitoring on.", Toast.LENGTH_LONG).show()
+        runCatching {
+            service.startActivity(
+                android.content.Intent(service, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
     }
 
     fun hide() = main.post {

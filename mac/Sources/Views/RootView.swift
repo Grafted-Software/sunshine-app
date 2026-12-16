@@ -54,7 +54,7 @@ struct RootView: View {
             SignInView(
                 server: server ?? auth.config ?? ServerConfig(mode: .managed, baseURL: ServerConfig.managedURL),
                 onSignedIn: {
-                    model.syncDetection()
+                    model.signedIn()
                     go(auth.onboardingComplete ? .home : .partners)
                 },
                 onChangeServer: { go(.server) }

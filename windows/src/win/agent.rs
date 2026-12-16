@@ -47,6 +47,8 @@ const WM_QUIT_READY: u32 = WM_APP + 3;
 const WM_WARN: u32 = WM_APP + 4;
 /// Put up "Sunshine saw something concerning", for a new review-level event.
 const WM_REVIEW: u32 = WM_APP + 5;
+/// Put up "Sunshine is signed out" and open the window on Sign in, for a sign-in lost without the user choosing it.
+const WM_SIGNED_OUT: u32 = WM_APP + 6;
 /// The tray's last notification was the review one, so clicking it opens Reports (the warning's click does nothing).
 static REVIEW_SHOWN: AtomicBool = AtomicBool::new(false);
 /// Bumped each time a click asks for Reports; an open settings window sees it in `/local/status` and goes there.
@@ -220,6 +222,30 @@ impl Agent {
             unsafe {
                 let _ =
                     PostMessageW(Some(HWND(h as *mut core::ffi::c_void)), WM_WARN, WPARAM(test as usize), LPARAM(0));
+            }
+        }
+    }
+
+    /// The token was refused (a 401). Unlike Settings → Sign out, setup stays done and what's queued stays for this
+    /// account, so signing back in goes straight back to monitoring (Dec 16); the user is told and the window opens.
+    pub fn sign_in_lost(&self) {
+        if self.token.lock().unwrap().take().is_none() {
+            return;
+        }
+        secret::set_token(None);
+        log::line("auth-sign-in-lost reason=unauthorized");
+        self.wake_scanner();
+        self.refresh_tray();
+        self.post_signed_out();
+        report_lost_sign_in();
+    }
+
+    /// Asks the main thread to show "Sunshine is signed out".
+    fn post_signed_out(&self) {
+        let h = self.hwnd.load(Ordering::Relaxed);
+        if h != 0 {
+            unsafe {
+                let _ = PostMessageW(Some(HWND(h as *mut core::ffi::c_void)), WM_SIGNED_OUT, WPARAM(0), LPARAM(0));
             }
         }
     }
@@ -460,7 +486,7 @@ impl Agent {
         info.last_result = Some(result);
         drop(info);
         if outcome == FlushOutcome::Unauthorized {
-            self.sign_out_local("unauthorized");
+            self.sign_in_lost();
         } else if let (FlushOutcome::Ok { .. }, Some(started)) = (&outcome, tuning_started) {
             self.sync_tuning(&api, started);
         }
@@ -887,6 +913,28 @@ fn content_warning(hwnd: HWND, test: bool) {
     log::line(format!("content-warning-posted test={test} ok={ok}"));
 }
 
+/// "Sunshine is signed out" for a sign-in lost without the user choosing it (Dec 16), as the Mac and iPhone say it.
+/// Clicking it opens the window, which is on Sign in.
+fn signed_out_notice(hwnd: HWND) {
+    let mut nid = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: 1,
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_WARNING,
+        ..Default::default()
+    };
+    for (d, s) in nid.szInfoTitle.iter_mut().zip("Sunshine is signed out".encode_utf16().take(63)) {
+        *d = s;
+    }
+    for (d, s) in nid.szInfo.iter_mut().zip("Sign in again to keep monitoring on.".encode_utf16().take(255)) {
+        *d = s;
+    }
+    let ok = unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) }.as_bool();
+    REVIEW_SHOWN.store(false, Ordering::Relaxed);
+    log::line(format!("sign-in-notice-posted ok={ok}"));
+}
+
 /// "Sunshine saw something concerning" for a new review-level event (once per episode, as the event is): gentler than
 /// the warning, and generic text only for the lock screen. Clicking it opens Reports.
 fn review_notice(hwnd: HWND) {
@@ -934,6 +982,18 @@ fn show_menu(hwnd: HWND) {
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
     }
+}
+
+/// Tells the server, by install ID and without a token, that this PC lost its sign-in: partners hear of it unless it's
+/// signed back in soon. On its own thread; failures are only logged.
+fn report_lost_sign_in() {
+    std::thread::spawn(|| {
+        let a = agent();
+        let Some(base) = a.state.lock().unwrap().server.as_ref().map(|s| s.base_url.clone()) else { return };
+        let api = Api { base: &base, token: None, transport: &a.http };
+        let r = api.report_lost_sign_in(&a.install_id, "windows");
+        log::line(format!("lost-sign-in-reported ok={}", r.is_ok()));
+    });
 }
 
 pub fn open_settings() {
@@ -1060,6 +1120,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             match (lparam.0 & 0xffff) as u32 {
                 NIN_SELECT | NIN_KEYSELECT => open_settings(),
                 NIN_BALLOONUSERCLICK if REVIEW_SHOWN.swap(false, Ordering::Relaxed) => open_reports(),
+                NIN_BALLOONUSERCLICK if !a.signed_in() => open_settings(),
                 WM_CONTEXTMENU => show_menu(hwnd),
                 _ => {}
             }
@@ -1120,6 +1181,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         WM_REVIEW => {
             review_notice(hwnd);
+            LRESULT(0)
+        }
+        WM_SIGNED_OUT => {
+            signed_out_notice(hwnd);
+            open_settings();
             LRESULT(0)
         }
         WM_QUIT_READY => {
@@ -1239,7 +1305,14 @@ pub fn run() {
             RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
         tray_add(hwnd);
 
-        if !a.signed_in() || !a.state.lock().unwrap().onboarding_complete {
+        let set_up = a.state.lock().unwrap().onboarding_complete;
+        if !a.signed_in() && set_up && a.state.lock().unwrap().server.is_some() {
+            // Set up before, but the token is gone: say why the window opened on Sign in (Dec 16).
+            log::line("auth-sign-in-lost reason=no-token");
+            signed_out_notice(hwnd);
+            report_lost_sign_in();
+        }
+        if !a.signed_in() || !set_up {
             open_settings();
         }
 

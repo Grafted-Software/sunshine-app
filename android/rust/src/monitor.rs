@@ -256,14 +256,16 @@ pub fn pause_reason(a: &Agent) -> Option<&'static str> {
     }
 }
 
-/// When to take the next screenshot, from the tuning's interval: `{"scan": bool, "delayMs": n}`.
+/// When to take the next screenshot, from the tuning's interval: `{"scan": bool, "delayMs": n, "signInLost": bool}`.
+/// `signInLost` is true once after a refused token, for the service's "Sunshine is signed out".
 pub fn plan(power_save: bool) -> Value {
     let a = agent();
     let st = a.state.lock().unwrap();
     let effective = Effective::new(st.tuning.as_ref(), st.thresholds, &st.developer);
     drop(st);
     let base = effective.interval_ms.max(1000);
-    json!({ "scan": pause_reason(a).is_none(), "delayMs": if power_save { base * 2 } else { base } })
+    let lost = crate::agent::SIGN_IN_LOST.swap(false, Ordering::Relaxed);
+    json!({ "scan": pause_reason(a).is_none(), "delayMs": if power_save { base * 2 } else { base }, "signInLost": lost })
 }
 
 /// The service stopped (turned off, or the screen went off): give back the scanner's buffers and models.

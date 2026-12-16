@@ -345,7 +345,7 @@ fn proxy(a: &Agent, method: &str, path: &str, body: Option<Value>) -> Response {
     let bytes = body.map(|b| serde_json::to_vec(&b).unwrap_or_default());
     match api.raw_status(method, path, bytes.as_deref()) {
         Ok((401, _)) => {
-            a.sign_out_local("unauthorized");
+            a.sign_in_lost();
             Response::error(401, "unauthorized")
         }
         Ok((status, data)) => {

@@ -33,6 +33,14 @@ final class AppModel {
         manager.onMonitoringChange = { state in
             auth.reportMonitoring(source: "screen", state: state)
         }
+        // A refused token: the window's back on Sign in (RootView), and a notification says so.
+        auth.onSignInLost = {
+            MainActor.assumeIsolated {
+                manager.requestStop()
+                SignInNotice.post()
+                AppDelegate.showMainWindow()
+            }
+        }
         self.auth = auth
         self.syncQueue = syncQueue
         self.manager = manager
@@ -41,9 +49,23 @@ final class AppModel {
     /// At launch and after onboarding: start monitoring, at login from now on, and say hello to the server.
     func launch() {
         CaptureLog.line("mac-launch version=\(Self.appVersion)")
-        guard auth.isSignedIn else { return }
+        _ = Keychain.installId() // keeps its copy outside the keychain current
+        guard auth.isSignedIn else {
+            // Set up before, but the token is gone (a keychain reset): the window opens on Sign in, and this says why.
+            if auth.signInLostAtLaunch { SignInNotice.post() }
+            return
+        }
         reportOnAfterQuit()
         syncQueue.flush(reason: "launch")
+        syncDetection()
+        if auth.onboardingComplete {
+            startMonitoring()
+        }
+    }
+
+    /// Signed in from the window. Set up already (a lost sign-in, Dec 16): monitoring starts again now, not at the next
+    /// launch.
+    func signedIn() {
         syncDetection()
         if auth.onboardingComplete {
             startMonitoring()

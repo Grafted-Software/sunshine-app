@@ -3,6 +3,21 @@
 All dates are 2026. New entries go at the top.
 
 ## Unreleased (next Mac and Windows build)
+- **Lost sign-ins (all clients, Dec 16):** a Mac keychain reset took Sunshine's token, and after signing back in the
+  Mac stayed on Home with monitoring off until the next launch.
+  - **Mac:** signing in from the window starts monitoring again when setup was done (`AppModel.signedIn`), not only at
+    launch or the end of setup.
+  - **Every client:** a refused token (a 401) is now a lost sign-in, not a sign-out: setup and the queued events stay,
+    so signing back in goes straight back to monitoring. Settings → Sign out still clears both. A notification says
+    "Sunshine is signed out · Sign in again to keep monitoring on" and the window opens on Sign in (iOS and Mac
+    `SignInNotice`, Windows' tray notification, an Android toast). A launch that finds the token gone after setup says
+    the same.
+  - **Every client** also tells the server, by its install ID and without a token (`POST /v1/devices/lost-sign-in`,
+    server Dec 16), so partners hear of a lost sign-in as they do of a sign-out from Settings. The notification never
+    mentions how long that takes (the owner, Dec 16).
+  - **Mac:** the install ID has a copy in the App Group's defaults, so a keychain reset keeps the Mac's row on the
+    server instead of adding a second Mac. Not on iOS (defaults go into backups, so a restored new phone would take the
+    old one's row); Windows and Android derive theirs from the machine.
 - **Eval tooling (no app change):** `eval_summary --tuning <file>` scores blind-eval results with a server tuning file
   as the Windows scan reads it, and `--tiers <out.jsonl>` writes each image's tier per level. The summary now takes
   each level's tier at the cut-offs the scan scores at: High's 0.60 / 0.80, not its preset 0.45, so earlier summaries

@@ -69,11 +69,22 @@ enum Keychain {
     /// an uninstall, so the server reuses this phone's device row on the next
     /// sign-in. `ThisDeviceOnly` keeps it out of backups to a new phone.
     /// Neither sign-out nor Developer reset deletes it.
+    /// On the Mac a copy also goes in the App Group's defaults: a keychain reset (Dec 16) then keeps the ID, so the
+    /// next sign-in reuses the device row instead of adding a second Mac. Not on iOS, where the defaults go into
+    /// backups and a restored new phone would take the old phone's row.
     static func installId() -> String {
         if let existing = read(group: sharedGroup, account: installIdAccount) {
+            #if os(macOS)
+            if CaptureDefaults.installIdCopy != existing { CaptureDefaults.installIdCopy = existing }
+            #endif
             return existing
         }
+        #if os(macOS)
+        let id = CaptureDefaults.installIdCopy ?? UUID().uuidString
+        CaptureDefaults.installIdCopy = id
+        #else
         let id = UUID().uuidString
+        #endif
         var query = baseQuery(group: sharedGroup, account: installIdAccount)
         query[kSecValueData as String] = Data(id.utf8)
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly

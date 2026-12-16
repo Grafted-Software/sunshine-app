@@ -31,6 +31,8 @@ struct ScreenCaptureApp: App {
         manager.onMonitoringChange = { state in
             auth.reportMonitoring(source: "screen", state: state)
         }
+        // A refused token: ContentView goes back to Sign in, and a notification says so (Dec 16).
+        auth.onSignInLost = { SignInNotice.post() }
         AppBlocker.shared.onReport = { state, count, previous in
             auth.reportMonitoring(source: "apps", state: state, count: count, previous: previous)
         }
