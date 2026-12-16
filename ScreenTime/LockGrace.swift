@@ -40,6 +40,7 @@ enum LockGrace {
         static let mode = "lockGraceMode"
         static let holdSeconds = "lockGraceHoldSeconds"
         static let pickedApps = "lockGracePickedApps"
+        /// The old Developer switch (off left a grace open until Sunshine ran), no longer read.
         static let backstop = "lockGraceBackstop"
         static let backstopSeconds = "lockGraceBackstopSeconds"
         static let reshieldOnWake = "lockGraceReshieldOnWake"
@@ -117,11 +118,8 @@ enum LockGrace {
 
     /// All and picked modes: the Screen Time monitor shields again after
     /// `backstopSeconds` of use of the open apps, even with Sunshine not running.
-    static var backstopOn: Bool {
-        get { defaults?.object(forKey: Keys.backstop) as? Bool ?? true }
-        set { setting(Keys.backstop, newValue, log: "backstop=\(newValue ? 1 : 0)") }
-    }
-
+    /// Always on since Dec 16: with it switched off in Developer, an unlock that
+    /// didn't wake Sunshine left the apps open until Sunshine was next opened.
     static var backstopSeconds: Int {
         get {
             if let value = defaults?.object(forKey: Keys.backstopSeconds) as? Int, backstopChoices.contains(value) {
@@ -160,7 +158,7 @@ enum LockGrace {
     /// One line with every setting, for the grace's start line and Developer.
     static var settingsLine: String {
         "mode=\(mode.rawValue) hold=\(holdSeconds) picked=\(pickedApps.applicationTokens.count)"
-            + " backstop=\(backstopOn ? backstopSeconds : 0) reshield-on-wake=\(reshieldOnWake ? 1 : 0)"
+            + " backstop=\(backstopSeconds) reshield-on-wake=\(reshieldOnWake ? 1 : 0)"
             + " shortcut-resume=\(shortcutResume ? 1 : 0)"
     }
 
@@ -253,7 +251,7 @@ enum LockGrace {
         since = Date()
         writeProbe()
         log("lock-grace start code=\(code) \(settingsLine) locked=\(lockedState)")
-        if mode == .all || mode == .picked, backstopOn {
+        if mode == .all || mode == .picked {
             defaults?.set(0, forKey: Keys.rearms)
             armBackstop()
         }

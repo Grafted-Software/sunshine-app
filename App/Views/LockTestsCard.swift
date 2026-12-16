@@ -10,7 +10,6 @@ struct LockTestsCard: View {
 
     @State private var mode = LockGrace.mode
     @State private var holdSeconds = LockGrace.holdSeconds
-    @State private var backstop = LockGrace.backstopOn
     @State private var backstopSeconds = LockGrace.backstopSeconds
     @State private var reshieldOnWake = LockGrace.reshieldOnWake
     @State private var shortcutResume = LockGrace.shortcutResume
@@ -55,9 +54,6 @@ struct LockTestsCard: View {
         }
         .onChange(of: holdSeconds) { _, value in
             LockGrace.holdSeconds = value
-        }
-        .onChange(of: backstop) { _, value in
-            LockGrace.backstopOn = value
         }
         .onChange(of: backstopSeconds) { _, value in
             LockGrace.backstopSeconds = value
@@ -132,22 +128,16 @@ struct LockTestsCard: View {
     @ViewBuilder private var backstopSection: some View {
         DevHeading("Backstop")
         DevSetting(note: Self.monitorInstalled
-            ? "Screen Time puts the shields back after this much use of the open apps, even when Sunshine isn't running, and at midnight. Default: on."
+            ? "Screen Time puts the shields back after this much use of the open apps, even when Sunshine isn't running, and at midnight. Always on. Whether audio playing while locked counts as use is one of the tests. Default: 1 min."
             : "Needs the Screen Time monitor extension, which isn't in this install. Without it, an open app stays open until Sunshine runs again or the shortcut runs.") {
-            Toggle("Backstop", isOn: $backstop)
-                .tint(Theme.sage)
-        }
-        if backstop {
-            DevSetting(note: "Use of the open apps before the backstop shields. Whether audio playing while locked counts as use is one of the tests. Default: 1 min.") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Shield after use of")
-                    Picker("Shield after use of", selection: $backstopSeconds) {
-                        ForEach(LockGrace.backstopChoices, id: \.self) { seconds in
-                            Text(Self.duration(seconds)).tag(seconds)
-                        }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Shield after use of")
+                Picker("Shield after use of", selection: $backstopSeconds) {
+                    ForEach(LockGrace.backstopChoices, id: \.self) { seconds in
+                        Text(Self.duration(seconds)).tag(seconds)
                     }
-                    .pickerStyle(.menu)
                 }
+                .pickerStyle(.menu)
             }
         }
     }
@@ -190,7 +180,6 @@ struct LockTestsCard: View {
         LockGrace.resetSettings()
         mode = LockGrace.mode
         holdSeconds = LockGrace.holdSeconds
-        backstop = LockGrace.backstopOn
         backstopSeconds = LockGrace.backstopSeconds
         reshieldOnWake = LockGrace.reshieldOnWake
         shortcutResume = LockGrace.shortcutResume
