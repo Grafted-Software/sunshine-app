@@ -2,7 +2,7 @@
 
 All dates are 2026. New entries go at the top.
 
-## Unreleased (next Mac and Windows build)
+## Unreleased (next Mac, Windows and Android build: 0.3.3)
 - **iOS: the lock grace's backstop can't be switched off (Dec 16).** The owner's report: a lock ended the share
   (-3817), and afterwards the blocked apps stayed open while sharing was off until Sunshine was opened. The grace (All
   open) had begun with the backstop switched off in Developer, and the unlock didn't wake Sunshine, so nothing put the
