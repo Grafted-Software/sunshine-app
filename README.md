@@ -32,7 +32,7 @@ your own with Docker and choose **Use a different server** when you sign in.
 ## Building
 
 - **iOS and Mac:** `xcodegen generate` (in the repo root for iOS, in `mac/` for the Mac), then build in Xcode with the
-  iOS 27 SDK. Screen capture needs a real device. Official builds are made on Codemagic (`codemagic.yaml`).
+  iOS 27 SDK. Screen capture needs a real device. Official builds are made on the maintainer's Mac with Xcode 27; `codemagic.yaml` records the build steps and checks.
 - **Windows:** see [windows/README.md](windows/README.md).
 
 To publish your own build, read [CONTRIBUTING.md](CONTRIBUTING.md) first: it lists the identifiers to change.

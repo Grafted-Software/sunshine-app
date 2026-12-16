@@ -2,7 +2,8 @@
 
 These are hard-won facts. Check here before repeating a mistake.
 
-## Signing and Codemagic
+## Signing and builds
+- **An App Manager API key can't cloud-sign** (Dec 16, 2026, first local build). `xcodebuild -exportArchive -allowProvisioningUpdates` with an App Store Connect key that isn't Admin fails with "Cloud signing permission error", so Xcode can't make profiles. Make the App Store profiles through the API for the distribution certificate on the build Mac and export with manual signing. A new extension or capability then needs its profile made again. Developer ID export for the Mac app needs no profile: its App Group starts with the team ID.
 - **Codemagic doesn't check entitlements on existing profiles.** `fetch-signing-files --create` reuses any ACTIVE profile without checking them. After you add a capability, delete that bundle ID's App Store profile in the developer portal, then build.
 - **Family Controls needs the Distribution variant on each App ID** (app, shieldconfig and shieldaction). App Store profiles never include "Family Controls (Development)". The error reads "doesn't include the Family Controls (Development) capability".
 - **CI checks `UIBackgroundModes[0] == screen-capture`.** Any extra mode must come after it.

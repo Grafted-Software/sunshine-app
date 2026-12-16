@@ -169,9 +169,9 @@ Settings → Developer (debug builds and the server's `DEVELOPER_EMAILS` account
 
 1. Change the code. Bump `MARKETING_VERSION` on every target (six `MARKETING_VERSION` lines in `project.yml`) and in `Safari/Resources/manifest.json`. Run `scripts/linux-typecheck/check.sh` (Nov 27: on Linux, with the Swift version Xcode has, a type-check and an optimised build of the Safari extension target, the screen-share scoring members and BlindEval against stub Apple modules, and the syntax of every Swift file; it is not the Apple build, and SwiftUI code is only syntax-checked: see its README). After a change to `Safari/Resources/content.js`, run `node scripts/safari-content-test/harness.js` (Nov 27: 36 browser checks of what the script sends and when, in Chromium with a stubbed bridge; not Safari: see its README).
 2. Push to `main` on GitHub.
-3. **The user starts the Codemagic build by hand.**
-4. `codemagic.yaml` then fetches signing files for the 5 bundle IDs, applies the profiles, builds the IPA, checks its contents with PlistBuddy, and uploads to TestFlight.
-5. If a build fails, get the xcodebuild log (`/tmp/xcodebuild_logs/*.log`) from the user.
+3. **The maintainer builds on their Mac** (Xcode 27; Codemagic retired Dec 16, 2026). The build runs the steps `codemagic.yaml` records: `xcodegen generate` with the team and the next TestFlight build number, the Info.plist checks, archive and App Store export with the App Store profiles for the 6 bundle IDs, the IPA contents check, then the upload to TestFlight.
+4. The Mac app follows `mac-release`: Developer ID archive and export, notarize and staple the app, make the DMG, sign, notarize and staple it.
+5. If a build fails, read the xcodebuild log on the Mac.
 6. Before shipping, work through the device checks in `the on-device test checklist.md`.
 
 ## Key docs
