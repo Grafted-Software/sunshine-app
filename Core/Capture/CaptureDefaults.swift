@@ -176,6 +176,12 @@ enum CaptureDefaults {
         set { defaults.set(newValue, forKey: CaptureDefaultsKeys.onboardingComplete) }
     }
 
+    /// A copy of `Keychain.installId()`, so a keychain reset keeps this device's row on the server (Dec 16).
+    static var installIdCopy: String? {
+        get { defaults.string(forKey: CaptureDefaultsKeys.installIdCopy) }
+        set { defaults.set(newValue, forKey: CaptureDefaultsKeys.installIdCopy) }
+    }
+
     /// Latest MetricKit day as [cpu, gpu, foreground, background] seconds. Nil until the first payload.
     static var energySeconds: [Double]? {
         get { defaults.array(forKey: CaptureDefaultsKeys.energySeconds) as? [Double] }

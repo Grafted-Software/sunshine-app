@@ -179,6 +179,13 @@ impl Api<'_> {
     }
 
     /// `POST /v1/monitoring` for "screen" or "account". Returns whether partners were emailed.
+    /// Public, no token: this install lost its sign-in without the user choosing it (a refused or missing token). The
+    /// server treats it as a sign-out (Dec 16).
+    pub fn report_lost_sign_in(&self, install_id: &str, platform: &str) -> Result<(), ApiError> {
+        let body = serde_json::json!({ "install_id": install_id, "platform": platform });
+        self.raw("POST", "v1/devices/lost-sign-in", Some(&serde_json::to_vec(&body).expect("serializable"))).map(|_| ())
+    }
+
     pub fn set_monitoring(&self, source: &str, state: &str) -> Result<bool, ApiError> {
         let body = serde_json::json!({ "source": source, "state": state });
         self.call::<MonitoringResponse>("POST", "v1/monitoring", Some(&body)).map(|r| r.emailed)
@@ -276,6 +283,18 @@ pub mod tests {
         let seen = f.seen.lock().unwrap();
         assert_eq!(seen[0].1, "https://x.test/v1/settings");
         assert_eq!(seen[0].2.as_deref(), Some("tok"));
+    }
+
+    #[test]
+    fn lost_sign_in_sends_install_id_without_a_token() {
+        let f = Fake::default();
+        let api = Api { base: "https://x.test", token: None, transport: &f };
+        f.reply(200, r#"{"ok":true}"#);
+        assert_eq!(api.report_lost_sign_in("abcdefgh", "windows"), Ok(()));
+        let seen = f.seen.lock().unwrap();
+        assert_eq!(seen[0].1, "https://x.test/v1/devices/lost-sign-in");
+        assert_eq!(seen[0].2, None);
+        assert!(seen[0].3.as_deref().unwrap().contains(r#""install_id":"abcdefgh""#));
     }
 
     #[test]

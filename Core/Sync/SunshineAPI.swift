@@ -320,6 +320,13 @@ final class SunshineAPI {
         return response.token
     }
 
+    /// Public, no token: this install lost its sign-in without the user choosing it (a refused or wiped token). The
+    /// server treats it as a sign-out (Dec 16).
+    func reportLostSignIn(installId: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["install_id": installId, "platform": DeviceInfo(name: "").platform])
+        _ = try await send("POST", "v1/devices/lost-sign-in", body: body)
+    }
+
     /// Returns the new device token.
     func login(username: String, password: String, device: DeviceInfo) async throws -> String {
         let body = LoginBody(username: username, password: password, device: device)

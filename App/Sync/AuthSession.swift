@@ -25,6 +25,10 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
 
     /// Cleared on sign-out and flushed after sign-in. Set by the app.
     @ObservationIgnored weak var syncQueue: SyncQueue?
+    /// Set by the app: the sign-in was lost without the user choosing it (`signInLost`). Main thread.
+    @ObservationIgnored var onSignInLost: (() -> Void)?
+    /// At launch: set up before, but the token is gone (a Mac keychain reset, Dec 16).
+    private(set) var signInLostAtLaunch = false
     @ObservationIgnored private var webSession: ASWebAuthenticationSession?
 
     override init() {
@@ -32,6 +36,28 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
         config = CaptureDefaults.serverConfig
         isSignedIn = config != nil && Keychain.token() != nil
         onboardingComplete = CaptureDefaults.onboardingComplete
+        signInLostAtLaunch = config != nil && !isSignedIn && onboardingComplete
+        if signInLostAtLaunch {
+            CaptureLog.line("auth-sign-in-lost reason=no-token")
+            // After launch, once the app (and UIApplication's background tasks) is up.
+            DispatchQueue.main.async { self.reportLostSignIn() }
+        }
+    }
+
+    /// Tells the server, by install ID, that this device lost its sign-in: partners hear of it unless it's signed back
+    /// in soon. Failures are only logged.
+    private func reportLostSignIn() {
+        guard let config else { return }
+        let background = BackgroundTask(name: "lost-sign-in")
+        Task {
+            do {
+                try await SunshineAPI(baseURL: config.baseURL).reportLostSignIn(installId: Keychain.installId())
+                CaptureLog.line("lost-sign-in-reported")
+            } catch {
+                CaptureLog.line("lost-sign-in-report-failed \(error)")
+            }
+            background.end()
+        }
     }
 
     /// 1.4.1: Safari monitoring is always on. A 1.4.0 "off" turns back on once,
@@ -46,7 +72,7 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
         reportMonitoring(source: "safari", state: "on")
     }
 
-    /// Client for the signed-in server. Any 401 on it signs out.
+    /// Client for the signed-in server. Any 401 on it loses the sign-in (`signInLost`).
     var api: SunshineAPI? {
         guard let config = config, isSignedIn else { return nil }
         return SunshineAPI(
@@ -55,7 +81,7 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
             onUnauthorized: { [weak self] in
                 DispatchQueue.main.async {
                     CaptureLog.line("auth-unauthorized")
-                    self?.signOut()
+                    self?.signInLost()
                 }
             }
         )
@@ -93,6 +119,18 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
         isSignedIn = false
         syncQueue?.clear()
         CaptureLog.line("auth-signed-out")
+    }
+
+    /// The token was refused (a 401). Unlike Settings → Sign out, setup stays done and the event queue stays for this
+    /// account, so signing back in goes straight back to monitoring (Dec 16). The app prompts (`onSignInLost`).
+    func signInLost() {
+        precondition(Thread.isMainThread, "AuthSession UI API must run on the main thread")
+        guard isSignedIn else { return }
+        Keychain.setToken(nil)
+        isSignedIn = false
+        CaptureLog.line("auth-sign-in-lost reason=unauthorized")
+        reportLostSignIn()
+        onSignInLost?()
     }
 
     /// Settings → Developer reset, run right after the sign-out path (which
@@ -266,6 +304,10 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
                 CaptureLog.line("keychain-write-failed")
             }
             self.isSignedIn = stored
+            if stored {
+                self.signInLostAtLaunch = false
+                SignInNotice.clear()
+            }
             return stored
         }
         guard stored else { throw AuthError.failed }

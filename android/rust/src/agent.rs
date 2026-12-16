@@ -92,6 +92,8 @@ pub struct Agent {
 }
 
 static AGENT: OnceLock<Agent> = OnceLock::new();
+/// The sign-in was lost without the user choosing it: the next plan tells the service to say so (`monitor::plan`).
+pub static SIGN_IN_LOST: AtomicBool = AtomicBool::new(false);
 
 pub fn agent() -> &'static Agent {
     AGENT.get().expect("agent started")
@@ -140,7 +142,27 @@ pub fn start(device: Device) {
     }
     log::line(format!("agent-start version={} os={}", env!("CARGO_PKG_VERSION"), agent().device.os));
     std::thread::Builder::new().name("sync".into()).spawn(move || sync_loop(rx)).expect("sync thread");
-    agent().request_flush("start");
+    let a = agent();
+    let set_up = a.state.lock().unwrap().onboarding_complete;
+    if set_up && !a.signed_in() && a.state.lock().unwrap().server.is_some() {
+        // Set up before, but the token is gone: the service says so on its next plan (Dec 16).
+        SIGN_IN_LOST.store(true, Ordering::Relaxed);
+        log::line("auth-sign-in-lost reason=no-token");
+        report_lost_sign_in();
+    }
+    a.request_flush("start");
+}
+
+/// Tells the server, by install ID and without a token, that this phone lost its sign-in: partners hear of it unless
+/// it's signed back in soon. On its own thread; failures are only logged.
+fn report_lost_sign_in() {
+    std::thread::spawn(|| {
+        let a = agent();
+        let Some(base) = a.state.lock().unwrap().server.as_ref().map(|s| s.base_url.clone()) else { return };
+        let api = Api { base: &base, token: None, transport: &a.http };
+        let r = api.report_lost_sign_in(&a.install_id, PLATFORM);
+        log::line(format!("lost-sign-in-reported ok={}", r.is_ok()));
+    });
 }
 
 impl Agent {
@@ -233,7 +255,7 @@ impl Agent {
         info.last_result = Some(result);
         drop(info);
         if outcome == FlushOutcome::Unauthorized {
-            self.sign_out_local("unauthorized");
+            self.sign_in_lost();
         }
         Some(outcome)
     }
@@ -432,6 +454,18 @@ impl Agent {
         }
         self.request_flush("sign-in");
         true
+    }
+
+    /// The token was refused (a 401). Unlike Settings → Sign out, setup stays done and what's queued stays for this
+    /// account, so signing back in goes straight back to monitoring (Dec 16); the service tells the user.
+    pub fn sign_in_lost(&self) {
+        if self.token.lock().unwrap().take().is_none() {
+            return;
+        }
+        self.store_token(None);
+        SIGN_IN_LOST.store(true, Ordering::Relaxed);
+        log::line("auth-sign-in-lost reason=unauthorized");
+        report_lost_sign_in();
     }
 
     /// Forgets the token and anything queued for this account. Nothing is reported (see `sign_out_reported`).

@@ -386,7 +386,7 @@ fn proxy(method: &str, path: &str, body: Option<Value>) -> Response {
     match api.raw_status(method, path, bytes.as_deref()) {
         Ok((401, _)) => {
             // The token was revoked (e.g. this device removed from another one).
-            a.sign_out_local("unauthorized");
+            a.sign_in_lost();
             Response::error(401, "unauthorized")
         }
         Ok((status, data)) => {

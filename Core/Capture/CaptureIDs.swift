@@ -44,6 +44,7 @@ enum CaptureDefaultsKeys {
     static let modelStatus = "modelStatus"
     static let serverConfig = "serverConfig"
     static let onboardingComplete = "onboardingComplete"
+    static let installIdCopy = "installIdCopy"
     static let energySeconds = "energySeconds"
     static let safariMonitoringEnabled = "safariMonitoringEnabled"
     static let safariActiveUntil = "safariActiveUntil"
