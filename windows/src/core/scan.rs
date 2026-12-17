@@ -637,7 +637,7 @@ impl<P: Platform> Scanner<P> {
         } else {
             None
         };
-        Tick { events, warn, urgent_seen, sexual, recheck: judged.recheck }
+        Tick { events, warn, urgent_seen, raw: best.score, changed: changed && !lost, sexual, recheck: judged.recheck }
     }
 
     fn analyze(
@@ -1038,6 +1038,10 @@ pub struct Tick {
     /// Something at or above urgent on this scan, before the two-captures rule (`Some(true)`: a test hit), for
     /// Sunshine Shield, which goes up before the second look.
     pub urgent_seen: Option<bool>,
+    /// The score before the two-captures rule, and whether the screen changed: Sunshine Shield watches both behind its
+    /// cover to tell when the content has passed.
+    pub raw: f64,
+    pub changed: bool,
     pub sexual: f64,
     /// A capture was held for a second one: scan again in `confirm::RECHECK_MS`, not at the next interval.
     pub recheck: bool,

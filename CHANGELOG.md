@@ -3,18 +3,24 @@
 All dates are 2026. New entries go at the top.
 
 ## Unreleased (next Mac, Windows and Android build: 0.3.3)
-- **Windows: Sunshine Shield (Dec 17, off by default).** Settings → Sunshine Shield. When a scan sees something at
-  urgent, before its second look, Sunshine covers every monitor with an always-on-top window that takes focus and
-  mutes every output device, until the user picks Return (`win/shield.rs`). From the cover: Close an app (the open
-  apps by program name, never a window title; a polite close, then Force close after 3 s; an admin app says to use
-  Task Manager) and Open Task Manager (the cover stops forcing itself on top until it's clicked again). The cover is
-  left out of capture (`WDA_EXCLUDEFROMCAPTURE`), so the second look and the reports carry on behind it; an alert seen
-  while it's up goes out at digest level with `shielded: true`, and the report says "Sunshine Shield automatically
-  blocked all screens and audio during this event, but we still recommend you check in with [name]" (server Dec 17).
-  The content warning and the review notification don't post while the cover is up. An exclusive full-screen game is
-  minimised first (`QUNS_RUNNING_D3D_FULL_SCREEN`). Devices it muted are kept in state and unmuted at the next start
-  after a crash. Keys never drop the cover unless a button was chosen with Tab. Test mode raises it too. Log:
-  `shield-asked`, `shield-up monitors= focus= exclusive= muted=`, `shield-down reason= secs=`, `shield-close`,
+- **Windows: Sunshine Shield (Dec 17, off by default; the owner's design and words).** Settings → Sunshine Shield.
+  When a scan sees something at urgent, before its second look, Sunshine covers every monitor with an always-on-top
+  window that takes focus and mutes every output device (`win/shield.rs`). The cover shows the sun and a shield,
+  "Sunshine is blocking the content on your screen", and a seconds counter "waiting for explicit content to pass,
+  then you can close this shield". The scan looks every 2 s behind the cover (left out of capture,
+  `WDA_EXCLUDEFROMCAPTURE`); after two clean scans of a changing screen (`core::shield::Watch`: a covered browser stops
+  drawing and DRM video captures black, so a frozen frame proves nothing) it offers Close Shield. Close an App lists
+  the open apps by program name (never a title): a polite close, then Force close after 3 s, an admin app says to use
+  Task Manager (Open Task Manager, Ctrl+Shift+Esc); once one has closed, Close Shield is offered. False Alarm asks to
+  confirm, closes the cover, and marks the alerts it covered as false alarms on the server after they sync
+  (`POST /v1/reports/:id/false-alarm`). Alerts seen while it's up go out at digest level with `shielded: true`, and the
+  report adds "Sunshine Shield automatically blocked all screens and audio during this event, but we still recommend
+  you check in with [name]" (server Dec 17). Once closed, monitoring goes on as a new episode, so what's still on
+  screen is a normal alert, and the cover doesn't go up again for the tuning's `shieldWindowMinutes` (5 by default).
+  An exclusive full-screen game is minimised first (`QUNS_RUNNING_D3D_FULL_SCREEN`). Muted devices are kept in state
+  and unmuted at the next start after a crash. Keys never act unless a button was chosen with Tab; Alt+F4 does
+  nothing. Test mode's dog and Developer → Raise Sunshine Shield now put up a test cover that marks nothing. Log:
+  `shield-asked`, `shield-up`, `shield-passed`, `shield-down reason=closed|false-alarm secs= alerts=`, `shield-close`,
   `shield-force-close`, `shield-task-manager` (counts only). Parity: Windows first, to test over a few days (the
   owner); Mac, Android and iOS are gaps in `docs/ROADMAP.md`.
 - **iOS: the lock grace's backstop can't be switched off (Dec 16).** The owner's report: a lock ended the share

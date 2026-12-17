@@ -95,6 +95,12 @@ pub fn handle(req: Request) -> Response {
             }
             _ => Response::error(400, "invalid"),
         },
+        // Developer → Raise Sunshine Shield now: a test cover, which marks nothing and sends nothing.
+        ("POST", "/local/shield/test") if dev_build() => {
+            agent().raise_shield_test();
+            log::line("developer-shield-test");
+            Response::ok(json!({}))
+        }
         ("POST", "/local/episodes/reset") if dev_build() => {
             agent().reset_episodes.store(true, std::sync::atomic::Ordering::Relaxed);
             log::line("developer-reset-episodes");

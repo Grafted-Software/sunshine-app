@@ -1,14 +1,18 @@
-//! Sunshine Shield (Dec 17): when a scan sees something at urgent, before its second look, cover every monitor with a
-//! topmost window that takes focus, and mute every output device, until the user picks Return. The cover can list the
-//! open apps and close one, or open Task Manager.
+//! Sunshine Shield (Dec 17, the owner's design): when a scan sees something at urgent, before its second look, cover
+//! every monitor with a topmost window that takes focus and mute every output device. The cover counts the seconds
+//! while it waits for the content to pass behind it, then offers Close Shield. From the cover the user can close an
+//! app (then Close Shield is offered too) or call it a False Alarm (asked to confirm), which marks the alerts it
+//! covered on the server.
 //!
-//! Everything here runs on the agent's main (window) thread. The cover windows are left out of screen capture
-//! (`WDA_EXCLUDEFROMCAPTURE`), so the scan keeps seeing what's behind them: the second look and the reports work as
-//! before, and an alert seen while the cover is up goes out at digest level with the Shield note
-//! (`OutgoingEvent::shielded`). Logs carry counts only, never app names or titles.
+//! The cover windows run on the agent's main (window) thread and are left out of screen capture
+//! (`WDA_EXCLUDEFROMCAPTURE`), so the scan keeps seeing what's behind them. Alerts seen while the cover is up go out
+//! at digest level with the Shield note (`OutgoingEvent::shielded`). Once it's closed, monitoring goes on as usual and
+//! the cover doesn't go up again for the tuning's `shieldWindowMinutes`. A cover raised by test mode or the Developer
+//! button marks nothing. Logs carry counts only, never app names or titles.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -28,16 +32,27 @@ use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotific
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
-use super::agent::agent;
+use crate::core::model::OutgoingEvent;
+use crate::core::time::now_ms;
+
+use super::agent::{agent, sun_icon};
 use super::{log, system};
 
-/// The cover is up (or going up). Read by the scan thread to mark events and skip the content warning.
+/// The cover is up (or going up). Read by the scan thread to mark events, skip the warning and scan sooner.
 pub static UP: AtomicBool = AtomicBool::new(false);
+/// The scan says the content behind the cover has passed (`core::shield::Watch`).
+pub static PASSED: AtomicBool = AtomicBool::new(false);
+/// This cover came from test mode or the Developer button: its alerts aren't marked, nothing goes on the report.
+static TEST: AtomicBool = AtomicBool::new(false);
+/// When the cover was last closed (ms), for `shieldWindowMinutes`; 0 = not since the agent started.
+static CLOSED_AT: AtomicI64 = AtomicI64::new(0);
+/// The alerts this cover marked, for False Alarm.
+static EVENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 const CLASS: PCWSTR = w!("SunshineShield");
-/// Puts the cover back on top of any other always-on-top window.
-const TOP_TIMER: usize = 1;
-const TOP_EVERY_MS: u32 = 2_000;
+/// Puts the cover back on top of any other always-on-top window, and moves the seconds counter on.
+const TICK_TIMER: usize = 1;
+const TICK_MS: u32 = 1_000;
 /// After asking an app to close, look again this soon and offer Force close if it's still open.
 const CLOSE_TIMER: usize = 2;
 const CLOSE_WAIT_MS: u32 = 3_000;
@@ -53,10 +68,29 @@ const MUTED: COLORREF = COLORREF(0x005F_686E);
 const AMBER: COLORREF = COLORREF(0x003D_A3E8);
 const CARD: COLORREF = COLORREF(0x00FF_FFFF);
 
+/// Whether the cover may go up now (not within `window_ms` of being closed).
+pub fn may_raise(now: i64, window_ms: i64) -> bool {
+    let closed = CLOSED_AT.load(Ordering::Relaxed);
+    crate::core::shield::may_raise(now, (closed > 0).then_some(closed), window_ms)
+}
+
+/// An alert seen while the cover is up: digest level with the Shield note, remembered for False Alarm. A test cover
+/// leaves it as it is.
+pub fn mark(e: OutgoingEvent) -> OutgoingEvent {
+    if TEST.load(Ordering::Relaxed) || e.category == "test" {
+        return e;
+    }
+    EVENTS.lock().unwrap().push(e.id.clone());
+    e.shielded()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Action {
-    Return,
+    CloseShield,
     ToggleApps,
+    FalseAlarm,
+    ConfirmFalseAlarm,
+    Cancel,
     TaskManager,
     Close(usize),
     Force(usize),
@@ -82,9 +116,13 @@ struct App {
 #[derive(Default)]
 struct Cover {
     windows: Vec<HWND>,
-    /// Output devices this cover muted (their IDs), to unmute on Return.
+    /// Output devices this cover muted (their IDs), to unmute when it closes.
     muted: Vec<String>,
     apps: Option<Vec<App>>,
+    /// An app was closed from the cover: Close Shield is offered.
+    closed_app: bool,
+    /// False Alarm was picked: asking to confirm.
+    confirming: bool,
     /// Keyboard focus among the buttons, once Tab is pressed; none at first, so a key meant for a game does nothing.
     focus: Option<usize>,
     /// Task Manager was opened: the cover stops forcing itself on top until it's clicked again.
@@ -96,6 +134,7 @@ thread_local! {
     static COVER: RefCell<Option<Cover>> = const { RefCell::new(None) };
     /// Each button's place on the last paint, per window, for clicks.
     static HITS: RefCell<Vec<(HWND, RECT, Action)>> = const { RefCell::new(Vec::new()) };
+    static ICON: RefCell<Option<(u32, HICON)>> = const { RefCell::new(None) };
 }
 
 /// Puts the cover up on every monitor and mutes every output device. Nothing if it's already up.
@@ -104,6 +143,8 @@ pub fn raise(test: bool) {
         return;
     }
     UP.store(true, Ordering::Relaxed);
+    TEST.store(test, Ordering::Relaxed);
+    EVENTS.lock().unwrap().clear();
     // An exclusive full-screen game owns the display and can't be covered: minimise it first (Dec 17 review).
     let exclusive = unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
     let front = unsafe { GetForegroundWindow() };
@@ -114,7 +155,7 @@ pub fn raise(test: bool) {
     }
     let muted = mute_all();
     remember_muted(&muted);
-    let mut cover = Cover { muted, up_at: crate::core::time::now_ms(), ..Default::default() };
+    let mut cover = Cover { muted, up_at: now_ms(), ..Default::default() };
     cover.windows = open_windows();
     let n = cover.windows.len();
     COVER.with(|c| *c.borrow_mut() = Some(cover));
@@ -134,8 +175,9 @@ pub fn raise(test: bool) {
     ));
 }
 
-/// Takes the cover down and gives the sound back.
-pub fn lower(reason: &str) {
+/// Takes the cover down and gives the sound back; monitoring goes on as usual, as a new episode, so what's still on
+/// screen is a normal alert. `false_alarm`: mark the alerts it covered.
+fn lower(reason: &str) {
     let Some(cover) = COVER.with(|c| c.borrow_mut().take()) else { return };
     HITS.with(|h| h.borrow_mut().clear());
     for h in &cover.windows {
@@ -145,9 +187,21 @@ pub fn lower(reason: &str) {
     }
     unmute(&cover.muted);
     remember_muted(&[]);
+    let marked = std::mem::take(&mut *EVENTS.lock().unwrap());
+    let a = agent();
+    if reason == "false-alarm" && !marked.is_empty() {
+        let mut st = a.state.lock().unwrap();
+        st.shield_false_alarms.extend(marked.iter().cloned());
+        a.save_state(&st);
+        drop(st);
+        a.request_flush("false-alarm");
+    }
+    a.reset_episodes.store(true, Ordering::Relaxed);
+    CLOSED_AT.store(now_ms(), Ordering::Relaxed);
+    PASSED.store(false, Ordering::Relaxed);
     UP.store(false, Ordering::Relaxed);
-    let secs = (crate::core::time::now_ms() - cover.up_at) / 1000;
-    log::line(format!("shield-down reason={reason} secs={secs}"));
+    let secs = (now_ms() - cover.up_at) / 1000;
+    log::line(format!("shield-down reason={reason} secs={secs} alerts={}", marked.len()));
 }
 
 /// Monitors came or went: cover the new set.
@@ -298,7 +352,7 @@ fn open_windows() -> Vec<HWND> {
             if SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE).is_err() {
                 log::line("shield-capture-exclusion-failed");
             }
-            let _ = SetTimer(Some(h), TOP_TIMER, TOP_EVERY_MS, None);
+            let _ = SetTimer(Some(h), TICK_TIMER, TICK_MS, None);
         }
         out.push(h);
     }
@@ -340,6 +394,14 @@ fn repaint_all() {
                     let _ = InvalidateRect(Some(*h), None, true);
                 }
             }
+        }
+    });
+}
+
+fn with_cover(f: impl FnOnce(&mut Cover)) {
+    COVER.with(|c| {
+        if let Some(c) = c.borrow_mut().as_mut() {
+            f(c);
         }
     });
 }
@@ -391,8 +453,7 @@ fn open_apps() -> Vec<App> {
     apps
 }
 
-/// "chrome" → "Chrome", "msedge" → "Msedge": the program's file name, never a window title (a title can show what
-/// was on screen).
+/// "chrome" → "Chrome": the program's file name, never a window title (a title can show what was on screen).
 fn display_name(stem: &str) -> String {
     let mut c = stem.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
@@ -400,9 +461,8 @@ fn display_name(stem: &str) -> String {
 
 fn close_app(i: usize) {
     let mut asked = false;
-    COVER.with(|c| {
-        let mut c = c.borrow_mut();
-        let Some(app) = c.as_mut().and_then(|c| c.apps.as_mut()).and_then(|a| a.get_mut(i)) else { return };
+    with_cover(|c| {
+        let Some(app) = c.apps.as_mut().and_then(|a| a.get_mut(i)) else { return };
         // Asking politely lets the app save; an admin app refuses the message (UIPI), so Task Manager it is.
         asked = app.windows.iter().any(|h| unsafe { PostMessageW(Some(*h), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok());
         app.state = if asked { AppState::Closing } else { AppState::Refused };
@@ -430,21 +490,24 @@ fn force_close(i: usize) {
         }
     };
     log::line(format!("shield-force-close ok={ok}"));
-    COVER.with(|c| {
-        if let Some(app) = c.borrow_mut().as_mut().and_then(|c| c.apps.as_mut()).and_then(|a| a.get_mut(i)) {
+    with_cover(|c| {
+        if let Some(app) = c.apps.as_mut().and_then(|a| a.get_mut(i)) {
             app.state = if ok { AppState::Closing } else { AppState::Refused };
         }
     });
     refresh_apps();
 }
 
-/// Looks at the open apps again: closed ones drop out, ones still closing are offered Force close.
+/// Looks at the open apps again: closed ones drop out (and Close Shield is offered), ones still closing are offered
+/// Force close.
 fn refresh_apps() {
     let now = open_apps();
-    COVER.with(|c| {
-        let mut c = c.borrow_mut();
-        let Some(apps) = c.as_mut().and_then(|c| c.apps.as_mut()) else { return };
+    with_cover(|c| {
+        let Some(apps) = c.apps.as_mut() else { return };
         let before = std::mem::take(apps);
+        if before.iter().any(|o| o.state == AppState::Closing && !now.iter().any(|a| a.pid == o.pid)) {
+            c.closed_app = true;
+        }
         *apps = now
             .into_iter()
             .map(|mut a| {
@@ -462,15 +525,12 @@ fn refresh_apps() {
 }
 
 fn open_task_manager() {
-    COVER.with(|c| {
-        if let Some(c) = c.borrow_mut().as_mut() {
-            c.yielded = true;
-            // Still covering, but no longer above everything, so Task Manager can come up in front.
-            for h in &c.windows {
-                unsafe {
-                    let _ =
-                        SetWindowPos(*h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                }
+    with_cover(|c| {
+        c.yielded = true;
+        // Still covering, but no longer above everything, so Task Manager can come up in front.
+        for h in &c.windows {
+            unsafe {
+                let _ = SetWindowPos(*h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
         }
     });
@@ -482,15 +542,21 @@ fn open_task_manager() {
 
 fn act(action: Action) {
     match action {
-        Action::Return => lower("return"),
+        Action::CloseShield => lower("closed"),
+        Action::ConfirmFalseAlarm => lower("false-alarm"),
         Action::ToggleApps => {
             let open = COVER.with(|c| c.borrow().as_ref().is_some_and(|c| c.apps.is_some()));
             let apps = if open { None } else { Some(open_apps()) };
-            COVER.with(|c| {
-                if let Some(c) = c.borrow_mut().as_mut() {
-                    c.apps = apps;
-                    c.focus = None;
-                }
+            with_cover(|c| {
+                c.apps = apps;
+                c.focus = None;
+            });
+            repaint_all();
+        }
+        Action::FalseAlarm | Action::Cancel => {
+            with_cover(|c| {
+                c.confirming = action == Action::FalseAlarm;
+                c.focus = None;
             });
             repaint_all();
         }
@@ -551,7 +617,69 @@ fn button(hdc: HDC, r: RECT, label: &str, primary: bool, focused: bool, f: HFONT
     text(hdc, label, r, f, INK, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
-/// The same panel on every monitor, centred: the owner's warning, what Shield did, and the buttons.
+/// The sun mark, `size` pixels square, kept for the next paint at the same size.
+fn sun(size: u32) -> HICON {
+    ICON.with(|i| {
+        let mut i = i.borrow_mut();
+        match *i {
+            Some((s, icon)) if s == size => icon,
+            _ => {
+                if let Some((_, old)) = i.take() {
+                    unsafe {
+                        let _ = DestroyIcon(old);
+                    }
+                }
+                let icon = sun_icon(size, [0xE8, 0xA3, 0x3D]);
+                *i = Some((size, icon));
+                icon
+            }
+        }
+    })
+}
+
+/// A shield outline in amber, `size` pixels square, at (x, y).
+fn shield_mark(hdc: HDC, x: i32, y: i32, size: i32) {
+    let p = |fx: f32, fy: f32| POINT { x: x + (fx * size as f32) as i32, y: y + (fy * size as f32) as i32 };
+    let points = [p(0.5, 0.04), p(0.9, 0.18), p(0.86, 0.56), p(0.5, 0.96), p(0.14, 0.56), p(0.1, 0.18)];
+    unsafe {
+        let fill = CreateSolidBrush(AMBER);
+        let pen = CreatePen(PS_SOLID, 1, AMBER);
+        let (ob, op) = (SelectObject(hdc, fill.into()), SelectObject(hdc, pen.into()));
+        let _ = Polygon(hdc, &points);
+        SelectObject(hdc, ob);
+        SelectObject(hdc, op);
+        let _ = DeleteObject(fill.into());
+        let _ = DeleteObject(pen.into());
+    }
+}
+
+/// A row of buttons centred at `y`; returns their places.
+#[allow(clippy::too_many_arguments)]
+fn button_row(
+    hdc: HDC,
+    h: HWND,
+    w: i32,
+    y: i32,
+    buttons: &[(&str, Action, bool)],
+    focus: Option<usize>,
+    first: usize,
+    f: HFONT,
+    s: f32,
+    hits: &mut Vec<(HWND, RECT, Action)>,
+) {
+    let (bw, bh, gap) = ((210.0 * s) as i32, (44.0 * s) as i32, (14.0 * s) as i32);
+    let n = buttons.len() as i32;
+    let mut x = (w - (bw * n + gap * (n - 1))) / 2;
+    for (i, (label, action, primary)) in buttons.iter().enumerate() {
+        let r = RECT { left: x, top: y, right: x + bw, bottom: y + bh };
+        button(hdc, r, label, *primary, focus == Some(first + i), f, s);
+        hits.push((h, r, *action));
+        x += bw + gap;
+    }
+}
+
+/// The same panel on every monitor, centred: the sun and shield marks, what Sunshine is doing, the seconds counter,
+/// and the choices.
 fn paint(h: HWND) {
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(h, &mut ps) };
@@ -566,100 +694,147 @@ fn paint(h: HWND) {
     let px = |v: f32| (v * s) as i32;
     let (title, body, small, strong) =
         (font(px(30.0), 700), font(px(16.0), 400), font(px(13.0), 400), font(px(15.0), 600));
-    let (w, top) = (client.right - client.left, client.bottom / 4);
+    let w = client.right - client.left;
     let column = |y: i32, height: f32, width: f32| RECT {
         left: (w - px(width)) / 2,
         top: y,
         right: (w + px(width)) / 2,
         bottom: y + px(height),
     };
-    let mut hits = Vec::new();
-    let mut y = top;
-    // The content warning's copy (the owner's words), then how to use the cover.
-    text(hdc, "Get this content off your screen", column(y, 44.0, 900.0), title, INK, DT_CENTER | DT_SINGLELINE);
-    y += px(56.0);
-    text(
-        hdc,
-        "Sunshine Shield covered your screens and muted the sound. Close the app, or return when you're ready.",
-        column(y, 48.0, 640.0),
-        body,
-        MUTED,
-        DT_CENTER | DT_WORDBREAK,
-    );
-    y += px(72.0);
-    let (focus, apps) = COVER.with(|c| {
+    let (focus, confirming, closed_app, up_at, apps) = COVER.with(|c| {
         let c = c.borrow();
         let c = c.as_ref();
         (
             c.and_then(|c| c.focus),
-            c.map(|c| c.apps.as_ref().map(|a| a.iter().map(|a| (a.name.clone(), a.state.clone())).collect::<Vec<_>>())),
+            c.is_some_and(|c| c.confirming),
+            c.is_some_and(|c| c.closed_app),
+            c.map_or(now_ms(), |c| c.up_at),
+            c.and_then(|c| {
+                c.apps.as_ref().map(|a| a.iter().map(|a| (a.name.clone(), a.state.clone())).collect::<Vec<_>>())
+            }),
         )
     });
-    let apps = apps.flatten();
-    let labels: [(&str, Action, bool); 3] = [
-        ("Return", Action::Return, true),
-        (if apps.is_some() { "Hide open apps" } else { "Close an app" }, Action::ToggleApps, false),
-        ("Open Task Manager", Action::TaskManager, false),
-    ];
-    let (bw, bh, gap) = (px(190.0), px(44.0), px(14.0));
-    let row_w = bw * 3 + gap * 2;
-    let mut x = (w - row_w) / 2;
-    for (i, (label, action, primary)) in labels.iter().enumerate() {
-        let r = RECT { left: x, top: y, right: x + bw, bottom: y + bh };
-        button(hdc, r, label, *primary, focus == Some(i), strong, s);
-        hits.push((h, r, *action));
-        x += bw + gap;
+    let passed = PASSED.load(Ordering::Relaxed);
+    let mut hits = Vec::new();
+    let mut y = client.bottom / 5;
+
+    // The marks: the sun and a shield, side by side.
+    let mark = px(56.0);
+    let x = (w - mark * 2 - px(16.0)) / 2;
+    unsafe {
+        let _ = DrawIconEx(hdc, x, y, sun(mark as u32), mark, mark, 0, None, DI_NORMAL);
     }
-    y += bh + px(12.0);
+    shield_mark(hdc, x + mark + px(16.0), y, mark);
+    y += mark + px(24.0);
+
+    // The owner's words (Dec 17).
     text(
         hdc,
-        "Task Manager also opens with Ctrl+Shift+Esc.",
-        column(y, 22.0, 640.0),
-        small,
-        MUTED,
+        "Sunshine is blocking the content on your screen",
+        column(y, 44.0, 1000.0),
+        title,
+        INK,
         DT_CENTER | DT_SINGLELINE,
     );
-    y += px(40.0);
-    if let Some(apps) = apps {
-        if apps.is_empty() {
-            text(hdc, "No other apps are open.", column(y, 24.0, 640.0), body, MUTED, DT_CENTER | DT_SINGLELINE);
+    y += px(56.0);
+    let secs = (now_ms() - up_at).max(0) / 1000;
+    let line = if passed {
+        format!("{secs}s · The content has passed. You can close this shield.")
+    } else {
+        format!("{secs}s waiting for explicit content to pass, then you can close this shield")
+    };
+    text(hdc, &line, column(y, 28.0, 760.0), body, MUTED, DT_CENTER | DT_SINGLELINE);
+    y += px(52.0);
+
+    if confirming {
+        text(
+            hdc,
+            "Mark this as a false alarm and close the shield?",
+            column(y, 28.0, 760.0),
+            strong,
+            INK,
+            DT_CENTER | DT_SINGLELINE,
+        );
+        y += px(40.0);
+        let buttons = [("Yes, a false alarm", Action::ConfirmFalseAlarm, true), ("Cancel", Action::Cancel, false)];
+        button_row(hdc, h, w, y, &buttons, focus, 0, strong, s, &mut hits);
+    } else {
+        let mut buttons: Vec<(&str, Action, bool)> = Vec::new();
+        if passed || closed_app {
+            buttons.push(("Close Shield", Action::CloseShield, true));
         }
-        for (i, (name, state)) in apps.iter().enumerate() {
-            let row = column(y, 44.0, 560.0);
-            unsafe {
-                let card = CreateSolidBrush(CARD);
-                FillRect(hdc, &row, card);
-                let _ = DeleteObject(card.into());
+        buttons.push((if apps.is_some() { "Hide apps" } else { "Close an App" }, Action::ToggleApps, false));
+        buttons.push(("False Alarm", Action::FalseAlarm, false));
+        button_row(hdc, h, w, y, &buttons, focus, 0, strong, s, &mut hits);
+        let mut n = buttons.len();
+        y += px(60.0);
+        if let Some(apps) = apps {
+            if apps.is_empty() {
+                text(hdc, "No other apps are open.", column(y, 24.0, 640.0), body, MUTED, DT_CENTER | DT_SINGLELINE);
+                y += px(36.0);
             }
-            let name_r = RECT { left: row.left + px(16.0), right: row.right - px(220.0), ..row };
-            text(hdc, name, name_r, strong, INK, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            let right = RECT {
-                left: row.right - px(206.0),
-                top: row.top + px(6.0),
-                right: row.right - px(8.0),
-                bottom: row.bottom - px(6.0),
-            };
-            let n = 3 + i;
-            match state {
-                AppState::Open => {
-                    button(hdc, right, "Close", false, focus == Some(n), small, s);
-                    hits.push((h, right, Action::Close(i)));
+            for (i, (name, state)) in apps.iter().enumerate() {
+                let row = column(y, 44.0, 600.0);
+                unsafe {
+                    let card = CreateSolidBrush(CARD);
+                    FillRect(hdc, &row, card);
+                    let _ = DeleteObject(card.into());
                 }
-                AppState::Closing => text(hdc, "Closing…", right, small, MUTED, DT_CENTER | DT_VCENTER | DT_SINGLELINE),
-                AppState::Stuck => {
-                    button(hdc, right, "Force close (unsaved work is lost)", false, focus == Some(n), small, s);
-                    hits.push((h, right, Action::Force(i)));
+                let name_r = RECT { left: row.left + px(16.0), right: row.right - px(260.0), ..row };
+                text(hdc, name, name_r, strong, INK, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                let right = RECT {
+                    left: row.right - px(246.0),
+                    top: row.top + px(6.0),
+                    right: row.right - px(8.0),
+                    bottom: row.bottom - px(6.0),
+                };
+                match state {
+                    AppState::Open => {
+                        button(hdc, right, "Close", false, focus == Some(n), small, s);
+                        hits.push((h, right, Action::Close(i)));
+                        n += 1;
+                    }
+                    AppState::Closing => {
+                        text(hdc, "Closing…", right, small, MUTED, DT_CENTER | DT_VCENTER | DT_SINGLELINE)
+                    }
+                    AppState::Stuck => {
+                        button(hdc, right, "Force close (unsaved work is lost)", false, focus == Some(n), small, s);
+                        hits.push((h, right, Action::Force(i)));
+                        n += 1;
+                    }
+                    AppState::Refused => text(
+                        hdc,
+                        "Use Task Manager to close it",
+                        right,
+                        small,
+                        MUTED,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                    ),
                 }
-                AppState::Refused => text(
-                    hdc,
-                    "Use Task Manager to close it",
-                    right,
-                    small,
-                    MUTED,
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                ),
+                y += px(52.0);
             }
+            y += px(8.0);
+            button_row(
+                hdc,
+                h,
+                w,
+                y,
+                &[("Open Task Manager", Action::TaskManager, false)],
+                focus,
+                n,
+                small,
+                s,
+                &mut hits,
+            );
             y += px(52.0);
+            text(
+                hdc,
+                "Task Manager also opens with Ctrl+Shift+Esc.",
+                column(y, 22.0, 640.0),
+                small,
+                MUTED,
+                DT_CENTER | DT_SINGLELINE,
+            );
         }
     }
     unsafe {
@@ -712,14 +887,10 @@ extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             let key = wparam.0 as u16;
             let list = actions();
             if key == VK_TAB.0 && !list.is_empty() {
-                COVER.with(|c| {
-                    if let Some(c) = c.borrow_mut().as_mut() {
-                        c.focus = Some(c.focus.map_or(0, |f| (f + 1) % list.len()));
-                    }
-                });
+                with_cover(|c| c.focus = Some(c.focus.map_or(0, |f| (f + 1) % list.len())));
                 repaint_all();
             } else if key == VK_RETURN.0 || key == VK_SPACE.0 {
-                // Only a button chosen with Tab: a key meant for the game behind never drops the cover.
+                // Only a button chosen with Tab: a key meant for the game behind never closes the cover.
                 if let Some(a) =
                     COVER.with(|c| c.borrow().as_ref().and_then(|c| c.focus)).and_then(|f| list.get(f).copied())
                 {
@@ -728,9 +899,13 @@ extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             }
             LRESULT(0)
         }
-        WM_TIMER if wparam.0 == TOP_TIMER => {
+        WM_TIMER if wparam.0 == TICK_TIMER => {
             if !COVER.with(|c| c.borrow().as_ref().is_some_and(|c| c.yielded)) {
                 on_top(h);
+            }
+            // The seconds counter, and Close Shield once the content has passed.
+            unsafe {
+                let _ = InvalidateRect(Some(h), None, false);
             }
             LRESULT(0)
         }
@@ -744,10 +919,8 @@ extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         WM_ACTIVATE => {
             // Back on the cover after Task Manager: on top again.
             if (wparam.0 & 0xffff) as u32 != WA_INACTIVE {
-                let back = COVER.with(|c| {
-                    let mut c = c.borrow_mut();
-                    c.as_mut().is_some_and(|c| std::mem::replace(&mut c.yielded, false))
-                });
+                let back =
+                    COVER.with(|c| c.borrow_mut().as_mut().is_some_and(|c| std::mem::replace(&mut c.yielded, false)));
                 if back {
                     COVER
                         .with(|c| c.borrow().as_ref().map(|c| c.windows.clone()))
@@ -758,7 +931,7 @@ extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             }
             unsafe { DefWindowProcW(h, msg, wparam, lparam) }
         }
-        // Alt+F4 doesn't drop the cover: Return does.
+        // Alt+F4 doesn't close the cover: its buttons do.
         WM_CLOSE => LRESULT(0),
         _ => unsafe { DefWindowProcW(h, msg, wparam, lparam) },
     }

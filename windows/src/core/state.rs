@@ -51,6 +51,9 @@ pub struct State {
     pub shield: bool,
     /// Output devices Sunshine Shield muted and hasn't unmuted yet, so a restart after a crash gives the sound back.
     pub shield_muted: Vec<String>,
+    /// Alerts the user called a false alarm from the cover, to mark on the server (`POST /v1/reports/:id/false-alarm`)
+    /// once they've synced.
+    pub shield_false_alarms: Vec<String>,
 }
 
 /// Developer overrides of the server's and the tuning's values (`CaptureDefaults.developer*` on iOS). `None` is the

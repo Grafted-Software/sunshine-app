@@ -916,7 +916,7 @@ function shieldCard() {
   };
   return card("Sunshine Shield", null,
     toggle("Sunshine Shield", s.shield, set),
-    footnote("When Sunshine sees explicit content, it covers every screen and mutes the sound until you choose Return. From the cover you can close an app or open Task Manager. Your partners still see the alert, as concerning."),
+    footnote("When Sunshine sees explicit content, it covers every screen and mutes the sound until the content has passed. From the cover you can close an app or mark a false alarm. Your partners see the alert as concerning, with a note that Sunshine Shield blocked it."),
     errorText(ui.errors.shield));
 }
 
@@ -1219,6 +1219,10 @@ function cutOffsCard() {
       toggle("Concerning needs two captures", devValue("reviewNeedsTwo") !== false, (on) => setDeveloper({ reviewNeedsTwo: on }))),
     devSetting("Only the next look confirms a held scan: a scan under the concerning level in between drops the hold, so flagged, clean, flagged isn't reported. Off, any two flagged scans within about 13 s pair. Default: on.",
       toggle("Next capture confirms", devValue("nextCaptureConfirms") !== false, (on) => setDeveloper({ nextCaptureConfirms: on }))),
+    devSetting("Puts Sunshine Shield up now as a test: it covers every screen and mutes the sound, and nothing goes on your report. Test mode's dog raises it the same way when Sunshine Shield is on.",
+      button("Raise Sunshine Shield now", async () => {
+        try { await api("POST", "/local/shield/test"); } catch (e) { ui.errors.dev = message(e); render(); }
+      }, { prominent: false, compact: true })),
     devSetting("Forgets running episodes, so the next flag sends an event.",
       button(ui.busy.episodes ? "Episodes reset" : "Reset episodes", resetEpisodes, { prominent: false, compact: true, disabled: ui.busy.episodes })),
     errorText(ui.errors.dev));
