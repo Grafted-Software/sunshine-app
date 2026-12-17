@@ -934,7 +934,7 @@ struct TestModeCard: View {
                     .font(.body.monospacedDigit())
                     .accessibilityLabel("\(seconds / 60) minutes left")
             }
-            Text("Open a picture of a dog while sharing. Your partners get a note marked as a test.")
+            Text("Open a picture of a dog while sharing. You get an email marked as a test; your partners don’t.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -10,7 +10,12 @@ All dates are 2026. New entries go at the top.
   on the counter's repaint), text with GDI ClearType; square GDI boxes if Direct2D can't start
   (`shield-d2d-unavailable`). Test mode's dog never fired in the owner's test: Windows sees only the word "dog" or
   example.com (in a title or on screen), not dog photos (ROADMAP Windows item 5; the owner kept words only). The log
-  now says `test-mode on|off`.
+  now says `test-mode on|off`. In the owner's second test a dog hit came 11 s after he closed a Developer test cover, so
+  `shieldWindowMinutes` held the shield down: a test cover no longer starts that window.
+- **Test mode reaches only the user (Dec 17, every client; server Dec 17).** The owner: "test email to the user only,
+  not in flagged events". A test alert's urgent email goes to the user's own address, never to partners; test events
+  are left out of the partners' report and the Reports list. The test-mode footnote on iOS, Mac and Windows (and
+  Android, which shows `windows/ui`) says so.
 - **Windows: Sunshine Shield (Dec 17, off by default; the owner's design and words).** Settings → Sunshine Shield.
   When a scan sees a picture or video at urgent (never words alone), before its second look, Sunshine covers every
   monitor with an always-on-top window that takes focus and mutes every output device (`win/shield.rs`). The cover shows the sun and a shield,

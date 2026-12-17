@@ -1110,7 +1110,7 @@ function testModeCard() {
     const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
     body = [
       chipRow(h("span", { class: "mono", "aria-label": `${Math.floor(left / 60)} minutes left` }, `${clock} left`), chip("Active", "sage")),
-      footnote("Open a page with the word “dog” or example.com. Your partners get a note marked as a test."),
+      footnote("Open a page with the word “dog” or example.com. You get an email marked as a test; your partners don’t."),
       button("End test", () => run("DELETE"), { prominent: false, compact: true, disabled: ui.busy.test }),
     ];
   } else {
