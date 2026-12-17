@@ -1001,7 +1001,8 @@ fn paint(h: HWND) {
     });
     let passed = PASSED.load(Ordering::Relaxed);
 
-    let card_w = px(if apps.is_some() { 680.0 } else { 620.0 }).min(w - px(48.0));
+    // One size whatever is open (the owner, Dec 17): wide enough for the app list, and tall enough for it below.
+    let card_w = px(680.0).min(w - px(48.0));
     let pad = px(44.0);
     let inner = card_w - pad * 2;
     let card_x = (w - card_w) / 2;
@@ -1035,6 +1036,12 @@ fn paint(h: HWND) {
     let (_, lh) = measure(mem, &line, fonts[body], inner, true);
     f.text(line, RECT { left, top: y, right: left + inner, bottom: y + lh }, body, p.muted, DT_CENTER | DT_WORDBREAK);
     y += lh + px(32.0);
+    // The card keeps the height of the main buttons and a full app list, so opening the list or the False Alarm
+    // question never moves it. The list gets as many rows as the screen fits (3 at least, MAX_APPS at most).
+    let list_h = |rows: usize| px(44.0) + px(60.0) * rows as i32 + px(8.0) + px(46.0) + px(12.0) + px(22.0);
+    let fixed = y + px(46.0) + pad;
+    let rows = (3..=MAX_APPS).rev().find(|&r| fixed + list_h(r) <= height - px(48.0)).unwrap_or(3);
+    let card_h_fixed = fixed + list_h(rows);
 
     // A centred row of pills sized to their labels.
     let row = |f: &mut Frame,
@@ -1092,7 +1099,7 @@ fn paint(h: HWND) {
                 );
                 y += px(32.0);
             }
-            for (i, (name, state)) in apps.iter().enumerate() {
+            for (i, (name, state)) in apps.iter().take(rows).enumerate() {
                 let r = RECT { left, top: y, right: left + inner, bottom: y + px(52.0) };
                 f.shapes.push(Shape::Round { r, radius: px(16.0) as f32, fill: Some((p.chip, 1.0)), border: None });
                 let action_w = px(if matches!(state, AppState::Stuck | AppState::Refused) { 300.0 } else { 120.0 });
@@ -1144,7 +1151,7 @@ fn paint(h: HWND) {
             y += px(22.0);
         }
     }
-    let card_h = y + pad;
+    let card_h = card_h_fixed.max(y + pad);
 
     // Centre the card, a little above the middle.
     let dy = ((height - card_h) * 2 / 5).max(px(24.0));
