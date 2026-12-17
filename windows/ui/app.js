@@ -722,6 +722,7 @@ function reportRow(r) {
     r.where ? h("span", {}, r.where) : null,
     what ? h("span", {}, what) : null,
     footnote(strength),
+    r.note ? footnote(r.note) : null,
     status ? h("p", { class: "footnote" }, status) : null,
     falseAlarmRow(r));
 }
@@ -769,6 +770,7 @@ function settingsPage() {
     sensitivityCard(),
     monitoringCard(),
     devicesCard(),
+    shieldCard(),
     updatesCard(),
     accountCard(),
     pageLink("Diagnostics", "pulse", "diagnostics"),
@@ -901,6 +903,21 @@ function updatesCard() {
     toggle("Automatic updates", s.autoUpdate, set),
     footnote("Sunshine checks for a new version every 6 hours and installs it on its own."),
     errorText(ui.errors.updates));
+}
+
+// Sunshine Shield (Dec 17, Windows first). Only the Windows agent reports `shield`, so the card hides elsewhere.
+function shieldCard() {
+  const s = ui.status;
+  if (typeof s.shield !== "boolean") return null;
+  const set = async (on) => {
+    ui.errors.shield = null;
+    try { await api("PUT", "/local/shield", { on }); } catch (e) { ui.errors.shield = message(e); }
+    await refreshStatus(); render();
+  };
+  return card("Sunshine Shield", null,
+    toggle("Sunshine Shield", s.shield, set),
+    footnote("When Sunshine sees explicit content, it covers every screen and mutes the sound until the content has passed. From the cover you can close an app or mark a false alarm. Your partners see the alert as concerning, with a note that Sunshine Shield blocked it."),
+    errorText(ui.errors.shield));
 }
 
 function devicesCard() {
@@ -1202,6 +1219,10 @@ function cutOffsCard() {
       toggle("Concerning needs two captures", devValue("reviewNeedsTwo") !== false, (on) => setDeveloper({ reviewNeedsTwo: on }))),
     devSetting("Only the next look confirms a held scan: a scan under the concerning level in between drops the hold, so flagged, clean, flagged isn't reported. Off, any two flagged scans within about 13 s pair. Default: on.",
       toggle("Next capture confirms", devValue("nextCaptureConfirms") !== false, (on) => setDeveloper({ nextCaptureConfirms: on }))),
+    devSetting("Puts Sunshine Shield up now as a test: it covers every screen and mutes the sound, and nothing goes on your report. Test mode's dog raises it the same way when Sunshine Shield is on.",
+      button("Raise Sunshine Shield now", async () => {
+        try { await api("POST", "/local/shield/test"); } catch (e) { ui.errors.dev = message(e); render(); }
+      }, { prominent: false, compact: true })),
     devSetting("Forgets running episodes, so the next flag sends an event.",
       button(ui.busy.episodes ? "Episodes reset" : "Reset episodes", resetEpisodes, { prominent: false, compact: true, disabled: ui.busy.episodes })),
     errorText(ui.errors.dev));

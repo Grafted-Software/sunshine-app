@@ -206,6 +206,16 @@ impl Api<'_> {
         }
     }
 
+    /// Marks one of the user's alerts as a false alarm (Sunshine Shield's False Alarm). Already reported (409) is as
+    /// done as it can be.
+    pub fn mark_false_alarm(&self, id: &str) -> Result<(), ApiError> {
+        let body = br#"{"false_alarm":true}"#;
+        match self.raw("POST", &format!("/v1/reports/{}/false-alarm", percent_encode(id)), Some(body)) {
+            Ok(_) | Err(ApiError::Http { status: 409, .. }) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn delete_account(&self) -> Result<(), ApiError> {
         self.raw("DELETE", "v1/account", None).map(|_| ())
     }

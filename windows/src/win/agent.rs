@@ -22,7 +22,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{GUID, HSTRING, PCWSTR, w};
 
-use crate::core::api::Api;
+use crate::core::api::{Api, ApiError};
 use crate::core::confirm;
 use crate::core::crypto::install_id;
 use crate::core::image::sun_icon_rgba;
@@ -37,7 +37,7 @@ use crate::update::{self, Check};
 use super::http::WinHttp;
 use super::models::Kind;
 use super::scan::{Scanner, Stats};
-use super::{ipc, local_api, log, secret, system};
+use super::{ipc, local_api, log, secret, shield, system};
 
 pub const FLUSH_INTERVAL: Duration = Duration::from_secs(15 * 60);
 const WM_TRAY: u32 = WM_APP + 1;
@@ -49,6 +49,8 @@ const WM_WARN: u32 = WM_APP + 4;
 const WM_REVIEW: u32 = WM_APP + 5;
 /// Put up "Sunshine is signed out" and open the window on Sign in, for a sign-in lost without the user choosing it.
 const WM_SIGNED_OUT: u32 = WM_APP + 6;
+/// Put up Sunshine Shield (`shield::raise`); `wparam` is 1 for a test hit.
+const WM_SHIELD: u32 = WM_APP + 7;
 /// The tray's last notification was the review one, so clicking it opens Reports (the warning's click does nothing).
 static REVIEW_SHOWN: AtomicBool = AtomicBool::new(false);
 /// Bumped each time a click asks for Reports; an open settings window sees it in `/local/status` and goes there.
@@ -213,6 +215,21 @@ impl Agent {
                 let _ = PostMessageW(Some(HWND(h as *mut core::ffi::c_void)), WM_REFRESH, WPARAM(0), LPARAM(0));
             }
         }
+    }
+
+    /// Posts `msg` to the main thread's window.
+    fn post(&self, msg: u32, wparam: usize) {
+        let h = self.hwnd.load(Ordering::Relaxed);
+        if h != 0 {
+            unsafe {
+                let _ = PostMessageW(Some(HWND(h as *mut core::ffi::c_void)), msg, WPARAM(wparam), LPARAM(0));
+            }
+        }
+    }
+
+    /// Developer → Raise Sunshine Shield now: a test cover, whatever the setting says.
+    pub fn raise_shield_test(&self) {
+        self.post(WM_SHIELD, 1);
     }
 
     /// Asks the main thread to show the content warning.
@@ -485,12 +502,34 @@ impl Agent {
         }
         info.last_result = Some(result);
         drop(info);
+        if matches!(outcome, FlushOutcome::Ok { .. }) {
+            self.send_false_alarms(&api);
+        }
         if outcome == FlushOutcome::Unauthorized {
             self.sign_in_lost();
         } else if let (FlushOutcome::Ok { .. }, Some(started)) = (&outcome, tuning_started) {
             self.sync_tuning(&api, started);
         }
         Some(outcome)
+    }
+
+    /// Sunshine Shield's False Alarm: marks those alerts on the server now that they've synced. One that can't be sent
+    /// (offline) waits for the next sync; one the server doesn't know or has already reported is dropped.
+    fn send_false_alarms(&self, api: &Api) {
+        let ids = self.state.lock().unwrap().shield_false_alarms.clone();
+        if ids.is_empty() {
+            return;
+        }
+        let left: Vec<String> = ids
+            .into_iter()
+            .filter(|id| {
+                matches!(api.mark_false_alarm(id), Err(ApiError::Transport | ApiError::Http { status: 500.., .. }))
+            })
+            .collect();
+        log::line(format!("shield-false-alarm-sent left={}", left.len()));
+        let mut st = self.state.lock().unwrap();
+        st.shield_false_alarms = left;
+        self.save_state(&st);
     }
 
     /// Signed in: store the token and server, set the time zone, send what's queued, and start scanning.
@@ -572,6 +611,8 @@ fn scanner_loop() {
     let mut models_gen: Option<u64> = None;
     // The start of the current stats minute: wall clock, the scanner's counters and this process's CPU time.
     let mut minute: Option<(i64, Stats, f64)> = None;
+    let mut watch = crate::core::shield::Watch::default();
+    let mut was_shielded = false;
     loop {
         if let Some(reason) = a.pause_reason() {
             if !was_paused {
@@ -598,9 +639,9 @@ fn scanner_loop() {
             log::line("scan-resumed");
             was_paused = false;
         }
-        let (thresholds, latest, developer) = {
+        let (thresholds, latest, developer, shield_on) = {
             let st = a.state.lock().unwrap();
-            (st.thresholds, (st.tuning != tuning).then(|| st.tuning.clone()), st.developer.clone())
+            (st.thresholds, (st.tuning != tuning).then(|| st.tuning.clone()), st.developer.clone(), st.shield)
         };
         if let Some(latest) = latest {
             tuning = latest;
@@ -632,11 +673,37 @@ fn scanner_loop() {
         }
         let tick = scanner.tick(&effective, a.test_mode());
         let recheck = tick.recheck;
-        if let Some(test) = tick.warn {
+        // Sunshine Shield goes up on the first sight at urgent, before the second look, unless it was closed within the
+        // tuning's window (the owner, Dec 17).
+        let now = now_ms();
+        if shield_on
+            && let Some(test) = tick.urgent_seen
+            && shield::may_raise(now, effective.shield_window_ms)
+            && !shield::UP.swap(true, Ordering::Relaxed)
+        {
+            log::line(format!("shield-asked test={test} score={:.2}", tick.sexual));
+            a.post(WM_SHIELD, test as usize);
+        }
+        let shielded = shield::UP.load(Ordering::Relaxed);
+        if shielded && !was_shielded {
+            // A new cover (from a scan or the Developer button): watch from scratch.
+            watch = crate::core::shield::Watch::default();
+        }
+        was_shielded = shielded;
+        if shielded {
+            // Behind the cover: has the content passed?
+            let flagged = tick.urgent_seen.is_some() || tick.raw >= effective.cuts.thresholds.digest;
+            let passed = watch.observe(flagged, tick.changed);
+            if shield::PASSED.swap(passed, Ordering::Relaxed) != passed {
+                log::line(format!("shield-passed {passed}"));
+            }
+        }
+        if let Some(test) = tick.warn.filter(|_| !shielded) {
             log::line(format!("content-warning test={test} score={:.2}", tick.sexual));
             a.warn(test);
         }
-        let events = tick.events;
+        // Seen while the cover is up: reported at digest level with the Shield note, never urgent.
+        let events: Vec<_> = tick.events.into_iter().map(|e| if shielded { shield::mark(e) } else { e }).collect();
         let capturing = scanner.capturing();
         let first = !a.scanned.swap(true, Ordering::Relaxed);
         if a.capturing.swap(capturing, Ordering::Relaxed) != capturing || first {
@@ -660,7 +727,7 @@ fn scanner_loop() {
         }
         // A new review-level event (one the episode rule sent) gets the gentler notification; urgent scans have the
         // warning above.
-        let review = events.iter().find(|e| e.is_review()).map(|e| e.score);
+        let review = events.iter().find(|e| e.is_review() && !shielded).map(|e| e.score);
         for e in events {
             // Scores and model outputs only, never content: they explain a flag when calibrating.
             let why = if e.category == "sexual" { scanner.flag_why.as_str() } else { "test text" };
@@ -675,7 +742,13 @@ fn scanner_loop() {
         }
         // A held capture is looked at again soon, so what's still on screen confirms itself (`core::confirm`); the
         // interval's timer keeps its own schedule.
-        let wait = if recheck { confirm::RECHECK_MS as u32 } else { INFINITE };
+        let wait = if shielded {
+            crate::core::shield::SCAN_MS
+        } else if recheck {
+            confirm::RECHECK_MS as u32
+        } else {
+            INFINITE
+        };
         unsafe {
             WaitForMultipleObjects(&[timer, wake], false, wait);
         }
@@ -807,7 +880,11 @@ fn sync_loop(rx: std::sync::mpsc::Receiver<SyncMsg>) {
 // MARK: - Window and tray
 
 fn tray_icon(rgb: [u8; 3]) -> HICON {
-    let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
+    sun_icon(unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32, rgb)
+}
+
+/// The sun mark as an icon `size` pixels square (the tray, and Sunshine Shield's cover).
+pub fn sun_icon(size: u32, rgb: [u8; 3]) -> HICON {
     let rgba = sun_icon_rgba(size, rgb);
     // Straight (not premultiplied) BGRA: that's what 32-bit icon colour bitmaps hold.
     let bgra: Vec<u8> = rgba.chunks(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
@@ -1167,6 +1244,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             LRESULT(1)
         }
         WM_DISPLAYCHANGE => {
+            shield::displays_changed();
             a.displays_changed.store(true, Ordering::Relaxed);
             a.wake_scanner();
             LRESULT(0)
@@ -1177,6 +1255,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         WM_WARN => {
             content_warning(hwnd, wparam.0 == 1);
+            LRESULT(0)
+        }
+        WM_SHIELD => {
+            shield::raise(wparam.0 == 1);
             LRESULT(0)
         }
         WM_REVIEW => {
@@ -1304,6 +1386,7 @@ pub fn run() {
         let _ =
             RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
         tray_add(hwnd);
+        shield::restore_after_restart();
 
         let set_up = a.state.lock().unwrap().onboarding_complete;
         if !a.signed_in() && set_up && a.state.lock().unwrap().server.is_some() {

@@ -21,6 +21,7 @@ pub mod scan;
 pub mod score;
 pub mod screen;
 pub mod seen;
+pub mod shield;
 pub mod slots;
 pub mod state;
 pub mod text;

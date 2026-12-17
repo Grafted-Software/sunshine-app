@@ -47,6 +47,14 @@ Parity gaps, in the order recommended:
 8. **Code signing** for SmartScreen.
 9. **CPU plan (Oct 25, waiting on the beta.3 `stats` lines):** measure first (the on-device test checklist 13d), then pick. No accuracy cost: keep the closer-look model loaded longer than the 60 s back-off (`keepLoadedSeconds` ≥ 150: today a backed-off spot often finds Freepik unloaded and pays a 0.3–1.5 s reload), cache the window check for an unchanged window, stop the settings window polling while minimized, read only the end of the log for Diagnostics. Trade-offs, each now a Developer/tuning setting to try: Back off on Marqo hits (borderline video ~13–17% of a core; a neutral spot that turns explicit without Marqo rising waits up to 60 s), fewer closer looks a minute on battery, MobileNet as the closer look (cheap, but weak on swimwear), slower OCR. Two findings: a page that loads within one scan and then stays still isn't OCR'd until something moves; the installer model's stored hash goes stale if an update ships new models.
 10. **More CPU savings under video and games** if real hardware needs it: 10 s ticks whenever on battery; a lower stage-2 budget on battery; OCR of the foreground window's rectangle only.
+11. **Sunshine Shield (Dec 17, Windows first; feasibility study by the owner's thread).** Shipped on Windows: cover
+    every monitor, mute, wait for the content to pass (clean scans of a changing screen), Close an App, False Alarm,
+    `shieldWindowMinutes`. Next, after a few days of normal use: on Windows, "Pause it" through the system media
+    controls; a cover that Chrome doesn't count as covering, so video keeps drawing behind it. DRM video: read the streaming service's rating advisory
+    on screen (a rating mark next to "sex", "nudity") as a digest event, then maybe a title lookup. **Parity gaps:**
+    Mac (a panel on every screen and Space, Core Audio mute, `NSRunningApplication` terminate; capture already leaves
+    Sunshine's windows out), Android (the accessibility overlay can cover and mute, but its capture can't leave the
+    cover out), iOS (no drawing over other apps; Safari could pause and mute the page's video).
 10. **Stretch: browser extension** for Chrome/Edge/Firefox via native messaging. Spec: `docs/superpowers/specs/2026-10-22-windows-browser-extension-design.md`. Needs a server contract bump (`browser` channel).
 
 ## Detection (all clients)

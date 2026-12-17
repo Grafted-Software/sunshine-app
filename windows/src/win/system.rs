@@ -381,7 +381,7 @@ pub fn settings_window() -> Option<windows::Win32::Foundation::HWND> {
     }
 }
 
-fn process_stem(pid: u32) -> Option<String> {
+pub fn process_stem(pid: u32) -> Option<String> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 1024];

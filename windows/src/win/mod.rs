@@ -14,6 +14,7 @@ pub mod ocr;
 pub mod scan;
 pub mod secret;
 pub mod settings;
+pub mod shield;
 pub mod system;
 
 use windows::Win32::UI::WindowsAndMessaging::{

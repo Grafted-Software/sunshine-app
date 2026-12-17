@@ -76,6 +76,9 @@ pub struct Tuning {
     /// Only the next capture confirms a held one: a clean capture between drops the hold (beta.14, iOS 1.7.11). On by
     /// default.
     pub next_capture_confirms: Option<bool>,
+    /// 0 to 120: Sunshine Shield doesn't go up again for this long after it was closed, and what's seen meanwhile is
+    /// reported as usual (the owner, Dec 17). 5 by default.
+    pub shield_window_minutes: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -187,6 +190,7 @@ impl Tuning {
     pub fn validated(mut self) -> Tuning {
         self.version = self.version.map(|v| v.chars().take(80).collect());
         self.episode_window_seconds = self.episode_window_seconds.filter(|v| (0.0..=600.0).contains(v));
+        self.shield_window_minutes = self.shield_window_minutes.filter(|v| (0.0..=120.0).contains(v));
         self.sample_interval_seconds = self.sample_interval_seconds.filter(|v| (2.0..=30.0).contains(v));
         self.levels = self.levels.map(|l| Levels { low: level(l.low), medium: level(l.medium), high: level(l.high) });
         self.keywords = self.keywords.map(|k| Keywords {
@@ -468,6 +472,8 @@ impl Pipeline {
 pub struct Effective {
     pub cuts: Cuts,
     pub window_ms: i64,
+    /// Sunshine Shield's quiet time after it's closed (`shieldWindowMinutes`).
+    pub shield_window_ms: i64,
     pub interval_ms: i64,
     pub pipeline: Pipeline,
 }
@@ -488,6 +494,7 @@ impl Effective {
         Effective {
             cuts,
             window_ms: developer.episode_window_seconds.map_or_else(|| t.episode_window_ms(), |s| (s * 1000.0) as i64),
+            shield_window_ms: t.shield_window_minutes.map_or(super::shield::WINDOW_MS, |m| (m * 60_000.0) as i64),
             interval_ms: developer
                 .sample_interval_seconds
                 .map_or_else(|| t.sample_interval_ms(), |s| (s * 1000.0) as i64),
@@ -628,6 +635,14 @@ mod tests {
     }
 
     #[test]
+    fn shield_window_comes_from_the_tuning_within_its_range() {
+        let e = |json: &[u8]| Effective::new(Some(&Tuning::parse(json).unwrap()), MEDIUM, &Developer::default());
+        assert_eq!(e(br#"{"shieldWindowMinutes":2}"#).shield_window_ms, 120_000);
+        assert_eq!(e(br#"{"shieldWindowMinutes":500}"#).shield_window_ms, crate::core::shield::WINDOW_MS);
+        assert_eq!(e(b"{}").shield_window_ms, crate::core::shield::WINDOW_MS);
+    }
+
+    #[test]
     fn developer_overrides_win() {
         let t = Tuning::parse(br#"{"episodeWindowSeconds":30,"sampleIntervalSeconds":3}"#).unwrap();
         let e = Effective::new(Some(&t), MEDIUM, &Developer::default());
@@ -642,7 +657,13 @@ mod tests {
         let e = Effective::new(Some(&t), MEDIUM, &dev);
         assert_eq!(
             e,
-            Effective { cuts: Cuts::custom(o), window_ms: 0, interval_ms: 10_000, pipeline: Pipeline::default() }
+            Effective {
+                cuts: Cuts::custom(o),
+                window_ms: 0,
+                shield_window_ms: crate::core::shield::WINDOW_MS,
+                interval_ms: 10_000,
+                pipeline: Pipeline::default(),
+            }
         );
         let bad = Developer { thresholds: Some(Thresholds { digest: 0.9, urgent: 0.5 }), ..dev }.validated();
         assert_eq!(bad.thresholds, None);
