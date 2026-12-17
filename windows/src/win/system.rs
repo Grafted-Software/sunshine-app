@@ -177,6 +177,15 @@ fn get_reg_dword(root: HKEY, subkey: &str, name: &str) -> Option<u32> {
     Some(v)
 }
 
+/// Windows' app mode is dark (Settings → Personalization → Colors); light when it can't be read.
+pub fn apps_dark() -> bool {
+    get_reg_dword(
+        HKEY_CURRENT_USER,
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "AppsUseLightTheme",
+    ) == Some(0)
+}
+
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 /// Starts the agent at sign-in. Re-asserted on every start; there is deliberately no switch for it in the UI.

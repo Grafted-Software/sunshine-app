@@ -522,7 +522,7 @@ struct TestModeCard: View {
             ChipRow(chip: StatusChip(text: "Active", color: Theme.sage)) {
                 Text("\(clock) left").font(.body.monospacedDigit())
             }
-            Text("Open a picture of a dog. Your partners get a note marked as a test.")
+            Text("Open a picture of a dog. You get an email marked as a test; your partners don’t.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Button("End test", action: end)
