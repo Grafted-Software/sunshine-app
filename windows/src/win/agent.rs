@@ -37,7 +37,7 @@ use crate::update::{self, Check};
 use super::http::WinHttp;
 use super::models::Kind;
 use super::scan::{Scanner, Stats};
-use super::{ipc, local_api, log, secret, system};
+use super::{ipc, local_api, log, secret, shield, system};
 
 pub const FLUSH_INTERVAL: Duration = Duration::from_secs(15 * 60);
 const WM_TRAY: u32 = WM_APP + 1;
@@ -49,6 +49,8 @@ const WM_WARN: u32 = WM_APP + 4;
 const WM_REVIEW: u32 = WM_APP + 5;
 /// Put up "Sunshine is signed out" and open the window on Sign in, for a sign-in lost without the user choosing it.
 const WM_SIGNED_OUT: u32 = WM_APP + 6;
+/// Put up Sunshine Shield (`shield::raise`); `wparam` is 1 for a test hit.
+const WM_SHIELD: u32 = WM_APP + 7;
 /// The tray's last notification was the review one, so clicking it opens Reports (the warning's click does nothing).
 static REVIEW_SHOWN: AtomicBool = AtomicBool::new(false);
 /// Bumped each time a click asks for Reports; an open settings window sees it in `/local/status` and goes there.
@@ -211,6 +213,16 @@ impl Agent {
         if h != 0 {
             unsafe {
                 let _ = PostMessageW(Some(HWND(h as *mut core::ffi::c_void)), WM_REFRESH, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    /// Posts `msg` to the main thread's window.
+    fn post(&self, msg: u32, wparam: usize) {
+        let h = self.hwnd.load(Ordering::Relaxed);
+        if h != 0 {
+            unsafe {
+                let _ = PostMessageW(Some(HWND(h as *mut core::ffi::c_void)), msg, WPARAM(wparam), LPARAM(0));
             }
         }
     }
@@ -598,9 +610,9 @@ fn scanner_loop() {
             log::line("scan-resumed");
             was_paused = false;
         }
-        let (thresholds, latest, developer) = {
+        let (thresholds, latest, developer, shield_on) = {
             let st = a.state.lock().unwrap();
-            (st.thresholds, (st.tuning != tuning).then(|| st.tuning.clone()), st.developer.clone())
+            (st.thresholds, (st.tuning != tuning).then(|| st.tuning.clone()), st.developer.clone(), st.shield)
         };
         if let Some(latest) = latest {
             tuning = latest;
@@ -632,11 +644,21 @@ fn scanner_loop() {
         }
         let tick = scanner.tick(&effective, a.test_mode());
         let recheck = tick.recheck;
-        if let Some(test) = tick.warn {
+        // Sunshine Shield goes up on the first sight at urgent, before the second look (the owner, Dec 17).
+        if shield_on
+            && let Some(test) = tick.urgent_seen
+            && !shield::UP.swap(true, Ordering::Relaxed)
+        {
+            log::line(format!("shield-asked test={test} score={:.2}", tick.sexual));
+            a.post(WM_SHIELD, test as usize);
+        }
+        let shielded = shield::UP.load(Ordering::Relaxed);
+        if let Some(test) = tick.warn.filter(|_| !shielded) {
             log::line(format!("content-warning test={test} score={:.2}", tick.sexual));
             a.warn(test);
         }
-        let events = tick.events;
+        // Seen while the cover is up: reported at digest level with the Shield note, never urgent.
+        let events: Vec<_> = tick.events.into_iter().map(|e| if shielded { e.shielded() } else { e }).collect();
         let capturing = scanner.capturing();
         let first = !a.scanned.swap(true, Ordering::Relaxed);
         if a.capturing.swap(capturing, Ordering::Relaxed) != capturing || first {
@@ -660,7 +682,7 @@ fn scanner_loop() {
         }
         // A new review-level event (one the episode rule sent) gets the gentler notification; urgent scans have the
         // warning above.
-        let review = events.iter().find(|e| e.is_review()).map(|e| e.score);
+        let review = events.iter().find(|e| e.is_review() && !shielded).map(|e| e.score);
         for e in events {
             // Scores and model outputs only, never content: they explain a flag when calibrating.
             let why = if e.category == "sexual" { scanner.flag_why.as_str() } else { "test text" };
@@ -1167,6 +1189,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             LRESULT(1)
         }
         WM_DISPLAYCHANGE => {
+            shield::displays_changed();
             a.displays_changed.store(true, Ordering::Relaxed);
             a.wake_scanner();
             LRESULT(0)
@@ -1177,6 +1200,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         WM_WARN => {
             content_warning(hwnd, wparam.0 == 1);
+            LRESULT(0)
+        }
+        WM_SHIELD => {
+            shield::raise(wparam.0 == 1);
             LRESULT(0)
         }
         WM_REVIEW => {
@@ -1304,6 +1331,7 @@ pub fn run() {
         let _ =
             RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
         tray_add(hwnd);
+        shield::restore_after_restart();
 
         let set_up = a.state.lock().unwrap().onboarding_complete;
         if !a.signed_in() && set_up && a.state.lock().unwrap().server.is_some() {

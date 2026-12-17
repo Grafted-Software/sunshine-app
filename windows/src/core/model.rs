@@ -38,6 +38,10 @@ pub struct OutgoingEvent {
     pub looks: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agreement: Option<String>,
+    /// Sunshine Shield covered every screen and muted sound for it (Dec 17): the server keeps it at digest level and
+    /// the report carries a note to check in. Omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shielded: Option<bool>,
 }
 
 impl OutgoingEvent {
@@ -48,6 +52,13 @@ impl OutgoingEvent {
         self.found = context.map(|c| c.found.to_string());
         self.agreement = context.and_then(|c| c.agreement.map(str::to_string));
         self.looks = looks;
+        self
+    }
+
+    /// The same event, seen while Sunshine Shield was up: reported at digest level, never urgent (the owner, Dec 17).
+    pub fn shielded(mut self) -> OutgoingEvent {
+        self.tier = "digest".into();
+        self.shielded = Some(true);
         self
     }
 
@@ -111,6 +122,16 @@ pub fn uuid_v4() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_shielded_event_goes_as_digest_with_the_flag_and_others_carry_none() {
+        let urgent = super::OutgoingEvent { category: "sexual".into(), tier: "urgent".into(), ..Default::default() };
+        let plain = serde_json::to_value(&urgent).unwrap();
+        assert!(plain.get("shielded").is_none());
+        let shielded = serde_json::to_value(urgent.shielded()).unwrap();
+        assert_eq!(shielded["tier"], "digest");
+        assert_eq!(shielded["shielded"], true);
+    }
+
     #[test]
     fn only_a_real_review_event_is_a_review() {
         let e = |category: &str, tier: &str| super::OutgoingEvent {

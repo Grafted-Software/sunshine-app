@@ -571,6 +571,9 @@ impl<P: Platform> Scanner<P> {
             }
         }
         let sexual = best.score;
+        // What the scan saw before the two-captures rule holds it: Sunshine Shield goes up on the first sight, before
+        // the second look (the owner, Dec 17).
+        let raw_urgent = sexual >= cuts.thresholds.urgent;
         if changed {
             self.stats.last_scored = Some(format!(
                 "{} sexual={sexual:.2}{}{} {}",
@@ -627,7 +630,14 @@ impl<P: Platform> Scanner<P> {
         } else {
             None
         };
-        Tick { events, warn, sexual, recheck: judged.recheck }
+        let urgent_seen = if raw_urgent {
+            Some(false)
+        } else if test_mode && test >= t.urgent {
+            Some(true)
+        } else {
+            None
+        };
+        Tick { events, warn, urgent_seen, sexual, recheck: judged.recheck }
     }
 
     fn analyze(
@@ -1025,6 +1035,9 @@ pub struct Tick {
     pub events: Vec<OutgoingEvent>,
     /// Put up the warning: `Some(false)` for real content at or above urgent, `Some(true)` for a test hit.
     pub warn: Option<bool>,
+    /// Something at or above urgent on this scan, before the two-captures rule (`Some(true)`: a test hit), for
+    /// Sunshine Shield, which goes up before the second look.
+    pub urgent_seen: Option<bool>,
     pub sexual: f64,
     /// A capture was held for a second one: scan again in `confirm::RECHECK_MS`, not at the next interval.
     pub recheck: bool,

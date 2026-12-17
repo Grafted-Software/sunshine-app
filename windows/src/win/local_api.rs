@@ -66,6 +66,7 @@ pub fn handle(req: Request) -> Response {
             Response::ok(json!({}))
         }
         ("PUT", "/local/auto-update") => set_auto_update(&req.body),
+        ("PUT", "/local/shield") => set_shield(&req.body),
         ("PUT", "/local/developer") if dev_build() => set_developer(&req.body),
         ("POST", "/local/developer/reset-tuning") if dev_build() => {
             let a = agent();
@@ -155,6 +156,8 @@ fn status(with_log: bool, dev: bool) -> Response {
         // Clicks on the review notification so far: an open window goes to Reports when this goes up.
         // Settings → Automatic updates (Windows only: the Android shell leaves it out, so the card hides).
         "autoUpdate": !st.updates_off,
+        // Settings → Sunshine Shield (Windows only for now: the Android shell leaves it out, so the card hides).
+        "shield": st.shield,
         "reportsAsk": REPORTS_ASKS.load(std::sync::atomic::Ordering::Relaxed),
     });
     if dev_build() {
@@ -240,6 +243,21 @@ fn set_auto_update(body: &Option<Value>) -> Response {
         log::line(format!("auto-update {}", if on { "on" } else { "off" }));
     }
     Response::ok(json!({ "autoUpdate": on }))
+}
+
+/// Settings → Sunshine Shield: `{ "on": bool }`.
+fn set_shield(body: &Option<Value>) -> Response {
+    let Some(on) = body.as_ref().and_then(|b| b.get("on")).and_then(Value::as_bool) else {
+        return Response::error(400, "invalid");
+    };
+    let a = agent();
+    let mut st = a.state.lock().unwrap();
+    if st.shield != on {
+        st.shield = on;
+        a.save_state(&st);
+        log::line(format!("shield {}", if on { "on" } else { "off" }));
+    }
+    Response::ok(json!({ "shield": on }))
 }
 
 fn set_developer(body: &Option<Value>) -> Response {

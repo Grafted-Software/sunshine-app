@@ -46,6 +46,11 @@ pub struct State {
     pub developer: Developer,
     /// Settings → Automatic updates turned off (on by default; Dec 14, 0.3.3). Local only, never sent.
     pub updates_off: bool,
+    /// Settings → Sunshine Shield (Dec 17, off by default): on an urgent sight, cover every screen and mute sound
+    /// until the user returns. Local only.
+    pub shield: bool,
+    /// Output devices Sunshine Shield muted and hasn't unmuted yet, so a restart after a crash gives the sound back.
+    pub shield_muted: Vec<String>,
 }
 
 /// Developer overrides of the server's and the tuning's values (`CaptureDefaults.developer*` on iOS). `None` is the

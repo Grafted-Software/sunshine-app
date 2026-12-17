@@ -722,6 +722,7 @@ function reportRow(r) {
     r.where ? h("span", {}, r.where) : null,
     what ? h("span", {}, what) : null,
     footnote(strength),
+    r.note ? footnote(r.note) : null,
     status ? h("p", { class: "footnote" }, status) : null,
     falseAlarmRow(r));
 }
@@ -769,6 +770,7 @@ function settingsPage() {
     sensitivityCard(),
     monitoringCard(),
     devicesCard(),
+    shieldCard(),
     updatesCard(),
     accountCard(),
     pageLink("Diagnostics", "pulse", "diagnostics"),
@@ -901,6 +903,21 @@ function updatesCard() {
     toggle("Automatic updates", s.autoUpdate, set),
     footnote("Sunshine checks for a new version every 6 hours and installs it on its own."),
     errorText(ui.errors.updates));
+}
+
+// Sunshine Shield (Dec 17, Windows first). Only the Windows agent reports `shield`, so the card hides elsewhere.
+function shieldCard() {
+  const s = ui.status;
+  if (typeof s.shield !== "boolean") return null;
+  const set = async (on) => {
+    ui.errors.shield = null;
+    try { await api("PUT", "/local/shield", { on }); } catch (e) { ui.errors.shield = message(e); }
+    await refreshStatus(); render();
+  };
+  return card("Sunshine Shield", null,
+    toggle("Sunshine Shield", s.shield, set),
+    footnote("When Sunshine sees explicit content, it covers every screen and mutes the sound until you choose Return. From the cover you can close an app or open Task Manager. Your partners still see the alert, as concerning."),
+    errorText(ui.errors.shield));
 }
 
 function devicesCard() {
