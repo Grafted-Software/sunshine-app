@@ -5,8 +5,7 @@ All dates are 2026. New entries go at the top.
 ## Unreleased (next Mac, Windows and Android build: 0.3.3)
 - **Windows: Sunshine Shield (Dec 17, off by default; the owner's design and words).** Settings → Sunshine Shield.
   When a scan sees a picture or video at urgent (never words alone), before its second look, Sunshine covers every
-  monitor with an always-on-top
-  window that takes focus and mutes every output device (`win/shield.rs`). The cover shows the sun and a shield,
+  monitor with an always-on-top window that takes focus and mutes every output device (`win/shield.rs`). The cover shows the sun and a shield,
   "Sunshine is blocking the content on your screen", and a seconds counter "waiting for explicit content to pass,
   then you can close this shield". The scan looks every 2 s behind the cover (left out of capture,
   `WDA_EXCLUDEFROMCAPTURE`); after two clean scans of a changing screen (`core::shield::Watch`: a covered browser stops
