@@ -30,7 +30,9 @@ use windows::Win32::System::Threading::{
     AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId, OpenProcess, PROCESS_TERMINATE, TerminateProcess,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_RETURN, VK_SPACE, VK_TAB};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SetFocus, VK_DOWN, VK_NEXT, VK_PRIOR, VK_RETURN, VK_SPACE, VK_TAB, VK_UP,
+};
 use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
@@ -61,7 +63,10 @@ const TICK_MS: u32 = 1_000;
 /// After asking an app to close, look again this soon and offer Force close if it's still open.
 const CLOSE_TIMER: usize = 2;
 const CLOSE_WAIT_MS: u32 = 3_000;
-const MAX_APPS: usize = 8;
+/// The list scrolls past `LIST_ROWS`; this many at most are listed (Task Manager has the rest).
+const MAX_APPS: usize = 40;
+/// The app list's most rows on screen at once (the owner, Dec 17: a fixed height that scrolls).
+const LIST_ROWS: usize = 5;
 
 /// Closing these would take down the taskbar or every Store app, or is Sunshine itself.
 const KEEP: [&str; 5] = ["explorer", "applicationframehost", "sunshine", "textinputhost", "shellexperiencehost"];
@@ -88,7 +93,6 @@ pub fn mark(e: OutgoingEvent) -> OutgoingEvent {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Action {
     CloseShield,
-    ToggleApps,
     FalseAlarm,
     ConfirmFalseAlarm,
     Cancel,
@@ -129,6 +133,9 @@ struct Cover {
     /// Task Manager was opened: the cover stops forcing itself on top until it's clicked again.
     yielded: bool,
     up_at: i64,
+    /// The first app row shown, and how many rows the last paint had room for.
+    scroll: usize,
+    shown: usize,
 }
 
 thread_local! {
@@ -156,7 +163,8 @@ pub fn raise(test: bool) {
     read_mode();
     let muted = mute_all();
     remember_muted(&muted);
-    let mut cover = Cover { muted, up_at: now_ms(), ..Default::default() };
+    // The open apps are always listed (the owner, Dec 17).
+    let mut cover = Cover { muted, up_at: now_ms(), apps: Some(open_apps()), ..Default::default() };
     cover.windows = open_windows();
     let n = cover.windows.len();
     COVER.with(|c| *c.borrow_mut() = Some(cover));
@@ -525,6 +533,17 @@ fn refresh_apps() {
                 a
             })
             .collect();
+        c.scroll = c.scroll.min(apps.len().saturating_sub(c.shown.max(1)));
+    });
+    repaint_all();
+}
+
+/// Moves the app list by `rows` (negative: up), within its ends.
+fn scroll_apps(rows: i32) {
+    with_cover(|c| {
+        let len = c.apps.as_ref().map_or(0, |a| a.len());
+        let max = len.saturating_sub(c.shown.max(1)) as i32;
+        c.scroll = (c.scroll as i32 + rows).clamp(0, max.max(0)) as usize;
     });
     repaint_all();
 }
@@ -549,15 +568,6 @@ fn act(action: Action) {
     match action {
         Action::CloseShield => lower("closed"),
         Action::ConfirmFalseAlarm => lower("false-alarm"),
-        Action::ToggleApps => {
-            let open = COVER.with(|c| c.borrow().as_ref().is_some_and(|c| c.apps.is_some()));
-            let apps = if open { None } else { Some(open_apps()) };
-            with_cover(|c| {
-                c.apps = apps;
-                c.focus = None;
-            });
-            repaint_all();
-        }
         Action::FalseAlarm | Action::Cancel => {
             with_cover(|c| {
                 c.confirming = action == Action::FalseAlarm;
@@ -986,7 +996,7 @@ fn paint(h: HWND) {
     let (title, body, label, small) = (0, 1, 2, 3);
     let p = palette();
 
-    let (focus, confirming, closed_app, up_at, apps) = COVER.with(|c| {
+    let (focus, confirming, closed_app, up_at, apps, scroll) = COVER.with(|c| {
         let c = c.borrow();
         let c = c.as_ref();
         (
@@ -994,14 +1004,16 @@ fn paint(h: HWND) {
             c.is_some_and(|c| c.confirming),
             c.is_some_and(|c| c.closed_app),
             c.map_or(now_ms(), |c| c.up_at),
-            c.and_then(|c| {
-                c.apps.as_ref().map(|a| a.iter().map(|a| (a.name.clone(), a.state.clone())).collect::<Vec<_>>())
-            }),
+            c.and_then(|c| c.apps.as_ref())
+                .map(|a| a.iter().map(|a| (a.name.clone(), a.state.clone())).collect::<Vec<_>>())
+                .unwrap_or_default(),
+            c.map_or(0, |c| c.scroll),
         )
     });
     let passed = PASSED.load(Ordering::Relaxed);
 
-    let card_w = px(if apps.is_some() { 680.0 } else { 620.0 }).min(w - px(48.0));
+    // One size whatever is open (the owner, Dec 17): wide enough for the app list, and tall enough for it below.
+    let card_w = px(680.0).min(w - px(48.0));
     let pad = px(44.0);
     let inner = card_w - pad * 2;
     let card_x = (w - card_w) / 2;
@@ -1033,8 +1045,28 @@ fn paint(h: HWND) {
         format!("{secs}s waiting for explicit content to pass, then you can close this shield")
     };
     let (_, lh) = measure(mem, &line, fonts[body], inner, true);
-    f.text(line, RECT { left, top: y, right: left + inner, bottom: y + lh }, body, p.muted, DT_CENTER | DT_WORDBREAK);
+    // While False Alarm asks to confirm, its question stands where the counter was, so nothing moves.
+    if confirming {
+        let ask = "Mark this as a false alarm and close the shield?";
+        f.text(ask, RECT { left, top: y, right: left + inner, bottom: y + lh }, label, p.ink, DT_CENTER | DT_WORDBREAK);
+    } else {
+        f.text(
+            line,
+            RECT { left, top: y, right: left + inner, bottom: y + lh },
+            body,
+            p.muted,
+            DT_CENTER | DT_WORDBREAK,
+        );
+    }
     y += lh + px(32.0);
+    // The card is one size (the owner, Dec 17): the buttons, then the app list, always there, at most LIST_ROWS rows
+    // tall (fewer on a short screen), scrolling past that, then Task Manager.
+    let list_top_gap = px(24.0) + px(20.0);
+    let tail = px(8.0) + px(46.0) + px(12.0) + px(22.0);
+    let fixed = y + px(46.0) + list_top_gap + tail + pad;
+    let shown = (2..=LIST_ROWS).rev().find(|&r| fixed + px(60.0) * r as i32 <= height - px(48.0)).unwrap_or(2);
+    with_cover(|c| c.shown = shown);
+    let card_h_fixed = fixed + px(60.0) * shown as i32;
 
     // A centred row of pills sized to their labels.
     let row = |f: &mut Frame,
@@ -1056,95 +1088,96 @@ fn paint(h: HWND) {
         bh
     };
 
+    let mut n;
     if confirming {
-        let ask = "Mark this as a false alarm and close the shield?";
-        let (_, ah) = measure(mem, ask, fonts[label], inner, true);
-        f.text(ask, RECT { left, top: y, right: left + inner, bottom: y + ah }, label, p.ink, DT_CENTER | DT_WORDBREAK);
-        y += ah + px(18.0);
         let buttons = [("Yes, a false alarm", Action::ConfirmFalseAlarm, true), ("Cancel", Action::Cancel, false)];
         y += row(&mut f, &mut hits, y, &buttons, 0);
+        n = buttons.len();
     } else {
         let mut buttons: Vec<(&str, Action, bool)> = Vec::new();
-        let can_close = passed || closed_app;
-        if can_close {
+        if passed || closed_app {
             buttons.push(("Close Shield", Action::CloseShield, true));
         }
-        buttons.push((if apps.is_some() { "Hide apps" } else { "Close an App" }, Action::ToggleApps, !can_close));
         buttons.push(("False Alarm", Action::FalseAlarm, false));
         y += row(&mut f, &mut hits, y, &buttons, 0);
-        let mut n = buttons.len();
-        if let Some(apps) = apps {
-            y += px(24.0);
-            f.shapes.push(Shape::Round {
-                r: RECT { left, top: y, right: left + inner, bottom: y + px(1.0).max(1) },
-                radius: 0.0,
-                fill: Some((p.line, 1.0)),
-                border: None,
-            });
-            y += px(20.0);
-            if apps.is_empty() {
-                f.text(
-                    "No other apps are open.",
-                    RECT { left, top: y, right: left + inner, bottom: y + px(24.0) },
-                    body,
-                    p.muted,
-                    DT_CENTER | DT_SINGLELINE,
-                );
-                y += px(32.0);
-            }
-            for (i, (name, state)) in apps.iter().enumerate() {
-                let r = RECT { left, top: y, right: left + inner, bottom: y + px(52.0) };
-                f.shapes.push(Shape::Round { r, radius: px(16.0) as f32, fill: Some((p.chip, 1.0)), border: None });
-                let action_w = px(if matches!(state, AppState::Stuck | AppState::Refused) { 300.0 } else { 120.0 });
-                let name_r = RECT { left: r.left + px(18.0), right: r.right - action_w - px(24.0), ..r };
-                f.text(name.clone(), name_r, label, p.ink, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-                let right = RECT {
-                    left: r.right - px(8.0) - action_w,
-                    top: r.top + px(8.0),
-                    right: r.right - px(8.0),
-                    bottom: r.bottom - px(8.0),
-                };
-                match state {
-                    AppState::Open => {
-                        f.pill(right, "Close", false, focus == Some(n), small, s);
-                        hits.push((h, right, Action::Close(i)));
-                        n += 1;
-                    }
-                    AppState::Closing => {
-                        f.text("Closing…", right, small, p.muted, DT_RIGHT | DT_VCENTER | DT_SINGLELINE)
-                    }
-                    AppState::Stuck => {
-                        f.pill(right, "Force close (unsaved work is lost)", false, focus == Some(n), small, s);
-                        hits.push((h, right, Action::Force(i)));
-                        n += 1;
-                    }
-                    AppState::Refused => {
-                        let wide = RECT { left: r.right - px(300.0), right: r.right - px(18.0), ..r };
-                        f.text(
-                            "Use Task Manager to close it",
-                            wide,
-                            small,
-                            p.muted,
-                            DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
-                        )
-                    }
-                }
-                y += px(60.0);
-            }
-            y += px(8.0);
-            y += row(&mut f, &mut hits, y, &[("Open Task Manager", Action::TaskManager, false)], n);
-            y += px(12.0);
-            f.text(
-                "Task Manager also opens with Ctrl+Shift+Esc.",
-                RECT { left, top: y, right: left + inner, bottom: y + px(22.0) },
-                small,
-                p.muted,
-                DT_CENTER | DT_SINGLELINE,
-            );
-            y += px(22.0);
-        }
+        n = buttons.len();
     }
-    let card_h = y + pad;
+
+    y += px(24.0);
+    f.shapes.push(Shape::Round {
+        r: RECT { left, top: y, right: left + inner, bottom: y + px(1.0).max(1) },
+        radius: 0.0,
+        fill: Some((p.line, 1.0)),
+        border: None,
+    });
+    y += px(20.0);
+    let list_top = y;
+    if apps.is_empty() {
+        f.text(
+            "No other apps are open.",
+            RECT { left, top: y, right: left + inner, bottom: y + px(24.0) },
+            body,
+            p.muted,
+            DT_CENTER | DT_SINGLELINE,
+        );
+    }
+    let overflow = apps.len() > shown;
+    let scroll = scroll.min(apps.len().saturating_sub(shown));
+    // Room for the scroll bar on the right when the list is longer than its box.
+    let rows_right = left + inner - if overflow { px(16.0) } else { 0 };
+    for (i, (name, state)) in apps.iter().enumerate().skip(scroll).take(shown) {
+        let r = RECT { left, top: y, right: rows_right, bottom: y + px(52.0) };
+        f.shapes.push(Shape::Round { r, radius: px(16.0) as f32, fill: Some((p.chip, 1.0)), border: None });
+        let action_w = px(if matches!(state, AppState::Stuck | AppState::Refused) { 300.0 } else { 120.0 });
+        let name_r = RECT { left: r.left + px(18.0), right: r.right - action_w - px(24.0), ..r };
+        f.text(name.clone(), name_r, label, p.ink, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        let right = RECT {
+            left: r.right - px(8.0) - action_w,
+            top: r.top + px(8.0),
+            right: r.right - px(8.0),
+            bottom: r.bottom - px(8.0),
+        };
+        match state {
+            AppState::Open => {
+                f.pill(right, "Close", false, focus == Some(n), small, s);
+                hits.push((h, right, Action::Close(i)));
+                n += 1;
+            }
+            AppState::Closing => f.text("Closing…", right, small, p.muted, DT_RIGHT | DT_VCENTER | DT_SINGLELINE),
+            AppState::Stuck => {
+                f.pill(right, "Force close (unsaved work is lost)", false, focus == Some(n), small, s);
+                hits.push((h, right, Action::Force(i)));
+                n += 1;
+            }
+            AppState::Refused => {
+                let wide = RECT { left: r.right - px(300.0), right: r.right - px(18.0), ..r };
+                f.text("Use Task Manager to close it", wide, small, p.muted, DT_RIGHT | DT_VCENTER | DT_SINGLELINE)
+            }
+        }
+        y += px(60.0);
+    }
+    let list_bottom = list_top + px(60.0) * shown as i32 - px(8.0);
+    if overflow {
+        // A thin track and thumb: where the shown rows sit in the whole list.
+        let track = RECT { left: left + inner - px(6.0), top: list_top, right: left + inner, bottom: list_bottom };
+        f.shapes.push(Shape::Round { r: track, radius: px(3.0) as f32, fill: Some((p.chip, 1.0)), border: None });
+        let span = (list_bottom - list_top) as f32;
+        let (t0, t1) = (scroll as f32 / apps.len() as f32, (scroll + shown) as f32 / apps.len() as f32);
+        let thumb = RECT { top: list_top + (span * t0) as i32, bottom: list_top + (span * t1) as i32, ..track };
+        f.shapes.push(Shape::Round { r: thumb, radius: px(3.0) as f32, fill: Some((p.muted, 0.6)), border: None });
+    }
+    y = list_top + px(60.0) * shown as i32 + px(8.0);
+    y += row(&mut f, &mut hits, y, &[("Open Task Manager", Action::TaskManager, false)], n);
+    y += px(12.0);
+    f.text(
+        "Task Manager also opens with Ctrl+Shift+Esc.",
+        RECT { left, top: y, right: left + inner, bottom: y + px(22.0) },
+        small,
+        p.muted,
+        DT_CENTER | DT_SINGLELINE,
+    );
+    y += px(22.0);
+    let card_h = card_h_fixed.max(y + pad);
 
     // Centre the card, a little above the middle.
     let dy = ((height - card_h) * 2 / 5).max(px(24.0));
@@ -1239,7 +1272,15 @@ extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         WM_KEYDOWN => {
             let key = wparam.0 as u16;
             let list = actions();
-            if key == VK_TAB.0 && !list.is_empty() {
+            if key == VK_DOWN.0 || key == VK_UP.0 || key == VK_NEXT.0 || key == VK_PRIOR.0 {
+                let page = LIST_ROWS as i32;
+                scroll_apps(match key {
+                    k if k == VK_DOWN.0 => 1,
+                    k if k == VK_UP.0 => -1,
+                    k if k == VK_NEXT.0 => page,
+                    _ => -page,
+                });
+            } else if key == VK_TAB.0 && !list.is_empty() {
                 with_cover(|c| c.focus = Some(c.focus.map_or(0, |f| (f + 1) % list.len())));
                 repaint_all();
             } else if key == VK_RETURN.0 || key == VK_SPACE.0 {
@@ -1255,6 +1296,18 @@ extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         WM_TIMER if wparam.0 == TICK_TIMER => {
             if !COVER.with(|c| c.borrow().as_ref().is_some_and(|c| c.yielded)) {
                 on_top(h);
+            }
+            // The app list again every 5 s (from the first window only), unless an app is closing: its 3 s check
+            // turns it into Force close.
+            let refresh = COVER.with(|c| {
+                c.borrow().as_ref().is_some_and(|c| {
+                    c.windows.first() == Some(&h)
+                        && (now_ms() - c.up_at) / 1000 % 5 == 4
+                        && !c.apps.as_ref().is_some_and(|a| a.iter().any(|a| a.state == AppState::Closing))
+                })
+            });
+            if refresh {
+                refresh_apps();
             }
             // The seconds counter, and Close Shield once the content has passed.
             unsafe {
@@ -1283,6 +1336,11 @@ extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 }
             }
             unsafe { DefWindowProcW(h, msg, wparam, lparam) }
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam.0 >> 16) & 0xffff) as i16 as i32;
+            scroll_apps(-delta.signum());
+            LRESULT(0)
         }
         // Light or dark app mode changed: follow it.
         WM_SETTINGCHANGE => {

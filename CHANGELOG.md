@@ -12,6 +12,10 @@ All dates are 2026. New entries go at the top.
   example.com (in a title or on screen), not dog photos (ROADMAP Windows item 5; the owner kept words only). The log
   now says `test-mode on|off`. In the owner's second test a dog hit came 11 s after he closed a Developer test cover, so
   `shieldWindowMinutes` held the shield down: a test cover no longer starts that window.
+- **Windows: Sunshine Shield card, one size (Dec 17, the owner).** The open apps are always listed (no Close an App
+  toggle; refreshed every 5 s unless one is closing), in a box at most 5 rows tall that scrolls (mouse wheel, arrow
+  keys, Page Up/Down) with a thin scroll bar, so the card never changes size. False Alarm's question takes the
+  counter's place while it asks.
 - **Test mode reaches only the user (Dec 17, every client; server Dec 17).** The owner: "test email to the user only,
   not in flagged events". A test alert's urgent email goes to the user's own address, never to partners; test events
   are left out of the partners' report and the Reports list. The test-mode footnote on iOS, Mac and Windows (and
