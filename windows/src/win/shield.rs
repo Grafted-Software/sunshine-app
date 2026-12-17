@@ -198,7 +198,11 @@ fn lower(reason: &str) {
         a.request_flush("false-alarm");
     }
     a.reset_episodes.store(true, Ordering::Relaxed);
-    CLOSED_AT.store(now_ms(), Ordering::Relaxed);
+    // Only a real cover starts `shieldWindowMinutes`: a test one closed a minute ago mustn't keep the next test (or
+    // real content) from raising it.
+    if !TEST.load(Ordering::Relaxed) {
+        CLOSED_AT.store(now_ms(), Ordering::Relaxed);
+    }
     PASSED.store(false, Ordering::Relaxed);
     UP.store(false, Ordering::Relaxed);
     let secs = (now_ms() - cover.up_at) / 1000;
