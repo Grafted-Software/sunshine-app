@@ -53,11 +53,15 @@ pub fn svg_path(d: &str) -> Vec<Seg> {
     let flush = |cmd: char, nums: &mut Vec<f32>, out: &mut Vec<Seg>| {
         match cmd {
             'M' => nums
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .enumerate()
                 .for_each(|(i, p)| out.push(if i == 0 { Seg::Move(p[0], p[1]) } else { Seg::Line(p[0], p[1]) })),
-            'L' => nums.chunks_exact(2).for_each(|p| out.push(Seg::Line(p[0], p[1]))),
-            'C' => nums.chunks_exact(6).for_each(|p| out.push(Seg::Cubic([p[0], p[1], p[2], p[3], p[4], p[5]]))),
+            'L' => nums.as_chunks::<2>().0.iter().for_each(|p| out.push(Seg::Line(p[0], p[1]))),
+            'C' => {
+                nums.as_chunks::<6>().0.iter().for_each(|p| out.push(Seg::Cubic([p[0], p[1], p[2], p[3], p[4], p[5]])))
+            }
             'Z' | 'z' => out.push(Seg::Close),
             _ => {}
         }
