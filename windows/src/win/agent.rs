@@ -613,6 +613,7 @@ fn scanner_loop() {
     let mut minute: Option<(i64, Stats, f64)> = None;
     let mut watch = crate::core::shield::Watch::default();
     let mut was_shielded = false;
+    let mut test_was: Option<bool> = None;
     loop {
         if let Some(reason) = a.pause_reason() {
             if !was_paused {
@@ -671,7 +672,16 @@ fn scanner_loop() {
         if a.reset_episodes.swap(false, Ordering::Relaxed) {
             scanner.reset_episodes();
         }
-        let tick = scanner.tick(&effective, a.test_mode());
+        // Test mode on or off, so a log shows whether a test run could have flagged (Dec 17: Windows sees only the
+        // word "dog" or example.com, not dog photos).
+        let test_mode = a.test_mode();
+        if test_was != Some(test_mode) {
+            if test_was.is_some() || test_mode {
+                log::line(format!("test-mode {}", if test_mode { "on" } else { "off" }));
+            }
+            test_was = Some(test_mode);
+        }
+        let tick = scanner.tick(&effective, test_mode);
         let recheck = tick.recheck;
         // Sunshine Shield goes up on the first sight at urgent, before the second look, unless it was closed within the
         // tuning's window (the owner, Dec 17).

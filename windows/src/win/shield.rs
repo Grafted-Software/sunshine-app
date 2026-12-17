@@ -15,7 +15,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{DEVICE_STATE_ACTIVE, IMMDeviceEnumerator, MMDeviceEnumerator, eRender};
@@ -31,11 +34,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_RETURN, VK_SPACE,
 use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
+use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::core::model::OutgoingEvent;
+use crate::core::shield::{Seg, mark, svg_path};
 use crate::core::time::now_ms;
 
-use super::agent::{agent, sun_icon};
+use super::agent::agent;
 use super::{log, system};
 
 /// The cover is up (or going up). Read by the scan thread to mark events, skip the warning and scan sooner.
@@ -61,12 +66,8 @@ const MAX_APPS: usize = 8;
 /// Closing these would take down the taskbar or every Store app, or is Sunshine itself.
 const KEEP: [&str; 5] = ["explorer", "applicationframehost", "sunshine", "textinputhost", "shellexperiencehost"];
 
-// Calm sunshine (`Theme`): cream, ink, muted and amber. COLORREF is 0x00BBGGRR.
-const CREAM: COLORREF = COLORREF(0x00F0_F7FB);
-const INK: COLORREF = COLORREF(0x0017_1A1C);
-const MUTED: COLORREF = COLORREF(0x005F_686E);
-const AMBER: COLORREF = COLORREF(0x003D_A3E8);
-const CARD: COLORREF = COLORREF(0x00FF_FFFF);
+/// Windows is in dark app mode (read on raise and when it changes).
+static DARK_MODE: AtomicBool = AtomicBool::new(false);
 
 /// Whether the cover may go up now (not within `window_ms` of being closed).
 pub fn may_raise(now: i64, window_ms: i64) -> bool {
@@ -134,7 +135,6 @@ thread_local! {
     static COVER: RefCell<Option<Cover>> = const { RefCell::new(None) };
     /// Each button's place on the last paint, per window, for clicks.
     static HITS: RefCell<Vec<(HWND, RECT, Action)>> = const { RefCell::new(Vec::new()) };
-    static ICON: RefCell<Option<(u32, HICON)>> = const { RefCell::new(None) };
 }
 
 /// Puts the cover up on every monitor and mutes every output device. Nothing if it's already up.
@@ -153,6 +153,7 @@ pub fn raise(test: bool) {
             let _ = ShowWindow(front, SW_MINIMIZE);
         }
     }
+    read_mode();
     let muted = mute_all();
     remember_muted(&muted);
     let mut cover = Cover { muted, up_at: now_ms(), ..Default::default() };
@@ -567,6 +568,60 @@ fn act(action: Action) {
 }
 
 // ---- Drawing -----------------------------------------------------------------------------------------------------
+//
+// The landing page's look (Dec 17, the owner): a rounded card on the cream page (or the grey one in dark mode), the
+// owner's Shield mark, amber pill buttons and outlined ones. Follows Windows' app mode, light or dark. Shapes are
+// drawn antialiased with Direct2D into an offscreen bitmap; the text goes on top with GDI's ClearType.
+
+/// One palette, 0xRRGGBB (the landing page's `--bg`, `--card`, `--ink`, `--muted`, `--line`, `--amber`, `--chip`).
+struct Palette {
+    bg: u32,
+    card: u32,
+    ink: u32,
+    muted: u32,
+    line: u32,
+    amber: u32,
+    chip: u32,
+}
+
+const LIGHT: Palette = Palette {
+    bg: 0xFBF7F0,
+    card: 0xFFFFFF,
+    ink: 0x1C1A17,
+    muted: 0x6E655A,
+    line: 0xE9E0D2,
+    amber: 0xE8A33D,
+    chip: 0xF4ECDD,
+};
+const DARK: Palette = Palette {
+    bg: 0x1F1F23,
+    card: 0x2C2C31,
+    ink: 0xECE8E2,
+    muted: 0xA9A49E,
+    line: 0x3B3B41,
+    amber: 0xF0B457,
+    chip: 0x38383E,
+};
+/// Text on amber, in both modes.
+const ON_AMBER: u32 = 0x1C1A17;
+
+fn palette() -> &'static Palette {
+    if DARK_MODE.load(Ordering::Relaxed) { &DARK } else { &LIGHT }
+}
+
+/// Reads Windows' app mode again (on raise, and when the user changes it).
+fn read_mode() {
+    DARK_MODE.store(system::apps_dark(), Ordering::Relaxed);
+}
+
+fn gdi(rgb: u32) -> COLORREF {
+    COLORREF(((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF))
+}
+
+fn d2d(rgb: u32, a: f32) -> D2D1_COLOR_F {
+    let c = |shift: u32| ((rgb >> shift) & 0xFF) as f32 / 255.0;
+    D2D1_COLOR_F { r: c(16), g: c(8), b: c(0), a }
+}
 
 fn font(px: i32, weight: i32) -> HFONT {
     unsafe {
@@ -589,118 +644,344 @@ fn font(px: i32, weight: i32) -> HFONT {
     }
 }
 
-fn text(hdc: HDC, s: &str, r: RECT, f: HFONT, color: COLORREF, format: DRAW_TEXT_FORMAT) {
+fn text(hdc: HDC, s: &str, r: RECT, f: HFONT, color: u32, format: DRAW_TEXT_FORMAT) {
     let mut wide: Vec<u16> = s.encode_utf16().collect();
     let mut r = r;
     unsafe {
         let old = SelectObject(hdc, f.into());
-        SetTextColor(hdc, color);
+        SetTextColor(hdc, gdi(color));
         SetBkMode(hdc, TRANSPARENT);
         DrawTextW(hdc, &mut wide, &mut r, format);
         SelectObject(hdc, old);
     }
 }
 
-fn button(hdc: HDC, r: RECT, label: &str, primary: bool, focused: bool, f: HFONT, s: f32) {
+/// The size `s` takes in font `f`: wrapped to `width` when `wrap`.
+fn measure(hdc: HDC, s: &str, f: HFONT, width: i32, wrap: bool) -> (i32, i32) {
+    let mut wide: Vec<u16> = s.encode_utf16().collect();
+    let mut r = RECT { left: 0, top: 0, right: width, bottom: 0 };
+    let format = DT_CALCRECT | DT_CENTER | if wrap { DT_WORDBREAK } else { DT_SINGLELINE };
     unsafe {
-        let fill = CreateSolidBrush(if primary { AMBER } else { CARD });
-        let pen =
-            CreatePen(PS_SOLID, ((if focused { 3.0 } else { 1.0 }) * s) as i32, if focused { INK } else { AMBER });
-        let (ob, op) = (SelectObject(hdc, fill.into()), SelectObject(hdc, pen.into()));
-        let radius = (20.0 * s) as i32;
-        let _ = RoundRect(hdc, r.left, r.top, r.right, r.bottom, radius, radius);
-        SelectObject(hdc, ob);
-        SelectObject(hdc, op);
-        let _ = DeleteObject(fill.into());
-        let _ = DeleteObject(pen.into());
+        let old = SelectObject(hdc, f.into());
+        DrawTextW(hdc, &mut wide, &mut r, format);
+        SelectObject(hdc, old);
     }
-    text(hdc, label, r, f, INK, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    (r.right - r.left, r.bottom - r.top)
 }
 
-/// The sun mark, `size` pixels square, kept for the next paint at the same size.
-fn sun(size: u32) -> HICON {
-    ICON.with(|i| {
-        let mut i = i.borrow_mut();
-        match *i {
-            Some((s, icon)) if s == size => icon,
-            _ => {
-                if let Some((_, old)) = i.take() {
-                    unsafe {
-                        let _ = DestroyIcon(old);
+/// What a paint lays out: shapes for Direct2D first, then the text over them.
+enum Shape {
+    /// A rounded box: fill (with alpha), border colour and width (0 = none).
+    Round { r: RECT, radius: f32, fill: Option<(u32, f32)>, border: Option<(u32, f32, f32)> },
+    /// The Shield mark in this square.
+    Mark(RECT),
+}
+
+struct Text {
+    s: String,
+    r: RECT,
+    font: usize,
+    color: u32,
+    format: DRAW_TEXT_FORMAT,
+}
+
+struct Frame {
+    shapes: Vec<Shape>,
+    texts: Vec<Text>,
+}
+
+impl Frame {
+    fn text(&mut self, s: impl Into<String>, r: RECT, font: usize, color: u32, format: DRAW_TEXT_FORMAT) {
+        self.texts.push(Text { s: s.into(), r, font, color, format });
+    }
+
+    /// A pill button: amber when `primary`, else outlined; a ring when it has the keyboard focus.
+    fn pill(&mut self, r: RECT, label: &str, primary: bool, focused: bool, font: usize, s: f32) {
+        let p = palette();
+        let radius = (r.bottom - r.top) as f32 / 2.0;
+        if focused {
+            let o = (4.0 * s) as i32;
+            let ring = RECT { left: r.left - o, top: r.top - o, right: r.right + o, bottom: r.bottom + o };
+            self.shapes.push(Shape::Round {
+                r: ring,
+                radius: radius + o as f32,
+                fill: None,
+                border: Some((p.amber, 1.0, 2.0 * s)),
+            });
+        }
+        if primary {
+            self.shapes.push(Shape::Round { r, radius, fill: Some((p.amber, 1.0)), border: None });
+        } else {
+            self.shapes.push(Shape::Round {
+                r,
+                radius,
+                fill: Some((p.card, 1.0)),
+                border: Some((p.ink, 0.22, 1.0 * s)),
+            });
+        }
+        let color = if primary { ON_AMBER } else { p.ink };
+        self.text(label, r, font, color, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+}
+
+/// Direct2D's factory and a render target bound to the paint's bitmap, made once on the cover's thread.
+struct Painter {
+    _factory: ID2D1Factory,
+    target: ID2D1DCRenderTarget,
+    /// The mark's three outlines, in its own units.
+    mark: Option<[ID2D1PathGeometry; 3]>,
+}
+
+thread_local! {
+    static PAINTER: RefCell<Option<Painter>> = const { RefCell::new(None) };
+}
+
+fn painter() -> Option<Painter> {
+    let factory: ID2D1Factory = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }.ok()?;
+    let props = D2D1_RENDER_TARGET_PROPERTIES {
+        r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE },
+        // In pixels: the layout is already scaled for the monitor's DPI.
+        dpiX: 96.0,
+        dpiY: 96.0,
+        usage: D2D1_RENDER_TARGET_USAGE_NONE,
+        minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+    };
+    let target = unsafe { factory.CreateDCRenderTarget(&props) }.ok()?;
+    let mark = [mark::OUTER, mark::OUTLINE, mark::INNER].map(|d| geometry(&factory, d));
+    let mark = match mark {
+        [Some(a), Some(b), Some(c)] => Some([a, b, c]),
+        _ => None,
+    };
+    Some(Painter { _factory: factory, target, mark })
+}
+
+fn geometry(factory: &ID2D1Factory, d: &str) -> Option<ID2D1PathGeometry> {
+    let pt = |x: f32, y: f32| Vector2 { X: x, Y: y };
+    unsafe {
+        let g = factory.CreatePathGeometry().ok()?;
+        let sink = g.Open().ok()?;
+        let mut open = false;
+        for seg in svg_path(d) {
+            match seg {
+                Seg::Move(x, y) => {
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
                     }
+                    sink.BeginFigure(pt(x, y), D2D1_FIGURE_BEGIN_FILLED);
+                    open = true;
                 }
-                let icon = sun_icon(size, [0xE8, 0xA3, 0x3D]);
-                *i = Some((size, icon));
-                icon
+                Seg::Line(x, y) => sink.AddLine(pt(x, y)),
+                Seg::Cubic(c) => sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                    point1: pt(c[0], c[1]),
+                    point2: pt(c[2], c[3]),
+                    point3: pt(c[4], c[5]),
+                }),
+                Seg::Close => {
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    open = false;
+                }
             }
         }
+        if open {
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        }
+        sink.Close().ok()?;
+        Some(g)
+    }
+}
+
+/// `k` units to a pixel, from the mark's origin to (x, y), then turned `deg` about the mark's centre.
+fn mark_transform(k: f32, x: f32, y: f32, deg: f32) -> Matrix3x2 {
+    let (sin, cos) = deg.to_radians().sin_cos();
+    let c = mark::UNITS / 2.0;
+    Matrix3x2 {
+        M11: k * cos,
+        M12: k * sin,
+        M21: -k * sin,
+        M22: k * cos,
+        M31: k * (c - c * cos + c * sin) + x,
+        M32: k * (c - c * sin - c * cos) + y,
+    }
+}
+
+fn rect_f(r: &RECT) -> D2D_RECT_F {
+    D2D_RECT_F { left: r.left as f32, top: r.top as f32, right: r.right as f32, bottom: r.bottom as f32 }
+}
+
+/// Draws the shapes into `hdc` (all of `size`); false when Direct2D isn't there, for the GDI fallback.
+fn draw_shapes(hdc: HDC, size: RECT, bg: u32, shapes: &[Shape]) -> bool {
+    PAINTER.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        if cell.is_none() {
+            *cell = painter();
+            if cell.is_none() {
+                log::line("shield-d2d-unavailable");
+                return false;
+            }
+        }
+        let p = cell.as_ref().unwrap();
+        let ok = unsafe { draw_with(p, hdc, size, bg, shapes) };
+        if !ok {
+            // The device was lost (a driver reset): start again on the next paint.
+            *cell = None;
+        }
+        ok
     })
 }
 
-/// A shield outline in amber, `size` pixels square, at (x, y).
-fn shield_mark(hdc: HDC, x: i32, y: i32, size: i32) {
-    let p = |fx: f32, fy: f32| POINT { x: x + (fx * size as f32) as i32, y: y + (fy * size as f32) as i32 };
-    let points = [p(0.5, 0.04), p(0.9, 0.18), p(0.86, 0.56), p(0.5, 0.96), p(0.14, 0.56), p(0.1, 0.18)];
+unsafe fn draw_with(p: &Painter, hdc: HDC, size: RECT, bg: u32, shapes: &[Shape]) -> bool {
+    let t = &p.target;
     unsafe {
-        let fill = CreateSolidBrush(AMBER);
-        let pen = CreatePen(PS_SOLID, 1, AMBER);
-        let (ob, op) = (SelectObject(hdc, fill.into()), SelectObject(hdc, pen.into()));
-        let _ = Polygon(hdc, &points);
-        SelectObject(hdc, ob);
-        SelectObject(hdc, op);
-        let _ = DeleteObject(fill.into());
-        let _ = DeleteObject(pen.into());
+        if t.BindDC(hdc, &size).is_err() {
+            return false;
+        }
+        t.BeginDraw();
+        t.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        t.Clear(Some(&d2d(bg, 1.0)));
+        let identity = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 };
+        let brush = |rgb: u32, a: f32| t.CreateSolidColorBrush(&d2d(rgb, a), None).ok();
+        for shape in shapes {
+            match shape {
+                Shape::Round { r, radius, fill, border } => {
+                    let rr = D2D1_ROUNDED_RECT { rect: rect_f(r), radiusX: *radius, radiusY: *radius };
+                    if let Some(b) = fill.and_then(|(c, a)| brush(c, a)) {
+                        t.FillRoundedRectangle(&rr, &b);
+                    }
+                    if let Some((c, a, width)) = border
+                        && let Some(b) = brush(*c, *a)
+                    {
+                        // Inset by half the stroke so the border sits inside the box.
+                        let h = width / 2.0;
+                        let inner = D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F {
+                                left: rr.rect.left + h,
+                                top: rr.rect.top + h,
+                                right: rr.rect.right - h,
+                                bottom: rr.rect.bottom - h,
+                            },
+                            radiusX: (radius - h).max(0.0),
+                            radiusY: (radius - h).max(0.0),
+                        };
+                        t.DrawRoundedRectangle(&inner, &b, *width, None);
+                    }
+                }
+                Shape::Mark(r) => {
+                    let Some([outer, outline, inner]) = &p.mark else { continue };
+                    let (l, top, rr, bottom) = mark::BOUNDS;
+                    // The shield's own box fills the square's height, centred across.
+                    let side = (r.bottom - r.top) as f32;
+                    let k = side / (bottom - top);
+                    let x = r.left as f32 + ((r.right - r.left) as f32 - (rr - l) * k) / 2.0 - l * k;
+                    let y = r.top as f32 - top * k;
+                    let half = |left: bool| {
+                        let mid = x + mark::UNITS / 2.0 * k;
+                        if left {
+                            D2D_RECT_F {
+                                left: x + l * k - 2.0,
+                                top: r.top as f32 - 2.0,
+                                right: mid,
+                                bottom: r.bottom as f32 + 2.0,
+                            }
+                        } else {
+                            D2D_RECT_F {
+                                left: mid,
+                                top: r.top as f32 - 2.0,
+                                right: x + rr * k + 2.0,
+                                bottom: r.bottom as f32 + 2.0,
+                            }
+                        }
+                    };
+                    for left in [true, false] {
+                        let pick = |c: (u32, u32)| if left { c.0 } else { c.1 };
+                        t.PushAxisAlignedClip(&half(left), D2D1_ANTIALIAS_MODE_ALIASED);
+                        t.SetTransform(&mark_transform(k, x, y, 0.0));
+                        if let Some(b) = brush(pick(mark::OUTER_FILL), 1.0) {
+                            t.FillGeometry(outer, &b, None);
+                        }
+                        if let Some(b) = brush(pick(mark::OUTLINE_STROKE), 1.0) {
+                            t.DrawGeometry(outline, &b, mark::OUTLINE_WIDTH, None);
+                        }
+                        if let Some(b) = brush(pick(mark::INNER_FILL), 1.0) {
+                            t.FillGeometry(inner, &b, None);
+                        }
+                        t.SetTransform(&identity);
+                        t.PopAxisAlignedClip();
+                    }
+                    if let Some(b) = brush(mark::SUN, 1.0) {
+                        let (x0, y0, x1, y1) = mark::RAY;
+                        let ray = D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F { left: x0, top: y0, right: x1, bottom: y1 },
+                            radiusX: (x1 - x0) / 2.0,
+                            radiusY: (x1 - x0) / 2.0,
+                        };
+                        for i in 0..mark::RAYS {
+                            t.SetTransform(&mark_transform(k, x, y, 360.0 / mark::RAYS as f32 * i as f32));
+                            t.FillRoundedRectangle(&ray, &b);
+                        }
+                        t.SetTransform(&mark_transform(k, x, y, 0.0));
+                        let c = mark::UNITS / 2.0;
+                        t.FillEllipse(
+                            &D2D1_ELLIPSE {
+                                point: Vector2 { X: c, Y: c },
+                                radiusX: mark::SUN_RADIUS,
+                                radiusY: mark::SUN_RADIUS,
+                            },
+                            &b,
+                        );
+                        t.SetTransform(&identity);
+                    }
+                }
+            }
+        }
+        t.EndDraw(None, None).is_ok()
     }
 }
 
-/// A row of buttons centred at `y`; returns their places.
-#[allow(clippy::too_many_arguments)]
-fn button_row(
-    hdc: HDC,
-    h: HWND,
-    w: i32,
-    y: i32,
-    buttons: &[(&str, Action, bool)],
-    focus: Option<usize>,
-    first: usize,
-    f: HFONT,
-    s: f32,
-    hits: &mut Vec<(HWND, RECT, Action)>,
-) {
-    let (bw, bh, gap) = ((210.0 * s) as i32, (44.0 * s) as i32, (14.0 * s) as i32);
-    let n = buttons.len() as i32;
-    let mut x = (w - (bw * n + gap * (n - 1))) / 2;
-    for (i, (label, action, primary)) in buttons.iter().enumerate() {
-        let r = RECT { left: x, top: y, right: x + bw, bottom: y + bh };
-        button(hdc, r, label, *primary, focus == Some(first + i), f, s);
-        hits.push((h, r, *action));
-        x += bw + gap;
+/// Without Direct2D: square-cornered GDI boxes, so the buttons still show.
+fn draw_shapes_gdi(hdc: HDC, size: RECT, bg: u32, shapes: &[Shape]) {
+    unsafe {
+        let b = CreateSolidBrush(gdi(bg));
+        FillRect(hdc, &size, b);
+        let _ = DeleteObject(b.into());
+        for shape in shapes {
+            if let Shape::Round { r, fill, border, radius } = shape {
+                let fill = CreateSolidBrush(gdi(fill.map_or(bg, |f| f.0)));
+                let pen = CreatePen(PS_SOLID, border.map_or(0, |b| b.2 as i32), gdi(border.map_or(bg, |b| b.0)));
+                let (ob, op) = (SelectObject(hdc, fill.into()), SelectObject(hdc, pen.into()));
+                let d = (*radius * 2.0) as i32;
+                let _ = RoundRect(hdc, r.left, r.top, r.right, r.bottom, d, d);
+                SelectObject(hdc, ob);
+                SelectObject(hdc, op);
+                let _ = DeleteObject(fill.into());
+                let _ = DeleteObject(pen.into());
+            }
+        }
     }
 }
 
-/// The same panel on every monitor, centred: the sun and shield marks, what Sunshine is doing, the seconds counter,
-/// and the choices.
+/// The same card on every monitor, centred: the Shield mark, what Sunshine is doing, the seconds counter, and the
+/// choices.
 fn paint(h: HWND) {
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(h, &mut ps) };
     let mut client = RECT::default();
     unsafe {
         let _ = GetClientRect(h, &mut client);
-        let bg = CreateSolidBrush(CREAM);
-        FillRect(hdc, &client, bg);
-        let _ = DeleteObject(bg.into());
     }
+    let (w, height) = (client.right - client.left, client.bottom - client.top);
+    // Offscreen, so the counter's repaint each second doesn't flicker.
+    let mem = unsafe { CreateCompatibleDC(Some(hdc)) };
+    let bitmap = unsafe { CreateCompatibleBitmap(hdc, w.max(1), height.max(1)) };
+    let old_bitmap = unsafe { SelectObject(mem, bitmap.into()) };
+
     let s = unsafe { GetDpiForWindow(h) }.max(96) as f32 / 96.0;
     let px = |v: f32| (v * s) as i32;
-    let (title, body, small, strong) =
-        (font(px(30.0), 700), font(px(16.0), 400), font(px(13.0), 400), font(px(15.0), 600));
-    let w = client.right - client.left;
-    let column = |y: i32, height: f32, width: f32| RECT {
-        left: (w - px(width)) / 2,
-        top: y,
-        right: (w + px(width)) / 2,
-        bottom: y + px(height),
-    };
+    // Title, body, label (buttons, app names), small.
+    let fonts = [font(px(28.0), 600), font(px(16.0), 400), font(px(16.0), 600), font(px(14.0), 400)];
+    let (title, body, label, small) = (0, 1, 2, 3);
+    let p = palette();
+
     let (focus, confirming, closed_app, up_at, apps) = COVER.with(|c| {
         let c = c.borrow();
         let c = c.as_ref();
@@ -715,130 +996,198 @@ fn paint(h: HWND) {
         )
     });
     let passed = PASSED.load(Ordering::Relaxed);
-    let mut hits = Vec::new();
-    let mut y = client.bottom / 5;
 
-    // The marks: the sun and a shield, side by side.
-    let mark = px(56.0);
-    let x = (w - mark * 2 - px(16.0)) / 2;
-    unsafe {
-        let _ = DrawIconEx(hdc, x, y, sun(mark as u32), mark, mark, 0, None, DI_NORMAL);
-    }
-    shield_mark(hdc, x + mark + px(16.0), y, mark);
-    y += mark + px(24.0);
+    let card_w = px(if apps.is_some() { 680.0 } else { 620.0 }).min(w - px(48.0));
+    let pad = px(44.0);
+    let inner = card_w - pad * 2;
+    let card_x = (w - card_w) / 2;
+    let left = card_x + pad;
+    let mut f = Frame { shapes: Vec::new(), texts: Vec::new() };
+    let mut hits = Vec::new();
+    // Laid out from y = 0 inside the card, then moved down to centre the card.
+    let mut y = pad;
+
+    let mark = px(132.0);
+    f.shapes.push(Shape::Mark(RECT {
+        left: card_x + (card_w - mark) / 2,
+        top: y,
+        right: card_x + (card_w + mark) / 2,
+        bottom: y + mark,
+    }));
+    y += mark + px(28.0);
 
     // The owner's words (Dec 17).
-    text(
-        hdc,
-        "Sunshine is blocking the content on your screen",
-        column(y, 44.0, 1000.0),
-        title,
-        INK,
-        DT_CENTER | DT_SINGLELINE,
-    );
-    y += px(56.0);
+    let heading = "Sunshine is blocking the content on your screen";
+    let (_, th) = measure(mem, heading, fonts[title], inner, true);
+    f.text(heading, RECT { left, top: y, right: left + inner, bottom: y + th }, title, p.ink, DT_CENTER | DT_WORDBREAK);
+    y += th + px(12.0);
+
     let secs = (now_ms() - up_at).max(0) / 1000;
     let line = if passed {
         format!("{secs}s · The content has passed. You can close this shield.")
     } else {
         format!("{secs}s waiting for explicit content to pass, then you can close this shield")
     };
-    text(hdc, &line, column(y, 28.0, 760.0), body, MUTED, DT_CENTER | DT_SINGLELINE);
-    y += px(52.0);
+    let (_, lh) = measure(mem, &line, fonts[body], inner, true);
+    f.text(line, RECT { left, top: y, right: left + inner, bottom: y + lh }, body, p.muted, DT_CENTER | DT_WORDBREAK);
+    y += lh + px(32.0);
+
+    // A centred row of pills sized to their labels.
+    let row = |f: &mut Frame,
+               hits: &mut Vec<(HWND, RECT, Action)>,
+               y: i32,
+               buttons: &[(&str, Action, bool)],
+               first: usize| {
+        let (bh, gap, side) = (px(46.0), px(12.0), px(26.0));
+        let widths: Vec<i32> =
+            buttons.iter().map(|b| measure(mem, b.0, fonts[label], 2000, false).0 + side * 2).collect();
+        let total = widths.iter().sum::<i32>() + gap * (buttons.len() as i32 - 1);
+        let mut x = card_x + (card_w - total) / 2;
+        for (i, ((name, action, primary), bw)) in buttons.iter().zip(&widths).enumerate() {
+            let r = RECT { left: x, top: y, right: x + bw, bottom: y + bh };
+            f.pill(r, name, *primary, focus == Some(first + i), label, s);
+            hits.push((h, r, *action));
+            x += bw + gap;
+        }
+        bh
+    };
 
     if confirming {
-        text(
-            hdc,
-            "Mark this as a false alarm and close the shield?",
-            column(y, 28.0, 760.0),
-            strong,
-            INK,
-            DT_CENTER | DT_SINGLELINE,
-        );
-        y += px(40.0);
+        let ask = "Mark this as a false alarm and close the shield?";
+        let (_, ah) = measure(mem, ask, fonts[label], inner, true);
+        f.text(ask, RECT { left, top: y, right: left + inner, bottom: y + ah }, label, p.ink, DT_CENTER | DT_WORDBREAK);
+        y += ah + px(18.0);
         let buttons = [("Yes, a false alarm", Action::ConfirmFalseAlarm, true), ("Cancel", Action::Cancel, false)];
-        button_row(hdc, h, w, y, &buttons, focus, 0, strong, s, &mut hits);
+        y += row(&mut f, &mut hits, y, &buttons, 0);
     } else {
         let mut buttons: Vec<(&str, Action, bool)> = Vec::new();
-        if passed || closed_app {
+        let can_close = passed || closed_app;
+        if can_close {
             buttons.push(("Close Shield", Action::CloseShield, true));
         }
-        buttons.push((if apps.is_some() { "Hide apps" } else { "Close an App" }, Action::ToggleApps, false));
+        buttons.push((if apps.is_some() { "Hide apps" } else { "Close an App" }, Action::ToggleApps, !can_close));
         buttons.push(("False Alarm", Action::FalseAlarm, false));
-        button_row(hdc, h, w, y, &buttons, focus, 0, strong, s, &mut hits);
+        y += row(&mut f, &mut hits, y, &buttons, 0);
         let mut n = buttons.len();
-        y += px(60.0);
         if let Some(apps) = apps {
+            y += px(24.0);
+            f.shapes.push(Shape::Round {
+                r: RECT { left, top: y, right: left + inner, bottom: y + px(1.0).max(1) },
+                radius: 0.0,
+                fill: Some((p.line, 1.0)),
+                border: None,
+            });
+            y += px(20.0);
             if apps.is_empty() {
-                text(hdc, "No other apps are open.", column(y, 24.0, 640.0), body, MUTED, DT_CENTER | DT_SINGLELINE);
-                y += px(36.0);
+                f.text(
+                    "No other apps are open.",
+                    RECT { left, top: y, right: left + inner, bottom: y + px(24.0) },
+                    body,
+                    p.muted,
+                    DT_CENTER | DT_SINGLELINE,
+                );
+                y += px(32.0);
             }
             for (i, (name, state)) in apps.iter().enumerate() {
-                let row = column(y, 44.0, 600.0);
-                unsafe {
-                    let card = CreateSolidBrush(CARD);
-                    FillRect(hdc, &row, card);
-                    let _ = DeleteObject(card.into());
-                }
-                let name_r = RECT { left: row.left + px(16.0), right: row.right - px(260.0), ..row };
-                text(hdc, name, name_r, strong, INK, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                let r = RECT { left, top: y, right: left + inner, bottom: y + px(52.0) };
+                f.shapes.push(Shape::Round { r, radius: px(16.0) as f32, fill: Some((p.chip, 1.0)), border: None });
+                let action_w = px(if matches!(state, AppState::Stuck | AppState::Refused) { 300.0 } else { 120.0 });
+                let name_r = RECT { left: r.left + px(18.0), right: r.right - action_w - px(24.0), ..r };
+                f.text(name.clone(), name_r, label, p.ink, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
                 let right = RECT {
-                    left: row.right - px(246.0),
-                    top: row.top + px(6.0),
-                    right: row.right - px(8.0),
-                    bottom: row.bottom - px(6.0),
+                    left: r.right - px(8.0) - action_w,
+                    top: r.top + px(8.0),
+                    right: r.right - px(8.0),
+                    bottom: r.bottom - px(8.0),
                 };
                 match state {
                     AppState::Open => {
-                        button(hdc, right, "Close", false, focus == Some(n), small, s);
+                        f.pill(right, "Close", false, focus == Some(n), small, s);
                         hits.push((h, right, Action::Close(i)));
                         n += 1;
                     }
                     AppState::Closing => {
-                        text(hdc, "Closing…", right, small, MUTED, DT_CENTER | DT_VCENTER | DT_SINGLELINE)
+                        f.text("Closing…", right, small, p.muted, DT_RIGHT | DT_VCENTER | DT_SINGLELINE)
                     }
                     AppState::Stuck => {
-                        button(hdc, right, "Force close (unsaved work is lost)", false, focus == Some(n), small, s);
+                        f.pill(right, "Force close (unsaved work is lost)", false, focus == Some(n), small, s);
                         hits.push((h, right, Action::Force(i)));
                         n += 1;
                     }
-                    AppState::Refused => text(
-                        hdc,
-                        "Use Task Manager to close it",
-                        right,
-                        small,
-                        MUTED,
-                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                    ),
+                    AppState::Refused => {
+                        let wide = RECT { left: r.right - px(300.0), right: r.right - px(18.0), ..r };
+                        f.text(
+                            "Use Task Manager to close it",
+                            wide,
+                            small,
+                            p.muted,
+                            DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+                        )
+                    }
                 }
-                y += px(52.0);
+                y += px(60.0);
             }
             y += px(8.0);
-            button_row(
-                hdc,
-                h,
-                w,
-                y,
-                &[("Open Task Manager", Action::TaskManager, false)],
-                focus,
-                n,
-                small,
-                s,
-                &mut hits,
-            );
-            y += px(52.0);
-            text(
-                hdc,
+            y += row(&mut f, &mut hits, y, &[("Open Task Manager", Action::TaskManager, false)], n);
+            y += px(12.0);
+            f.text(
                 "Task Manager also opens with Ctrl+Shift+Esc.",
-                column(y, 22.0, 640.0),
+                RECT { left, top: y, right: left + inner, bottom: y + px(22.0) },
                 small,
-                MUTED,
+                p.muted,
                 DT_CENTER | DT_SINGLELINE,
             );
+            y += px(22.0);
         }
     }
+    let card_h = y + pad;
+
+    // Centre the card, a little above the middle.
+    let dy = ((height - card_h) * 2 / 5).max(px(24.0));
+    let shift = |r: &mut RECT| {
+        r.top += dy;
+        r.bottom += dy;
+    };
+    for shape in &mut f.shapes {
+        match shape {
+            Shape::Round { r, .. } | Shape::Mark(r) => shift(r),
+        }
+    }
+    f.texts.iter_mut().for_each(|t| shift(&mut t.r));
+    for (_, r, _) in &mut hits {
+        shift(r);
+    }
+    let card = RECT { left: card_x, top: dy, right: card_x + card_w, bottom: dy + card_h };
+    let radius = px(24.0) as f32;
+    let mut shapes = Vec::with_capacity(f.shapes.len() + 4);
+    // A soft shadow under the card in light mode, as the landing page's cards have.
+    if !DARK_MODE.load(Ordering::Relaxed) {
+        for (i, a) in [0.035_f32, 0.025, 0.015].iter().enumerate() {
+            let o = px(4.0 + 6.0 * i as f32);
+            let r = RECT {
+                left: card.left - o / 2,
+                top: card.top + o / 2,
+                right: card.right + o / 2,
+                bottom: card.bottom + o,
+            };
+            shapes.push(Shape::Round { r, radius: radius + o as f32 / 2.0, fill: Some((0x000000, *a)), border: None });
+        }
+    }
+    shapes.push(Shape::Round { r: card, radius, fill: Some((p.card, 1.0)), border: Some((p.line, 1.0, 1.0 * s)) });
+    shapes.append(&mut f.shapes);
+
+    if !draw_shapes(mem, client, p.bg, &shapes) {
+        draw_shapes_gdi(mem, client, p.bg, &shapes);
+    }
+    for t in &f.texts {
+        text(mem, &t.s, t.r, fonts[t.font], t.color, t.format);
+    }
     unsafe {
-        for f in [title, body, small, strong] {
+        let _ = BitBlt(hdc, 0, 0, w, height, Some(mem), 0, 0, SRCCOPY);
+        SelectObject(mem, old_bitmap);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(mem);
+        for f in fonts {
             let _ = DeleteObject(f.into());
         }
         let _ = EndPaint(h, &ps);
@@ -929,6 +1278,12 @@ extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                         .for_each(on_top);
                 }
             }
+            unsafe { DefWindowProcW(h, msg, wparam, lparam) }
+        }
+        // Light or dark app mode changed: follow it.
+        WM_SETTINGCHANGE => {
+            read_mode();
+            repaint_all();
             unsafe { DefWindowProcW(h, msg, wparam, lparam) }
         }
         // Alt+F4 doesn't close the cover: its buttons do.

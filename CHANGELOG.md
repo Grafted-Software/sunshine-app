@@ -3,6 +3,14 @@
 All dates are 2026. New entries go at the top.
 
 ## Unreleased (next Mac, Windows and Android build: 0.3.3)
+- **Windows: Sunshine Shield redesign (Dec 17, after the owner's first test).** The cover now looks like the landing
+  page: a rounded card on the cream page (the grey one in dark mode, following Windows' app mode and its changes), the
+  owner's Shield mark (a green shield with an amber sun; `core::shield::mark`), amber pill buttons and outlined ones,
+  and the open apps in rounded rows. Shapes are drawn antialiased with Direct2D into an offscreen bitmap (no flicker
+  on the counter's repaint), text with GDI ClearType; square GDI boxes if Direct2D can't start
+  (`shield-d2d-unavailable`). Test mode's dog never fired in the owner's test: Windows sees only the word "dog" or
+  example.com (in a title or on screen), not dog photos (ROADMAP Windows item 5; the owner kept words only). The log
+  now says `test-mode on|off`.
 - **Windows: Sunshine Shield (Dec 17, off by default; the owner's design and words).** Settings → Sunshine Shield.
   When a scan sees a picture or video at urgent (never words alone), before its second look, Sunshine covers every
   monitor with an always-on-top window that takes focus and mutes every output device (`win/shield.rs`). The cover shows the sun and a shield,
