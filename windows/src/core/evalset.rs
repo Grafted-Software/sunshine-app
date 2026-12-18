@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::image::{mip_count, mip_size, model_level};
-use super::score::{Cuts, SensitivityLevel, Stage1};
+use super::score::{Context, Cuts, SensitivityLevel, Stage1};
 use super::tuning::Pipeline;
 use super::vision::{Rect, photo_regions, rect_at_level, region_level, skin_fraction, squash_bgra};
 
@@ -253,7 +253,13 @@ pub fn region_score(r: &Record, level: SensitivityLevel, closer: Closer, pipelin
 
 /// `region_score` at given cut-offs.
 pub fn region_score_at(r: &Record, cuts: &Cuts, closer: Closer, pipeline: &Pipeline) -> f64 {
-    let Some(marqo) = r.marqo else { return 0.0 };
+    region_why_at(r, cuts, closer, pipeline).0
+}
+
+/// `region_score_at`, and what decided it (`Cuts::score_why`): the trigger (explicit or suggestive) and its detail
+/// (swimwear, underwear or revealing for the add-on). `None` without a Marqo score.
+pub fn region_why_at(r: &Record, cuts: &Cuts, closer: Closer, pipeline: &Pipeline) -> (f64, Option<Context>) {
+    let Some(marqo) = r.marqo else { return (0.0, None) };
     let quad = match closer {
         Closer::Freepik => r.freepik,
         Closer::Mobilenet => r.mobilenet.map(mobilenet_quad),
@@ -261,7 +267,8 @@ pub fn region_score_at(r: &Record, cuts: &Cuts, closer: Closer, pipeline: &Pipel
     let cuts = Cuts { neutral_overrules: cuts.neutral_overrules.filter(|_| closer == Closer::Freepik), ..*cuts };
     let stage1 = Stage1 { marqo, head: r.head.filter(|_| pipeline.suggestive_head) };
     let looked = pipeline.flag_cue(stage1, r.skin.unwrap_or(0.0), &cuts, false, |_| true).is_some();
-    cuts.score_with(stage1, if looked { quad } else { None })
+    let (score, why) = cuts.score_why(stage1, if looked { quad } else { None });
+    (score, Some(why))
 }
 
 /// 0 (none), 1 (digest) or 2 (urgent) for a score at the cut-offs the scan scores at (`Cuts::thresholds`: High's is
@@ -315,6 +322,13 @@ pub struct ImageTier {
     pub level: String,
     pub tier: usize,
     pub score: f64,
+    /// What decided the highest region's score, when it reports: explicit or suggestive (`Context::trigger`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<&'static str>,
+    /// The suggestive kind (swimwear, underwear, revealing) or, for explicit, whether Marqo agreed (two_models or
+    /// one_model).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 /// Every image variant's tier at each level, with the cut-offs `cuts` gives each level (the built-in ones, or a
@@ -330,15 +344,22 @@ pub fn image_tiers(records: &[Record], pipeline: &Pipeline, cuts: impl Fn(Sensit
         for closer in [Closer::Freepik, Closer::Mobilenet] {
             for level in SensitivityLevel::ALL {
                 let at = cuts(level);
-                let score = regions.iter().map(|r| region_score_at(r, &at, closer, pipeline)).fold(0.0, f64::max);
+                let (score, why) = regions
+                    .iter()
+                    .map(|r| region_why_at(r, &at, closer, pipeline))
+                    .fold((0.0, None), |a, b| if b.0 > a.0 { b } else { a });
+                let tier = tier(score, &at);
+                let why = why.filter(|_| tier > 0);
                 out.push(ImageTier {
                     id: id.clone(),
                     label: label.clone(),
                     variant: variant.clone(),
                     closer,
                     level: level.key().to_string(),
-                    tier: tier(score, &at),
+                    tier,
                     score,
+                    trigger: why.as_ref().map(|w| w.trigger),
+                    detail: why.and_then(|w| w.detail.or(w.agreement.map(str::to_string))),
                 });
             }
         }
