@@ -320,9 +320,15 @@ struct SettingsView: View {
     /// Sunshine Shield (Mac and Windows), off by default; the same switch as Home's card.
     private var shieldCard: some View {
         SunSection("Sunshine Shield") {
-            Toggle("Sunshine Shield", isOn: $shieldOn)
-                .tint(Theme.sage)
-                .onChange(of: shieldOn) { _, on in SunshineShield.isOn = on }
+            HStack {
+                Text("Sunshine Shield")
+                Spacer()
+                Toggle("Sunshine Shield", isOn: $shieldOn)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(Theme.sage)
+                    .onChange(of: shieldOn) { _, on in SunshineShield.isOn = on }
+            }
             Text("When Sunshine sees explicit content, it covers every screen and mutes the sound until the content has passed. From the cover you can quit an app or mark a false alarm. Your partners see the alert as concerning, with a note that Sunshine Shield blocked it.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

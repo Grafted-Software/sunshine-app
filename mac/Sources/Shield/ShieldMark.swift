@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The owner's Shield mark in the dune colours (Dec 18): sand-amber shield, cream outline, white sun of 16 rays, each
@@ -114,5 +115,48 @@ extension Color {
             blue: Double(hex & 0xFF) / 255,
             opacity: opacity
         )
+    }
+}
+
+/// The menu bar's Shield (Dec 18, as Windows' tray): the shield with a sun of 8 rays cut out of it, a template image so
+/// macOS colours it for the menu bar. Filled while monitoring runs, an outline when it doesn't.
+enum MenuBarShield {
+    static func image(active: Bool) -> NSImage {
+        let size = NSSize(width: 15, height: 18)
+        let image = NSImage(size: size, flipped: true) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            // The shield's box (187.5…812.5 × 125…875) to the image, flipped so y runs down as in the SVG.
+            let k = min(rect.width / 625, rect.height / 750)
+            context.translateBy(x: (rect.width - 625 * k) / 2 - 187.5 * k, y: (rect.height - 750 * k) / 2 - 125 * k)
+            context.scaleBy(x: k, y: k)
+            let shield = SVGPath.parse(ShieldShapes.outer).cgPath
+            var sun = Path(ellipseIn: CGRect(x: 400, y: 395, width: 200, height: 200))
+            for i in 0..<8 {
+                let ray = Path(roundedRect: CGRect(x: 477, y: 495 - 210, width: 46, height: 88), cornerRadius: 23)
+                let turn = CGAffineTransform(translationX: 500, y: 495).rotated(by: Double(i) * .pi / 4)
+                    .translatedBy(x: -500, y: -495)
+                sun.addPath(ray.applying(turn))
+            }
+            context.setFillColor(NSColor.black.cgColor)
+            context.setStrokeColor(NSColor.black.cgColor)
+            if active {
+                // The sun cut out of the filled shield.
+                context.addPath(shield)
+                context.fillPath()
+                context.setBlendMode(.clear)
+                context.addPath(sun.cgPath)
+                context.fillPath()
+            } else {
+                context.setLineWidth(56)
+                context.setLineJoin(.round)
+                context.addPath(shield)
+                context.strokePath()
+                context.addPath(sun.cgPath)
+                context.fillPath()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 }

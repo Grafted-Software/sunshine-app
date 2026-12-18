@@ -33,7 +33,8 @@ struct SunshineMacApp: App {
                 .environment(model.auth)
                 .environment(model.manager)
         } label: {
-            Image(systemName: model.manager.isCapturing ? "sun.max.fill" : "sun.max")
+            // The small Shield (Dec 18, the owner: the Shield everywhere), filled while monitoring runs.
+            Image(nsImage: MenuBarShield.image(active: model.manager.isCapturing))
                 .accessibilityLabel("Sunshine")
         }
     }

@@ -74,11 +74,16 @@ struct HomeView: View {
             ShieldMark(off: !shieldOn)
                 .frame(width: 48, height: 57)
             VStack(alignment: .leading, spacing: 4) {
-                Toggle(isOn: $shieldOn) {
+                // The switch at the card's right edge, in line with Screen monitoring's chip (as Windows).
+                HStack {
                     Text("Sunshine Shield").font(.headline)
+                    Spacer()
+                    Toggle("Sunshine Shield", isOn: $shieldOn)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(Theme.sage)
+                        .onChange(of: shieldOn) { _, on in SunshineShield.isOn = on }
                 }
-                .tint(Theme.sage)
-                .onChange(of: shieldOn) { _, on in SunshineShield.isOn = on }
                 Text("Automatically block the screen when content is detected.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
