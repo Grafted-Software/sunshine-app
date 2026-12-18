@@ -37,6 +37,9 @@ Usage:
               <results>.features.ndjson beside the scores, the cache train-suggestive\rescore.py rescores add-ons from
   -AlwaysLook runs the closer looks on every region (for a feature cache; the replay decides which count)
   -Seed       which rows a spec samples; the same seed picks the same images next time (default 1)
+  -ResultsFile  where the scores go (default eval\<name>-<time>.jsonl); the features go beside it
+  -Resume     with -ResultsFile: carries on a stopped run with the same settings (blind_eval --resume), so Ctrl+C
+              pauses a long run and the same command resumes it
 #>
 # CmdletBinding: an unknown option (say -PixabayKey on a copy of this script from before it) is an error, not ignored.
 [CmdletBinding()]
@@ -56,7 +59,9 @@ param(
   [switch]$NoExplicit,
   [string]$FeaturesModel,
   [switch]$AlwaysLook,
-  [int]$Seed = 1
+  [int]$Seed = 1,
+  [string]$ResultsFile,
+  [switch]$Resume
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -243,7 +248,7 @@ if ($Images) { $parts += Split-Path -Leaf $Images }
 $results = Join-Path $root "eval"
 New-Item -ItemType Directory -Force $results | Out-Null
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$out = Join-Path $results ("{0}-{1}.jsonl" -f ($parts -join "+"), $stamp)
+$out = if ($ResultsFile) { $ResultsFile } else { Join-Path $results ("{0}-{1}.jsonl" -f ($parts -join "+"), $stamp) }
 $runs = @()
 if ($lines.Count -gt 0) {
   $listFile = Join-Path $results "list-$stamp.tsv"
@@ -261,6 +266,8 @@ try {
     if ($Gpu) { $evalArgs += "--gpu" }
     if ($Marqo) { $evalArgs += @("--marqo", (Resolve-Path $Marqo).Path) }
     if ($AlwaysLook) { $evalArgs += "--always-look" }
+    # Only the first run (the lists) resumes; a folder after it is scored again.
+    if ($Resume -and $ResultsFile -and $first) { $evalArgs += "--resume" }
     $features = $out -replace '\.jsonl$', '.features.ndjson'
     $featuresTarget = if ($first) { $features } else { "$features.part" }
     if ($FeaturesModel) { $evalArgs += @("--features-model", (Resolve-Path $FeaturesModel).Path, "--features", $featuresTarget) }
