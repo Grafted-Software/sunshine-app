@@ -2,6 +2,14 @@
 
 All dates are 2026. New entries go at the top.
 
+## Windows and Android (next build, Dec 18): Freepik's suggestive part can need support
+The eval loop (feature cache, Dec 18) found that Freepik's P(low), counted with neither stage-1 model's support, raised
+30 of 32 neutral reports and all men-in-swimwear reports at Medium; retraining the add-on can't move them. New tuning
+field `stage2.lowNeedsSupport` (0 to 1, off by default): P(low) counts only when the add-on's highest output or Marqo on
+the same region reaches it (`Cuts::low_needs_support`, `Cuts::scored`). Replayed at 0.30 on the eval: neutral reports at
+Medium 32 to 15, swimwear held. Off until the live tuning sets it. iOS and Mac don't count P(low) on screen share or in
+Safari, so they need no change.
+
 ## iOS (next build, Dec 18): a stop from outside Sunshine shields the apps again
 The owner's report and log (1.7.15): stopping the share from Control Center or the red pill left the blocked apps open,
 once for 6 h 40 m. Root cause: iOS froze Sunshine about 40 ms after the stop, partway through its stop handling.
