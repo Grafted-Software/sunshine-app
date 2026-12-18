@@ -26,10 +26,10 @@ when all pass.
 - **Page text** (t1, t2, t4, t5, t6, t15, t20): nothing before 3 s on screen; not sent when scrolled off, removed,
   or the tab hidden sooner; sent once back on screen 3 s; a page left sooner sends nothing, its address included;
   leaving sends what had its 3 s and not what hadn't; a feed-like first screen goes in two messages.
-- **Held images** (t7 to t11, t16, t17): kept after 4 s on screen (`HOLD_MS`, Dec 6; 3 s before); gone when scrolled off sooner, and sent again when
-  back; a hidden tab or a page left answers the hold at once (kept only with 4 s on screen before that); a hold
+- **Held images** (t7 to t11, t16, t17): kept after 5 s on screen (`HOLD_MS`, Dec 18; 4 s from Dec 6, 3 s before); gone when scrolled off sooner, and sent again when
+  back; a hidden tab or a page left answers the hold at once (kept only with 5 s on screen before that); a hold
   that arrives after the tab was hidden is answered at once.
-- **Held videos** (t12, t13, t14): the next frame 4 s after the hold; gone, with no second frame, when the tab is
+- **Held videos** (t12, t13, t14): the next frame 5 s after the hold; gone, with no second frame, when the tab is
   hidden or the page left first.
 - **The search in the address** (t21 to t23; 1.7.7): sent at once, with no text, and still there when the page is
   left after 1 s; none for an address without one, or whose `q` is a link (a redirect); sent for a single-page site's

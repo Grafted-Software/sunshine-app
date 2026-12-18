@@ -2,6 +2,17 @@
 
 All dates are 2026. New entries go at the top.
 
+## Unreleased
+- **The second look is 5 s after the first, on every client (Dec 18).** Root cause: iOS reported a shirtless man on
+  screen about 4 s (field testing): screen share held the first capture and confirmed it with a capture 4.1 s later,
+  and any flagged capture inside the window could confirm, however soon. Fix: a held capture is confirmed only by a
+  flagged capture at least 5 s after the first of its run (`CaptureConfirm.secondLookSeconds`, `confirm::RECHECK_MS`,
+  0.25 s slack for clocks); a flagged capture sooner stays held and a clean one still drops the hold. The recheck
+  after a hold moves from 4 s to 5 s on iOS, the Mac, Windows and Android, and Safari's second look (`HOLD_MS`,
+  `SafariReport.holdLookSeconds`) from 4 s to 5 s. Files: `Core/Detection/CaptureConfirm.swift`,
+  `Core/Capture/CaptureIDs.swift`, `Core/Capture/SafariReport.swift`, `Safari/Resources/content.js`,
+  `windows/src/core/confirm.rs`, the Developer notes, the Linux and Safari harness tests.
+
 ## 0.3.4 (Dec 18: Mac, Windows and Android)
 - **Android 0.3.4 (versionCode 9).** Catches Android up with main: the dark dune icon, the Home layout it shares with
   Windows (Screen monitoring's card alone, no Shield), the lost sign-in prompt and the sync retries.

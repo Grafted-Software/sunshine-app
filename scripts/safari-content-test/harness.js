@@ -189,14 +189,14 @@ const scenarios = {
     await sleep(800);
     check(id, 'page left at 1.5 s: no page message at all', msgs(id, 'page').length === 0, textOf(id));
   },
-  // A held image that stays: confirmed 4 s after the hold (HOLD_MS).
+  // A held image that stays: confirmed 5 s after the hold (HOLD_MS).
   async t7(page, id) {
     const sent = await until(() => msgs(id, 'images')[0]);
     const hold = await until(() => (logs[id] || []).find((e) => e.kind === 'hold-reply'));
-    await sleep(4500);
+    await sleep(5500);
     const confirm = msgs(id, 'confirm')[0];
     check(id, 'image sent and held', !!sent && !!hold, sent ? `sent t=${sent.t}` : 'not sent');
-    check(id, 'still on screen: confirm keeps it, 4 s after the hold', !!confirm && confirm.data.urls.length === 1 && confirm.data.gone.length === 0 && confirm.t - hold.t >= 3900 && confirm.t - hold.t <= 4500, confirm ? `${JSON.stringify(confirm.data)} after ${confirm.t - hold.t} ms` : 'none');
+    check(id, 'still on screen: confirm keeps it, 5 s after the hold', !!confirm && confirm.data.urls.length === 1 && confirm.data.gone.length === 0 && confirm.t - hold.t >= 4900 && confirm.t - hold.t <= 5500, confirm ? `${JSON.stringify(confirm.data)} after ${confirm.t - hold.t} ms` : 'none');
   },
   // A held image on screen under a second: gone, and sent again when it comes back.
   async t8(page, id) {
@@ -205,39 +205,39 @@ const scenarios = {
     await sleep(800);
     await page.evaluate(() => scrollTo(0, 0));
     const hold = await until(() => (logs[id] || []).find((e) => e.kind === 'hold-reply'));
-    await sleep(4500);
+    await sleep(5500);
     const confirm = msgs(id, 'confirm')[0];
     check(id, 'on screen 0.8 s: the second look says gone', !!hold && !!confirm && confirm.data.gone.length === 1 && confirm.data.urls.length === 0, confirm ? JSON.stringify(confirm.data) : 'none');
     await page.evaluate(() => document.getElementById('a8').scrollIntoView());
     await sleep(2600);
     check(id, 'back on screen: sent again', msgs(id, 'images').length === 2, `${msgs(id, 'images').length} images messages`);
   },
-  // A held image, tab hidden before the image had 4 s: gone at once; sent again when the tab is back.
+  // A held image, tab hidden before the image had 5 s: gone at once; sent again when the tab is back.
   async t9(page, id) {
     const hold = await until(() => (logs[id] || []).find((e) => e.kind === 'hold-reply'));
     await sleep(150);
     const at = await page.evaluate(() => { __setVisible(false); return Math.round(performance.now()); });
     await sleep(300);
     const confirm = msgs(id, 'confirm')[0];
-    check(id, `tab hidden at ${at} ms (image on screen under 4 s): gone at once`, !!hold && !!confirm && at < 3900 && confirm.data.gone.length === 1 && confirm.data.urls.length === 0 && confirm.t - at < 200, confirm ? `${JSON.stringify(confirm.data)} t=${confirm.t}` : 'none');
+    check(id, `tab hidden at ${at} ms (image on screen under 5 s): gone at once`, !!hold && !!confirm && at < 4900 && confirm.data.gone.length === 1 && confirm.data.urls.length === 0 && confirm.t - at < 200, confirm ? `${JSON.stringify(confirm.data)} t=${confirm.t}` : 'none');
     await sleep(1500);
     await page.evaluate(() => __setVisible(true));
     await sleep(2600);
     check(id, 'tab back: the image is sent again', msgs(id, 'images').length === 2, `${msgs(id, 'images').length} images messages`);
-    await sleep(4500);
+    await sleep(5500);
     const second = msgs(id, 'confirm')[1];
-    check(id, 'and kept after its 4 s', !!second && second.data.urls.length === 1, second ? JSON.stringify(second.data) : 'none');
+    check(id, 'and kept after its 5 s', !!second && second.data.urls.length === 1, second ? JSON.stringify(second.data) : 'none');
   },
-  // A held image that had 4 s on screen before the tab was hidden: kept.
+  // A held image that had 5 s on screen before the tab was hidden: kept.
   async t10(page, id) {
     const hold = await until(() => (logs[id] || []).find((e) => e.kind === 'hold-reply'));
-    await sleep(1300);
+    await sleep(2300);
     const at = await page.evaluate(() => { __setVisible(false); return Math.round(performance.now()); });
     await sleep(300);
     const confirm = msgs(id, 'confirm')[0];
-    check(id, `tab hidden at ${at} ms (image on screen over 4 s): kept`, !!hold && !!confirm && at > 4300 && confirm.data.urls.length === 1 && confirm.data.gone.length === 0, confirm ? JSON.stringify(confirm.data) : 'none');
+    check(id, `tab hidden at ${at} ms (image on screen over 5 s): kept`, !!hold && !!confirm && at > 5300 && confirm.data.urls.length === 1 && confirm.data.gone.length === 0, confirm ? JSON.stringify(confirm.data) : 'none');
   },
-  // A held image, page left before the image had 4 s: gone (PR 32's description).
+  // A held image, page left before the image had 5 s: gone (PR 32's description).
   async t11(page, id, base) {
     const hold = await until(() => (logs[id] || []).find((e) => e.kind === 'hold-reply'));
     await sleep(150);
@@ -245,9 +245,9 @@ const scenarios = {
     await page.goto(`${base}/other`);
     await sleep(800);
     const confirm = msgs(id, 'confirm')[0];
-    check(id, `page left at ${at} ms (image on screen under 4 s): the hold is answered as gone`, !!hold && at < 3900 && !!confirm && confirm.data.gone.length === 1 && confirm.data.urls.length === 0, confirm ? `${JSON.stringify(confirm.data)} vis=${confirm.vis}` : 'no confirm message');
+    check(id, `page left at ${at} ms (image on screen under 5 s): the hold is answered as gone`, !!hold && at < 4900 && !!confirm && confirm.data.gone.length === 1 && confirm.data.urls.length === 0, confirm ? `${JSON.stringify(confirm.data)} vis=${confirm.vis}` : 'no confirm message');
   },
-  // A held video, page left within 4 s: no next frame, gone.
+  // A held video, page left within 5 s: no next frame, gone.
   async t12(page, id, base) {
     const hold = await until(() => (logs[id] || []).find((e) => e.kind === 'hold-reply'));
     await sleep(300);
@@ -257,7 +257,7 @@ const scenarios = {
     const confirm = msgs(id, 'confirm')[0];
     check(id, 'video held, page left 0.3 s later: no second frame, the video is answered as gone', !!hold && frames.length === 1 && !!confirm && confirm.data.videos.length === 1, `${frames.length} frame messages, confirm ${confirm ? JSON.stringify(confirm.data) : 'none'}`);
   },
-  // A held video, tab hidden within 4 s: gone.
+  // A held video, tab hidden within 5 s: gone.
   async t13(page, id) {
     const hold = await until(() => (logs[id] || []).find((e) => e.kind === 'hold-reply'));
     await sleep(300);
@@ -267,12 +267,12 @@ const scenarios = {
     const confirm = msgs(id, 'confirm')[0];
     check(id, 'video held, tab hidden 0.3 s later: no second frame, gone', !!hold && frames.length === 1 && !!confirm && confirm.data.videos.length === 1, `${frames.length} frame messages, confirm ${confirm ? JSON.stringify(confirm.data) : 'none'}`);
   },
-  // A held video that keeps playing on screen: its next frame 4 s after the hold.
+  // A held video that keeps playing on screen: its next frame 5 s after the hold.
   async t14(page, id) {
     const hold = await until(() => (logs[id] || []).find((e) => e.kind === 'hold-reply'));
-    await sleep(4600);
+    await sleep(5600);
     const frames = msgs(id, 'frame');
-    check(id, 'video held and still playing: its next frame 4 s after the hold', !!hold && frames.length === 2 && frames[1].t - hold.t >= 3900 && frames[1].t - hold.t <= 4500 && msgs(id, 'confirm').length === 0, `${frames.length} frames${frames[1] ? `, second after ${frames[1].t - hold.t} ms` : ''}`);
+    check(id, 'video held and still playing: its next frame 5 s after the hold', !!hold && frames.length === 2 && frames[1].t - hold.t >= 4900 && frames[1].t - hold.t <= 5500 && msgs(id, 'confirm').length === 0, `${frames.length} frames${frames[1] ? `, second after ${frames[1].t - hold.t} ms` : ''}`);
   },
   // Added text with its 3 s on screen goes when the page is left; added text with less doesn't.
   async t15(page, id, base) {
@@ -324,10 +324,10 @@ const scenarios = {
     const confirm = msgs(id, 'confirm')[0];
     check(id, 'left by a real navigation: the image is answered as gone', !!hold && !!confirm && confirm.data.gone.length === 1 && confirm.data.urls.length === 0, confirm ? JSON.stringify(confirm.data) : 'no confirm');
     await page.goBack();
-    await sleep(6500);
+    await sleep(7500);
     const events = (logs[id] || []).filter((e) => e.kind === 'event').map((e) => e.data);
     const restored = events.some((e) => e.startsWith('pageshow persisted=true'));
-    check(id, `back (${restored ? 'restored from the page cache' : 'reloaded: this browser did not use its page cache'}): the image is sent and held again, and kept after 4 s`, msgs(id, 'images').length === 2 && msgs(id, 'confirm').length === 2 && msgs(id, 'confirm')[1].data.urls.length === 1, `${msgs(id, 'images').length} images, confirms ${JSON.stringify(msgs(id, 'confirm').map((c) => [c.data.urls.length, c.data.gone.length]))}, events ${events.join(' / ')}`);
+    check(id, `back (${restored ? 'restored from the page cache' : 'reloaded: this browser did not use its page cache'}): the image is sent and held again, and kept after 5 s`, msgs(id, 'images').length === 2 && msgs(id, 'confirm').length === 2 && msgs(id, 'confirm')[1].data.urls.length === 1, `${msgs(id, 'images').length} images, confirms ${JSON.stringify(msgs(id, 'confirm').map((c) => [c.data.urls.length, c.data.gone.length]))}, events ${events.join(' / ')}`);
     check(id, 'and its text is sent', /kappa-real-cache-text/.test(textOf(id)), textOf(id));
   },
   // A feed-like page: how many messages carry the first screen's text.
