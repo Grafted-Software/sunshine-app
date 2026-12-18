@@ -129,6 +129,19 @@ struct OutgoingEvent: Codable, Equatable {
     /// 1: seen once. 2: confirmed on a second look or capture.
     var looks: Int? = nil
     var agreement: String? = nil
+    /// Seen while Sunshine Shield covered the screen (Mac and Windows): sent at digest level, and the report adds the
+    /// Shield note. Nil is sent as nothing.
+    var shielded: Bool? = nil
+
+    /// The same event at digest level, marked as covered by Sunshine Shield.
+    func shieldedCopy() -> OutgoingEvent {
+        var event = OutgoingEvent(
+            id: id, at: at, source: source, category: category, score: score, tier: "digest",
+            channel: channel, trigger: trigger, detail: detail, found: found, looks: looks, agreement: agreement
+        )
+        event.shielded = true
+        return event
+    }
 
     /// The same event with what decided it.
     func with(_ context: AlertContext?, looks: Int?) -> OutgoingEvent {

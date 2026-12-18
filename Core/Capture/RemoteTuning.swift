@@ -170,6 +170,9 @@ struct RemoteTuning: Codable, Equatable {
     var nextCaptureConfirms: Bool?
     /// 0 to 600: groups what partners are sent, not the on-device warning.
     var episodeWindowSeconds: Double?
+    /// 0 to 120: Sunshine Shield (Mac, Windows) doesn't go up again for this long after it was closed; what's seen
+    /// meanwhile is reported as usual. Windows reads it too.
+    var shieldWindowMinutes: Double?
     var levels: Levels?
     var keywords: Keywords?
     /// Models added to, or changing, the built-in ones.

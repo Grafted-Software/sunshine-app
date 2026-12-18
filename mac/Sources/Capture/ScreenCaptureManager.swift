@@ -99,9 +99,16 @@ final class ScreenCaptureManager: NSObject {
         timer.resume()
     }
 
+    /// Sunshine Shield: told every scored capture; while its cover is up the snapshots come every
+    /// `SunshineShield.scanSeconds`, so it can tell sooner that the content has passed.
+    @ObservationIgnored weak var shield: SunshineShield? {
+        didSet { scorer.shield = shield }
+    }
+
     /// The period the timer should have now.
     private var wantedInterval: TimeInterval {
-        max(1, CaptureDefaults.sampleIntervalSeconds * (backoff ? 2.5 : 1))
+        if shield?.isUp == true { return SunshineShield.scanSeconds }
+        return max(1, CaptureDefaults.sampleIntervalSeconds * (backoff ? 2.5 : 1))
     }
 
     /// (Re)schedules the timer: the first snapshot in `firstIn` seconds, then one every interval.

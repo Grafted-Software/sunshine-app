@@ -171,6 +171,12 @@ struct DeveloperView: View {
 
     private var toolsCard: some View {
         SunSection("Tools") {
+            note("Puts Sunshine Shield up now as a test: it covers every screen and mutes the sound, and nothing goes on your report. Test mode's dog raises it the same way when Sunshine Shield is on.")
+            Button("Raise Sunshine Shield now") {
+                CaptureLog.line("developer-shield-test")
+                SunshineShield.shared.raiseTest()
+            }
+            .buttonStyle(SunButtonStyle(prominent: false, compact: true))
             note(reportResult ?? "Sends your partners the report now instead of at its time. Once every 10 minutes.")
             Button(reportSending ? "Sending…" : "Send report now", action: sendReportNow)
                 .buttonStyle(SunButtonStyle(prominent: false, compact: true))

@@ -209,6 +209,7 @@ final class SyncQueue: EventSink {
         sanitized.found = event.found
         sanitized.looks = event.looks
         sanitized.agreement = event.agreement
+        sanitized.shielded = event.shielded
         return sanitized
     }
 

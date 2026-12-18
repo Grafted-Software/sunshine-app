@@ -1028,6 +1028,13 @@ enum CaptureDefaults {
         developerEpisodeWindowSeconds ?? remoteTuning.episodeWindowSeconds ?? EpisodeTracker.defaultWindowSeconds
     }
 
+    /// Sunshine Shield's quiet time after it's closed (`shieldWindowMinutes`, 0 to 120; 5 minutes when the tuning says
+    /// nothing or something out of range, as Windows).
+    static var shieldWindowSeconds: TimeInterval {
+        guard let minutes = remoteTuning.shieldWindowMinutes, (0...120).contains(minutes) else { return 5 * 60 }
+        return minutes * 60
+    }
+
     // MARK: - Remote tuning (GET /v1/config)
 
     private static let remoteTuningLock = NSLock()

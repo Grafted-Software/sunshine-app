@@ -29,6 +29,12 @@ final class AppModel {
         let manager = ScreenCaptureManager()
         auth.syncQueue = syncQueue
         manager.eventSink = syncQueue
+        let shield = SunshineShield.shared
+        manager.shield = shield
+        shield.api = { auth.api }
+        shield.flush = { reason in syncQueue.flush(reason: reason) }
+        // A closed cover starts a new episode, so what's still on screen is a normal alert (as Windows).
+        shield.onLowered = { manager.resetEpisodes() }
         Stage2ModelStore.shared.onInstalled = { manager.stage2ModelInstalled() }
         manager.onMonitoringChange = { state in
             auth.reportMonitoring(source: "screen", state: state)
@@ -49,6 +55,7 @@ final class AppModel {
     /// At launch and after onboarding: start monitoring, at login from now on, and say hello to the server.
     func launch() {
         CaptureLog.line("mac-launch version=\(Self.appVersion)")
+        SunshineShield.shared.restoreAfterRestart()
         _ = Keychain.installId() // keeps its copy outside the keychain current
         guard auth.isSignedIn else {
             // Set up before, but the token is gone (a keychain reset): the window opens on Sign in, and this says why.
