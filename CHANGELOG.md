@@ -7,7 +7,7 @@ All dates are 2026. New entries go at the top.
   scan read the cover's own title instead of the page under it: a test cover over a "dogs" search said the content had
   passed after two scans, then went straight back up when closed. The scan now reads the top window of another app
   under the cover (`system::foreground`), so the cover waits for that page to go. The buttons answer the mouse (a
-  shade, a darker outline and the hand cursor), and "Closing…" sits where the app's Close button was.
+  shade, a darker outline and the hand cursor), and "Closing…" sits where the app's Close button was. The card is centred, no longer a little above the middle.
 - **Windows: Sunshine Shield redesign (Dec 17, after the owner's first test).** The cover now looks like the landing
   page: a rounded card on the cream page (the grey one in dark mode, following Windows' app mode and its changes), the
   owner's Shield mark (a green shield with an amber sun; `core::shield::mark`), amber pill buttons and outlined ones,

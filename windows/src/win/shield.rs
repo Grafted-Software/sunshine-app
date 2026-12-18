@@ -1191,8 +1191,8 @@ fn paint(h: HWND) {
     y += px(22.0);
     let card_h = card_h_fixed.max(y + pad);
 
-    // Centre the card, a little above the middle.
-    let dy = ((height - card_h) * 2 / 5).max(px(24.0));
+    // Centre the card: the same margin above and below (the owner, Dec 18).
+    let dy = ((height - card_h) / 2).max(px(24.0));
     let shift = |r: &mut RECT| {
         r.top += dy;
         r.bottom += dy;
