@@ -31,10 +31,11 @@ from common import CLASSES, FEATURES, HARD_NEGATIVES, data_dir
 CUTS = [0.10, 0.20, 0.25, 0.35, 0.50]
 
 
-def make(kind):
+def make(kind, features=FEATURES):
+    """The head, on `features` inputs: Marqo's 192 unless head.pt says otherwise (the backbone bake-off)."""
     if kind == "linear":
-        return torch.nn.Linear(FEATURES, len(CLASSES))
-    return torch.nn.Sequential(torch.nn.Linear(FEATURES, 64), torch.nn.GELU(), torch.nn.Dropout(0.1),
+        return torch.nn.Linear(features, len(CLASSES))
+    return torch.nn.Sequential(torch.nn.Linear(features, 64), torch.nn.GELU(), torch.nn.Dropout(0.1),
                                torch.nn.Linear(64, len(CLASSES)))
 
 
@@ -49,7 +50,7 @@ def average_precision(score, truth):
 
 def fit(kind, x, y, w, epochs, seed, device):
     torch.manual_seed(seed)
-    head = make(kind).to(device)
+    head = make(kind, x.shape[1]).to(device)
     # No class weights: the app compares the outputs with fixed cut-offs, so they have to stay probabilities.
     # Weighting the rare classes up would push every output up, neutral images' too. `w` weights whole looks: the hard
     # negatives up, which can only push outputs down.
@@ -166,10 +167,13 @@ def main():
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, "head.pt")
     mining = {"weight": a.mine, "cut": a.mine_cut, "looks": mined.get(kind, {})} if a.mine else None
+    backbone = str(d["backbone"]) if "backbone" in d.files else "marqo"
     torch.save({"kind": kind, "state": {k: v.cpu() for k, v in head.state_dict().items()}, "classes": CLASSES,
-                "report": r, "neg_weight": weights, "mining": mining}, path)
+                "report": r, "neg_weight": weights, "mining": mining, "backbone": backbone,
+                "features": int(x.shape[1])}, path)
     with open(os.path.join(out, "head-report.json"), "w") as f:
-        json.dump({"kind": kind, "neg_weight": weights, "mining": mining, **r}, f, indent=2)
+        json.dump({"kind": kind, "backbone": backbone, "features": int(x.shape[1]), "neg_weight": weights,
+                   "mining": mining, **r}, f, indent=2)
     print(f"\nkept the {kind} head (mean average precision {score:.3f}); wrote {path}")
 
 

@@ -12,8 +12,11 @@ phone's screen (1170 x 2532), then one of iOS's tiles that is at least half pict
 of the screen's width, and a grid of half-size ones). iOS's add-on false alarms came from those zoomed crops. Validation
 images then get two more looks: the screen-width square and the half-size square at the picture's centre.
 
-Usage: python features.py [--augment 4] [--tiles 0] [--out <file>] [--workers 12] [--batch 256]
-Writes features.npz (features, nsfw, labels, bucket, split, image, variant) to the data folder.
+With --backbone <name> (Dec 18, the backbone bake-off: backbones.py), another backbone's pooled features instead of
+Marqo's, from the same looks; nsfw is then 0 (only Marqo has that output).
+
+Usage: python features.py [--augment 4] [--tiles 0] [--backbone marqo] [--out <file>] [--workers 12] [--batch 256]
+Writes features.npz (features, nsfw, labels, bucket, split, image, variant, backbone) to the data folder.
 """
 import argparse
 import io
@@ -168,6 +171,7 @@ def main():
     p.add_argument("--augment", type=int, default=4)
     p.add_argument("--tiles", type=int, default=0)
     p.add_argument("--out", help="where to write, instead of the data folder's features.npz")
+    p.add_argument("--backbone", default="marqo", help="backbones.py's name for the backbone (default marqo)")
     p.add_argument("--workers", type=int, default=max(1, min(12, (os.cpu_count() or 4) - 2)))
     p.add_argument("--batch", type=int, default=256)
     p.add_argument("--seed", type=int, default=1)
@@ -177,8 +181,22 @@ def main():
     header, *lines = open(os.path.join(root, "picks.tsv"), encoding="utf-8").read().splitlines()
     names = header.split("\t")
     rows = [dict(zip(names, line.split("\t"))) for line in lines]
-    model = load_marqo()
-    check_against_shipped(model)
+    if a.backbone == "marqo":
+        model = load_marqo()
+        check_against_shipped(model)
+        def pool(x):
+            pooled = model.forward_head(model.forward_features(x), pre_logits=True)
+            return pooled, torch.softmax(model.head(pooled).float(), -1)[:, 0]
+    else:
+        from backbones import Backbone, names
+        chosen = names(a.backbone)
+        if len(chosen) != 1:
+            raise SystemExit("--backbone takes one name")
+        model = Backbone(chosen[0])
+        def pool(x):
+            pooled = model(x)
+            return pooled, torch.zeros(len(x), device=x.device)
+        print(f"backbone {a.backbone}: {model.features} features")
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = model.to(device)
     if device == "cuda":
@@ -198,8 +216,7 @@ def main():
                 continue
             x, y, bucket, split, index, variant = batch
             x = x.to(device) if device == "cuda" else x.float()
-            pooled = model.forward_head(model.forward_features(x), pre_logits=True)
-            nsfw = torch.softmax(model.head(pooled).float(), -1)[:, 0]
+            pooled, nsfw = pool(x)
             out["features"].append(pooled.float().cpu().numpy().astype(np.float16))
             out["nsfw"].append(nsfw.cpu().numpy().astype(np.float16))
             out["labels"].append(y.numpy())
@@ -213,7 +230,7 @@ def main():
     path = a.out or os.path.join(root, "features.npz")
     np.savez(path, features=np.concatenate(out["features"]), nsfw=np.concatenate(out["nsfw"]),
              labels=np.concatenate(out["labels"]), bucket=np.array(out["bucket"]), split=np.array(out["split"]),
-             image=np.array(out["image"]), variant=np.array(out["variant"]))
+             image=np.array(out["image"]), variant=np.array(out["variant"]), backbone=np.array(a.backbone))
     print(f"{done} looks in {time.time() - start:.0f} s; wrote {path}")
 
 

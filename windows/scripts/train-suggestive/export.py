@@ -7,7 +7,11 @@ when it's there. Prints the file's size and SHA-256, and the manifest entry for 
 With --features-only it exports Marqo's backbone alone, output "features" [1, 192] (the pooled features the head
 reads), for the eval's feature cache (blind_eval --features-model; rescore.py), checked against PyTorch.
 
-Usage: python export.py [--features-only --out <file>]
+With --features-only --backbone a,b,c (the backbone bake-off, backbones.py) it exports those backbones instead, side
+by side in that order, each wrapped to take Marqo's input, and writes <file>.json beside it with each one's columns
+(rescore.py --columns).
+
+Usage: python export.py [--features-only --out <file> [--backbone marqo]]
        python export.py [--head <data folder>\\head.pt] [--out ..\\..\\models\\marqo-soulair-384.onnx]
 """
 import argparse
@@ -37,8 +41,14 @@ class Features(torch.nn.Module):
         return self.marqo.forward_head(self.marqo.forward_features(x), pre_logits=True)
 
 
-def export_features(out):
-    model = Features(load_marqo()).eval()
+def export_features(out, backbone="marqo"):
+    if backbone == "marqo":
+        model = Features(load_marqo()).eval()
+        columns = [{"name": "marqo", "start": 0, "end": 192}]
+    else:
+        from backbones import Backbone, Concat, names
+        model = Concat([Backbone(n) for n in names(backbone)]).eval()
+        columns = model.columns()
     with torch.no_grad():
         torch.onnx.export(model, torch.zeros(1, 3, SIZE, SIZE), out, input_names=["image"], output_names=["features"],
                           opset_version=17, dynamo=False)
@@ -49,9 +59,12 @@ def export_features(out):
             want = model(x[None]).numpy()[0]
             got = session.run(None, {"image": x[None].numpy()})[0][0]
             worst = max(worst, float(np.abs(want - got).max()))
-    if worst > 1e-4:
+    # The bigger backbones sum more in float32, so they get a looser bar than Marqo's 1e-4.
+    if worst > (1e-4 if backbone == "marqo" else 2e-3):
         raise SystemExit(f"the export doesn't match ({worst})")
-    print(f"{out}: features only, {len(want)} values, matches PyTorch (max difference {worst:.2e})")
+    with open(out + ".json", "w") as f:
+        json.dump({"backbone": backbone, "columns": columns}, f, indent=2)
+    print(f"{out}: features only ({backbone}), {len(want)} values, matches PyTorch (max difference {worst:.2e})")
 
 
 class WithHead(torch.nn.Module):
@@ -76,13 +89,16 @@ def main():
     p.add_argument("--out", default=os.path.join(MODELS, "marqo-soulair-384.onnx"))
     p.add_argument("--head", default=os.path.join(data_dir(), "head.pt"))
     p.add_argument("--features-only", action="store_true")
+    p.add_argument("--backbone", default="marqo", help="with --features-only: backbones.py names, comma-separated")
     a = p.parse_args()
     timm.layers.set_fused_attn(False)
     if a.features_only:
         if a.out == p.get_default("out"):
             raise SystemExit("--features-only needs its own --out (not the add-on model's file)")
-        return export_features(a.out)
+        return export_features(a.out, a.backbone)
     saved = torch.load(a.head, weights_only=False)
+    if saved.get("backbone", "marqo") != "marqo":
+        raise SystemExit(f"this head reads {saved['backbone']}'s features; only a head on Marqo's exports as the add-on")
     head = make(saved["kind"])
     head.load_state_dict(saved["state"])
     model = WithHead(load_marqo(), head.eval()).eval()

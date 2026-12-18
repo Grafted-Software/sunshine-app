@@ -10,6 +10,8 @@ flagged, and how many photos of people.
 Setups are name:hidden:hard-weight (hidden 0 is the linear head; hard-weight scales the beach and pool hard
 negatives' loss). Usage:
   python cv.py [--budget 0.003] [--folds 5] [--epochs 60] [--setups linear:0:1,mlp64:64:1,mlp64-beach5:64:5]
+               [--features <file>]
+--features reads another features file (features.py --out, e.g. another backbone's); the head's size follows it.
 """
 import argparse
 import hashlib
@@ -18,21 +20,21 @@ import os
 import numpy as np
 import torch
 
-from common import CLASSES, FEATURES, data_dir
+from common import CLASSES, data_dir
 
 DEFAULT_SETUPS = "linear:0:1,mlp64:64:1,mlp64-beach5:64:5,mlp128-beach5:128:5,mlp256-beach10:256:10"
 
 
-def make(hidden):
+def make(hidden, features):
     if hidden == 0:
-        return torch.nn.Linear(FEATURES, len(CLASSES))
-    return torch.nn.Sequential(torch.nn.Linear(FEATURES, hidden), torch.nn.GELU(), torch.nn.Dropout(0.1),
+        return torch.nn.Linear(features, len(CLASSES))
+    return torch.nn.Sequential(torch.nn.Linear(features, hidden), torch.nn.GELU(), torch.nn.Dropout(0.1),
                                torch.nn.Linear(hidden, len(CLASSES)))
 
 
 def fit(x, y, w, hidden, epochs, device, seed=1):
     torch.manual_seed(seed)
-    head = make(hidden).to(device)
+    head = make(hidden, x.shape[1]).to(device)
     opt = torch.optim.AdamW(head.parameters(), lr=3e-3 if hidden == 0 else 1e-3, weight_decay=1e-4)
     steps = epochs * ((len(x) + 2047) // 2048)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=opt.param_groups[0]["lr"], total_steps=steps)
@@ -54,8 +56,9 @@ def main():
     p.add_argument("--folds", type=int, default=5)
     p.add_argument("--epochs", type=int, default=60)
     p.add_argument("--setups", default=DEFAULT_SETUPS)
+    p.add_argument("--features", help="a features file other than the data folder's features.npz (features.py --out)")
     a = p.parse_args()
-    d = np.load(os.path.join(data_dir(), "features.npz"))
+    d = np.load(a.features or os.path.join(data_dir(), "features.npz"))
     device = "cuda" if torch.cuda.is_available() else "cpu"
     x = torch.tensor(d["features"], dtype=torch.float32, device=device)
     y = torch.tensor(d["labels"], dtype=torch.float32, device=device)
