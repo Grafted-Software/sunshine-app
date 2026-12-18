@@ -62,7 +62,7 @@ def on_phone(img, rng=None):
         big = min((t for t in tiles if t[2] == w), key=lambda t: abs(t[1] + t[2] // 2 - cy), default=None)
         fine = min((t for t in tiles if t[2] < w), key=lambda t: abs(t[0] + t[2] // 2 - w // 2) + abs(t[1] + t[2] // 2 - cy),
                    default=None)
-        return [screen.crop((x, y, x + s, y + s)) if (x, y, s) else None for x, y, s in [big or (0, 0, 0), fine or (0, 0, 0)]]
+        return [screen.crop((x, y, x + s, y + s)) if s else None for x, y, s in [big or (0, 0, 0), fine or (0, 0, 0)]]
     x, y, side = rng.choice(tiles) if tiles else (0, (h - w) // 2, w)
     return screen.crop((x, y, x + side, y + side))
 
