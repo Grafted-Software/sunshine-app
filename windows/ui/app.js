@@ -647,7 +647,7 @@ function homeStatusCard() {
     h("section", { class: "card" },
       h("div", { class: "row hero" },
         h("img", { src: "shield.svg", alt: "", class: `hero-mark${s.shield ? "" : " off"}` }),
-        h("div", { class: "stack s4", style: "flex:1" },
+        h("div", { class: "stack s4 grow" },
           toggle("Sunshine Shield", s.shield, setShield),
           footnote("Automatically block the screen when content is detected."))),
       errorText(ui.errors.shield))];
