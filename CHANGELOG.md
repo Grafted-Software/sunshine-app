@@ -2,7 +2,9 @@
 
 All dates are 2026. New entries go at the top.
 
-## 0.3.4 (Dec 18: Windows and Mac; Android stays 0.3.3)
+## 0.3.4 (Dec 18: Mac, Windows and Android)
+- **Android 0.3.4 (versionCode 9).** Catches Android up with main: the dark dune icon, the Home layout it shares with
+  Windows (Screen monitoring's card alone, no Shield), the lost sign-in prompt and the sync retries.
 - **Mac: Sunshine Shield (Dec 18, parity with Windows).** `mac/Sources/Shield/`: a picture at urgent (before the
   second look, never words alone) covers every screen and Space with a window that takes focus and mutes every output
   device through Core Audio (unmuted at the next launch if Sunshine stopped with it up). Close Shield once two clean
