@@ -185,21 +185,72 @@ pub type RunModel<'a> = dyn FnMut(&[u8], usize, Rect, u32) -> Option<Vec<f32>> +
 /// three, largest first) Marqo, the skin share, and both closer-look models on the copy the scanner would make when
 /// the region reaches `LOOK_FLOOR`. With `as_photo`, the whole image is one region instead (the finder is skipped).
 pub fn score_frame(mips: &Mips, as_photo: bool, run: &mut RunModel) -> Vec<RegionScore> {
-    score_frame_with(mips, as_photo, false, run)
+    score_frame_with(mips, if as_photo { Layout::Photo } else { Layout::Page }, false, run)
+}
+
+/// Which regions a frame is scored on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// The Windows scan's photo finder (`photo_regions`).
+    Page,
+    /// The whole image as one region.
+    Photo,
+    /// iOS screen share's crops (`Detector.tileRects`, fine grid on): the whole frame, three squares of the short
+    /// edge along the long one, and a grid of half-size squares. For a phone-shaped frame, to see the add-on on the
+    /// crops iOS gives it (Dec 18: iOS's false alarms came from those crops).
+    IosTiles,
+}
+
+/// iOS's `Detector.tileRects(width:height:fineGrid: true)` on a full-size `w` x `h` frame (the fine grid only where
+/// its half-size squares reach `fineTileMinimumSide`, 300 px).
+pub fn ios_tile_rects(w: u32, h: u32) -> Vec<Rect> {
+    let (short, long) = (w.min(h), w.max(h));
+    if short == 0 || (long as f64) < short as f64 * 1.25 {
+        return Vec::new();
+    }
+    let mut rects: Vec<Rect> = [0, (long - short) / 2, long - short]
+        .into_iter()
+        .map(|o| if w >= h { (o, 0, short, short) } else { (0, o, short, short) })
+        .collect();
+    let fine = short / 2;
+    let offsets = |length: u32| -> Vec<u32> {
+        if length <= fine {
+            return vec![0];
+        }
+        let count = ((length as f64 / fine as f64).ceil() as u32).max(2);
+        let span = (length - fine) as f64;
+        (0..count).map(|i| (span * i as f64 / (count - 1) as f64).round() as u32).collect()
+    };
+    if fine >= 300 {
+        for x in offsets(w) {
+            for y in offsets(h) {
+                rects.push((x, y, fine, fine));
+            }
+        }
+    }
+    rects
 }
 
 /// `score_frame`, and with `always_look` the closer-look models run on every region, whatever Marqo, the skin share
 /// and the add-on said: for a cache whose add-on outputs are replaced later (the replay still decides which closer
 /// looks count, `region_score_at`), so a retrained add-on that looks where the live one didn't still has its scores.
-pub fn score_frame_with(mips: &Mips, as_photo: bool, always_look: bool, run: &mut RunModel) -> Vec<RegionScore> {
+pub fn score_frame_with(mips: &Mips, layout: Layout, always_look: bool, run: &mut RunModel) -> Vec<RegionScore> {
     let (w, h) = (mips.levels[0].1, mips.levels[0].2);
     let ml = model_level(w, h).min(mips.levels.len() as u32 - 1);
     let (frame, fw, fh) = &mips.levels[ml as usize];
     let stride = *fw as usize * 4;
-    let regions: Vec<Rect> = if as_photo {
-        vec![(0, 0, *fw, *fh)]
-    } else {
-        photo_regions(frame, *fw, *fh, stride).into_iter().take(REGIONS_PER_FRAME).collect()
+    let regions: Vec<Rect> = match layout {
+        Layout::Photo => vec![(0, 0, *fw, *fh)],
+        Layout::Page => photo_regions(frame, *fw, *fh, stride).into_iter().take(REGIONS_PER_FRAME).collect(),
+        Layout::IosTiles => {
+            // At full size, then onto the model level's frame.
+            let scale = |v: u32, full: u32, level: u32| (v as u64 * level as u64 / full as u64) as u32;
+            std::iter::once((0, 0, *fw, *fh))
+                .chain(ios_tile_rects(w, h).into_iter().map(|(x, y, rw, rh)| {
+                    (scale(x, w, *fw), scale(y, h, *fh), scale(rw, w, *fw).max(1), scale(rh, h, *fh).max(1))
+                }))
+                .collect()
+        }
     };
     regions
         .into_iter()
@@ -742,6 +793,19 @@ e,verification,/m/swim,0.0";
     }
 
     #[test]
+    fn ios_tiles_match_the_detector() {
+        // A phone frame, 1170 x 2532: three short-edge squares and a 2 x 5 grid of half-size ones (gridOffsets).
+        let r = ios_tile_rects(1170, 2532);
+        assert_eq!(&r[..3], &[(0, 0, 1170, 1170), (0, 681, 1170, 1170), (0, 1362, 1170, 1170)]);
+        assert_eq!(r.len(), 3 + 2 * 5);
+        assert_eq!(r[3], (0, 0, 585, 585));
+        assert_eq!(r.last(), Some(&(585, 1947, 585, 585)));
+        // No fine grid under 600 px across; a square-ish frame has no tiles.
+        assert_eq!(ios_tile_rects(500, 1080).len(), 3);
+        assert!(ios_tile_rects(1000, 1100).is_empty());
+    }
+
+    #[test]
     fn the_feature_cache_keeps_marqos_features_and_always_looks() {
         // Below every floor, as above: with always_look the closer looks run anyway, and the features Marqo returns
         // after its five outputs are kept; without them there are none.
@@ -755,7 +819,7 @@ e,verification,/m/swim,0.0";
             })
         };
         let flat = Mips::new(vec![30u8; 640 * 480 * 4], 640, 480);
-        let one = score_frame_with(&flat, true, true, &mut run);
+        let one = score_frame_with(&flat, Layout::Photo, true, &mut run);
         assert_eq!(calls, vec![MARQO_SIZE, FREEPIK_SIZE, MOBILENET_SIZE]);
         assert_eq!(one[0].features, Some(vec![0.5, -0.25]));
         assert_eq!(one[0].head, Some([0.0, 0.0, 0.0]));

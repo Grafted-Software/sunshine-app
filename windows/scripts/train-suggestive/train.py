@@ -82,6 +82,17 @@ def report(prob, labels, buckets, variants):
                                    "medium": {f"{t:.2f}": float((medium[m] >= t).mean()) for t in CUTS},
                                    "high": {f"{t:.2f}": float((high[m] >= t).mean()) for t in CUTS}}
     r["layouts"] = sorted(set(variants))
+    # Per layout (Dec 18: iOS's crops, tile-wide and tile-fine, against the page and thumbnail looks): each neutral
+    # bucket's share flagged on Medium's outputs, and each class's recall, at the cut-offs.
+    r["by_layout"] = {}
+    for layout in r["layouts"]:
+        at = variants == layout
+        r["by_layout"][layout] = {
+            "neutral_medium": {b: {f"{t:.2f}": float((medium[neutral & at & (buckets == b)] >= t).mean())
+                                   for t in CUTS} for b in sorted(set(buckets[neutral & at]))},
+            "recall": {c: {f"{t:.2f}": float((prob[labels[:, j].astype(bool) & at, j] >= t).mean())
+                           for t in CUTS} for j, c in enumerate(CLASSES) if (labels[:, j].astype(bool) & at).any()},
+        }
     return r
 
 
@@ -105,9 +116,10 @@ def main():
     p.add_argument("--mine", type=float, default=0.0)
     p.add_argument("--mine-cut", type=float, default=0.35)
     p.add_argument("--out")
+    p.add_argument("--features", help="a features file other than the data folder's features.npz (features.py --out)")
     a = p.parse_args()
     root = data_dir()
-    d = np.load(os.path.join(root, "features.npz"))
+    d = np.load(a.features or os.path.join(root, "features.npz"))
     device = "cuda" if torch.cuda.is_available() else "cpu"
     train, val = d["split"] == "train", d["split"] == "val"
     x = torch.tensor(d["features"][train], dtype=torch.float32, device=device)

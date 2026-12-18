@@ -2,7 +2,8 @@
 //! from a list of `<class folder>\t<url>` lines (`eval_pick`, or `scripts\blind-eval.ps1` for Hugging Face sets),
 //! each fetched into memory and never written to disk, or from a folder with a subfolder per class (`neutral\`,
 //! `swimwear\`, `porn\`, …). Each image is decoded in memory, scored large on a fake page and small beside other
-//! content (and, with `--variants photo,…`, as a photo on its own), and dropped; nothing is written, logged or shown
+//! content (and, with `--variants photo,…`, as a photo on its own; `phone`: on a phone's screen, scored on iOS screen
+//! share's crops), and dropped; nothing is written, logged or shown
 //! but scores keyed by an opaque id (a hash of the image's bytes).
 //!
 //! Usage: blind_eval <list.tsv | images dir> <models dir> <out.jsonl> [mobilenet.onnx] [--per-class N]
@@ -35,7 +36,7 @@ fn main() {
     use std::path::PathBuf;
 
     use sha2::{Digest, Sha256};
-    use soulair::core::evalset::{Class, Mips, Record, score_frame_with};
+    use soulair::core::evalset::{Class, Layout, Mips, Record, score_frame_with};
     use soulair::win::models::{Kind, Model};
 
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -236,7 +237,12 @@ fn main() {
                     }
                     Some(out)
                 };
-                let regions = score_frame_with(&mips, variant == "photo", always_look, &mut run);
+                let layout = match variant {
+                    "photo" => Layout::Photo,
+                    "phone" => Layout::IosTiles,
+                    _ => Layout::Page,
+                };
+                let regions = score_frame_with(&mips, layout, always_look, &mut run);
                 let mut write = |r: Record| {
                     let _ = writeln!(out, "{}", serde_json::to_string(&r).unwrap());
                 };
@@ -325,6 +331,11 @@ fn main() {
         }
         let thumb = fit(360, 240);
         overlay(&mut small, &thumb, 1300, 300);
-        vec![("photo", img.clone()), ("page", large), ("thumb", small)]
+        // A phone's screen share (1170 x 2532, dark), the image across its width as in a feed or a full-screen
+        // video, scored on iOS's crops (`Layout::IosTiles`).
+        let mut phone = RgbaImage::from_pixel(1170, 2532, Rgba([0x10, 0x10, 0x10, 255]));
+        let wide = fit(1170, 2532);
+        overlay(&mut phone, &wide, (1170 - wide.width() as i64) / 2, (2532 - wide.height() as i64) / 2);
+        vec![("photo", img.clone()), ("page", large), ("thumb", small), ("phone", phone)]
     }
 }
