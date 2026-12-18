@@ -8,7 +8,9 @@
 //! `--tuning` scores with a server tuning file (the live one, or a candidate) the way the scan reads it
 //! (`Effective::new`): each level's cut-offs, the gates, the add-on switch and Freepik's neutral rule. The other
 //! options still apply on top of it. `--tiers` also writes each image variant's tier and score per level and
-//! closer-look model, one JSON line each (opaque ids and numbers only), for comparing two configs image by image.
+//! closer-look model, one JSON line each (opaque ids and numbers only), for comparing two configs image by image;
+//! a reported line also says what decided it (`trigger`: explicit or suggestive; `detail`: the add-on output, or
+//! whether Marqo agreed).
 
 use std::io::Write;
 
