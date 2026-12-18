@@ -85,9 +85,15 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
     private var reportOnWhenActive = false
     /// A -3817 stop not yet told apart from a lock (`classifyUserStop`).
     @ObservationIgnored private var pendingUserStop: (code: Int, uptime: TimeInterval, id: UUID)?
-    /// How long a -3817 stop waits for the lock signal. Protected data goes
-    /// about 10 s after a lock with a passcode; the app may run ~30 s.
-    private static let userStopLockWindowSeconds = 20
+    /// How long a -3817 stop waits for the lock signal. On iOS 27 the signal
+    /// comes with the stop (field logs Nov 21 and Dec 18: every lock within 0.3 s),
+    /// and a longer wait keeps the shields down after a deliberate stop.
+    private static let userStopLockWindowSeconds = 5
+    /// A lock signal this long before the stop still marks it a lock: it can
+    /// arrive just before the stop does (Dec 18, the owner's log).
+    private static let lockSignalLeadSeconds: TimeInterval = 2
+    /// `systemUptime` of the last lock signal (`protectedDataWillBecomeUnavailable`).
+    @ObservationIgnored private var lastLockSignalUptime: TimeInterval?
 
     // Accessed only on processingQueue.
     private var nextSampleDeadline: TimeInterval = 0
@@ -610,15 +616,29 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
     // MARK: - SCStreamDelegate
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
+        // Dec 18 (the owner's log): iOS froze Sunshine about 40 ms after a stop, partway
+        // through the work below, once with the apps opened for a lock grace and its
+        // backstop not yet armed, for hours. Background time is asked for here, before
+        // the hop to main (beginBackgroundTask is safe on any thread), and given back
+        // once the stop is handled; the lock check holds its own.
+        let stoppedAt = ProcessInfo.processInfo.systemUptime
+        let stopTask = UIApplication.shared.beginBackgroundTask(withName: "stream-stopped")
         DispatchQueue.main.async { [weak self, weak stream] in
+            defer {
+                if stopTask != .invalid { UIApplication.shared.endBackgroundTask(stopTask) }
+            }
             guard let self, stream === self.stream else { return }
             self.stream = nil
             self.processingQueue.async {
                 self.acceptsFrames = false
             }
             let value = error as NSError
+            let remaining = UIApplication.shared.backgroundTimeRemaining
             CaptureLog.line(
                 "stream-stopped code=\(value.code) \(error.localizedDescription)"
+                    + " bg-task=\(stopTask != .invalid ? 1 : 0)"
+                    + " bg-left=\(remaining > 1_000_000 ? "fg" : "\(Int(remaining))s")"
+                    + " delay-ms=\(Int((ProcessInfo.processInfo.systemUptime - stoppedAt) * 1000))"
             )
             if self.shouldResumeAfterUnlock(code: value.code) {
                 // The lock signal: protected data only flips about 10 s after the lock.
@@ -642,7 +662,7 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
                 } else {
                     self.transition(to: .interrupted)
                 }
-                self.classifyUserStop(code: value.code)
+                self.classifyUserStop(code: value.code, stoppedAt: stoppedAt)
             } else {
                 // Any other stop. userWantsCapture is false after our own requestStop,
                 // so that path never reports here.
@@ -665,11 +685,19 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
     /// handled as a lock (paused, grace, resume) and not reported. Otherwise it was
     /// a deliberate stop and partners are told, as before (at most one email per
     /// 30 min on the server). Without a passcode a lock can't be told apart.
-    private func classifyUserStop(code: Int) {
+    private func classifyUserStop(code: Int, stoppedAt: TimeInterval) {
         let id = UUID()
         pendingUserStop = (code, ProcessInfo.processInfo.systemUptime, id)
         guard lastFilter != nil, LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
             settleUserStop(asLock: false, reason: lastFilter == nil ? "no-filter" : "no-passcode")
+            return
+        }
+        // The lock signal came just before the stop, or between the stop and now
+        // (Dec 18: a lock's signal 0 ms ahead of its stop was missed, and the lock
+        // was reported as a deliberate stop).
+        if let signal = lastLockSignalUptime, signal >= stoppedAt - Self.lockSignalLeadSeconds,
+           signal <= stoppedAt + TimeInterval(Self.userStopLockWindowSeconds) {
+            settleUserStop(asLock: true, reason: "protected-data-first")
             return
         }
         CaptureLog.line("stop-or-lock waiting code=\(code) window=\(Self.userStopLockWindowSeconds)s")
@@ -727,7 +755,7 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
     }
 
     /// The share prompt was cancelled or timed out while a -3817 stop was still
-    /// being told apart from a lock (opened on the way back within the 20 s):
+    /// being told apart from a lock (opened on the way back within the window):
     /// the share isn't coming back, so it's reported as a deliberate stop
     /// now, before `userWantsCapture` goes false and the report would be skipped.
     private func settlePendingStopAsDeclined(reason: String) {
@@ -1015,6 +1043,7 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
 
     /// About 10 s after a lock with a passcode. Logged only, for the lock tests' timeline.
     @objc private func handleProtectedDataUnavailable() {
+        lastLockSignalUptime = ProcessInfo.processInfo.systemUptime
         LockGrace.log("lock-signal protected-data-unavailable state=\(broadcastState.rawValue) grace=\(LockGrace.isActive ? 1 : 0)")
         if pendingUserStop != nil {
             settleUserStop(asLock: true, reason: "protected-data")
