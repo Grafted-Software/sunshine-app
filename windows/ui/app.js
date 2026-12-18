@@ -637,23 +637,20 @@ function home() {
     h("div", { class: "verse" }, h("span", { class: "text" }, VERSES[verseIndex][0]), h("span", { class: "ref" }, `~ ${VERSES[verseIndex][1]}`)));
 }
 
-// Home's first card on Windows (the owner, Dec 18): the Shield mark with monitoring's state, and the Sunshine Shield
-// switch. Where the agent doesn't report `shield` (Android), the plain monitoring card.
+// Home on Windows (the owner, Dec 18): Screen monitoring's own card, then a Sunshine Shield card with the Shield mark and
+// its switch, so the switch doesn't read as turning Sunshine off. Where the agent doesn't report `shield` (Android),
+// the monitoring card alone.
 function homeStatusCard() {
   const s = ui.status;
   if (typeof s.shield !== "boolean") return monitoringCard();
-  const { c, detail } = monitoringState();
-  const active = c.textContent === "Active";
-  return h("section", { class: "card" },
-    h("div", { class: "row hero" },
-      h("img", { src: "shield.svg", alt: "", class: `hero-mark${active ? "" : " off"}` }),
-      h("div", { class: "stack s8" }, cardLabel("Screen monitoring", null), c)),
-    footnote(detail),
-    h("div", { class: "divider" }),
-    h("div", { class: "stack s4" },
-      toggle("Sunshine Shield", s.shield, setShield),
-      footnote("Automatically block the screen when content is detected.")),
-    errorText(ui.errors.shield));
+  return [monitoringCard(),
+    h("section", { class: "card" },
+      h("div", { class: "row hero" },
+        h("img", { src: "shield.svg", alt: "", class: `hero-mark${s.shield ? "" : " off"}` }),
+        h("div", { class: "stack s4", style: "flex:1" },
+          toggle("Sunshine Shield", s.shield, setShield),
+          footnote("Automatically block the screen when content is detected."))),
+      errorText(ui.errors.shield))];
 }
 
 // Monitoring's chip, and a line when it isn't running.

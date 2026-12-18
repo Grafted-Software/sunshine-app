@@ -893,7 +893,7 @@ fn tray_icon(rgb: [u8; 3]) -> HICON {
     sun_icon(unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32, rgb)
 }
 
-/// The small Shield as an icon `size` pixels square, its sun in `rgb` (the tray; Dec 18, before the sun alone).
+/// The small Shield as an icon `size` pixels square, the shield in `rgb` (the tray; Dec 18, before the sun alone).
 pub fn sun_icon(size: u32, rgb: [u8; 3]) -> HICON {
     let rgba = small_icon_rgba(size, rgb);
     // Straight (not premultiplied) BGRA: that's what 32-bit icon colour bitmaps hold.
@@ -930,10 +930,10 @@ pub fn sun_icon(size: u32, rgb: [u8; 3]) -> HICON {
 /// (icon colour, menu/tooltip line) for the current state.
 fn tray_status() -> ([u8; 3], String) {
     let a = agent();
-    const AMBER: [u8; 3] = [232, 163, 61];
-    // Light enough to read on the shield's sage.
-    const GREY: [u8; 3] = [201, 195, 186];
-    const CORAL: [u8; 3] = [224, 122, 95];
+    // The shield's colour: the icon's sand when all is well.
+    const AMBER: [u8; 3] = [233, 168, 94];
+    const GREY: [u8; 3] = [154, 148, 138];
+    const CORAL: [u8; 3] = [207, 102, 74];
     match a.pause_reason() {
         Some("signed out") => (GREY, "Sunshine: not signed in".into()),
         Some(r) => (AMBER, format!("Sunshine: paused while {r}")),

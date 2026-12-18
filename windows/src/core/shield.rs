@@ -82,19 +82,19 @@ pub fn svg_path(d: &str) -> Vec<Seg> {
     out
 }
 
-/// The owner's Shield mark (Dec 17): a green shield with a lighter outline and an amber sun, on a 1000-unit square, in
-/// the app's sage and amber since Dec 18 (the owner's pick).
+/// The owner's Shield mark (Dec 17): a shield with a light outline and a sun, on a 1000-unit square. Since Dec 18 the
+/// "dune" colours (the owner's pick): sand-amber shield, cream outline, white sun, flat here where the icon has gradients.
 /// Each shape's left half is a shade lighter than its right. Colours are 0xRRGGBB.
 pub mod mark {
     pub const OUTER: &str = "M 500 125 C 514 125, 526 135, 548 150 C 618 196, 706 213, 778 216 C 799 217, 812.5 231, 812.5 252 L 812.5 505 C 812.5 676, 682 798, 522 869 C 508 875, 492 875, 478 869 C 318 798, 187.5 676, 187.5 505 L 187.5 252 C 187.5 231, 201 217, 222 216 C 294 213, 382 196, 452 150 C 474 135, 486 125, 500 125 Z";
     pub const OUTLINE: &str = "M 500 190 C 511 190, 522 197, 540 209 C 600 247, 675 262, 735 266 C 747 267, 754 275, 754 287 L 754 503 C 754 643, 646 745, 514 806 C 505 810, 495 810, 486 806 C 354 745, 246 643, 246 503 L 246 287 C 246 275, 253 267, 265 266 C 325 262, 400 247, 460 209 C 478 197, 489 190, 500 190 Z";
     pub const INNER: &str = "M 500 222 C 509 222, 519 228, 535 238 C 589 272, 656 286, 710 290 C 720 291, 726 298, 726 308 L 726 502 C 726 626, 629 717, 512 772 C 504 776, 496 776, 488 772 C 371 717, 274 626, 274 502 L 274 308 C 274 298, 280 291, 290 290 C 344 286, 411 272, 465 238 C 481 228, 491 222, 500 222 Z";
     /// (left, right) halves.
-    pub const OUTER_FILL: (u32, u32) = (0x4F7A5D, 0x44694F);
-    pub const OUTLINE_STROKE: (u32, u32) = (0x8FB29A, 0x86A991);
-    pub const OUTLINE_WIDTH: f32 = 6.0;
-    pub const INNER_FILL: (u32, u32) = (0x5E8A6C, 0x527C60);
-    pub const SUN: u32 = 0xE8A33D;
+    pub const OUTER_FILL: (u32, u32) = (0xE9A85E, 0xD9934A);
+    pub const OUTLINE_STROKE: (u32, u32) = (0xFFF3DD, 0xFBE7C6);
+    pub const OUTLINE_WIDTH: f32 = 7.0;
+    pub const INNER_FILL: (u32, u32) = (0xF7CB86, 0xEFB869);
+    pub const SUN: u32 = 0xFFFAF0;
     pub const SUN_RADIUS: f32 = 97.0;
     /// 16 rays, 22.5° apart, each a rounded bar from 325 to 381 above the centre, 19 wide.
     pub const RAYS: u32 = 16;
@@ -104,9 +104,12 @@ pub mod mark {
     pub const BOUNDS: (f32, f32, f32, f32) = (187.5, 125.0, 812.5, 875.0);
 }
 
-/// The small Shield (Dec 18): the shield's outline in two sages and a sun of 8 rays, drawn for 16 to 64 px (the tray,
-/// the settings window). The sun's colour is the tray's status. Straight RGBA, `size` pixels square.
-pub fn small_icon_rgba(size: u32, sun: [u8; 3]) -> Vec<u8> {
+/// The small Shield (Dec 18): the shield's outline, its left half `shield` and its right a shade darker, with a white
+/// sun of 8 rays, drawn for 16 to 64 px (the tray, the settings window). The shield's colour is the tray's status.
+/// Straight RGBA, `size` pixels square.
+pub fn small_icon_rgba(size: u32, shield: [u8; 3]) -> Vec<u8> {
+    let sun = rgb(mark::SUN);
+    let right = shield.map(|c| (c as f32 * 0.9) as u8);
     // The design's box (`small-shield.svg`): the shield fills the height, centred.
     let (x0, y0, span) = (150.0f32, 110.0f32, 780.0f32);
     let k = span / size as f32;
@@ -138,9 +141,9 @@ pub fn small_icon_rgba(size: u32, sun: [u8; 3]) -> Vec<u8> {
                     let c = if on_sun {
                         sun
                     } else if px < 500.0 {
-                        rgb(mark::INNER_FILL.0)
+                        shield
                     } else {
-                        rgb(mark::OUTER_FILL.0)
+                        right
                     };
                     r += c[0] as u32;
                     g += c[1] as u32;
@@ -223,12 +226,12 @@ mod tests {
 
     #[test]
     fn the_small_shield_is_opaque_inside_and_clear_at_the_corners() {
-        let px = small_icon_rgba(32, [232, 163, 61]);
+        let px = small_icon_rgba(32, [233, 168, 94]);
         let at = |x: usize, y: usize| &px[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4];
         assert_eq!(at(0, 0)[3], 0);
         assert_eq!(at(31, 31)[3], 0);
         // The sun's centre.
-        assert_eq!(at(16, 15), &[232, 163, 61, 255]);
+        assert_eq!(at(16, 15), &[255, 250, 240, 255]);
         // Shield, left of the sun.
         assert_eq!(at(7, 12)[3], 255);
     }

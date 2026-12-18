@@ -8,15 +8,14 @@ All dates are 2026. New entries go at the top.
   passed after two scans, then went straight back up when closed. The scan now reads the top window of another app
   under the cover (`system::foreground`), so the cover waits for that page to go. The buttons answer the mouse (a
   shade, a darker outline and the hand cursor), and "Closing…" sits where the app's Close button was. The card is centred, no longer a little above the middle.
-  The heading breaks before "on your screen". The Windows app icon (installer, Start menu, Apps list) is now the
-  owner's Shield mark on the dark grey page (his pick), the shield a little smaller than in the first mockup
-  (`windows/assets/app-icon.svg` and `.png`); the tray keeps its sun, whose colour shows the state.
-  Home's first card shows the Shield mark beside Screen monitoring's state (greyed when monitoring isn't active) and
-  has the Sunshine Shield switch, "Automatically block the screen when content is detected." Settings keeps its
-  Sunshine Shield card. Android, which has no Shield, keeps the plain monitoring card.
-  The Shield mark everywhere on Windows (cover, Home, app icon) is in the app's sage and amber (the owner's pick), and
-  the tray and the settings window show a small Shield (`core::shield::small_icon_rgba`) whose sun takes the tray's
-  status colour: amber on or paused, coral when Sunshine can't see the screen, grey when signed out.
+  The heading breaks before "on your screen". Home shows Screen monitoring's card, then a Sunshine Shield card with
+  the Shield mark (grey while off) and its switch, "Automatically block the screen when content is detected."
+  Settings keeps its Sunshine Shield card; Android, which has no Shield, shows the monitoring card alone.
+- **The dune Shield is Sunshine's icon (Dec 18, the owner's pick).** A sand-amber shield with a cream outline and a
+  white sun on cream: the iOS, Mac, Android and Windows app icons (`windows/assets/app-icon.svg` is the source), the
+  Shield cover's mark, Home's mark (`windows/ui/shield.svg`), and on Windows a small Shield
+  (`core::shield::small_icon_rgba`) for the tray and settings window, the shield's colour showing the tray's status:
+  sand when on or paused, coral when Sunshine can't see the screen, grey when signed out.
 - **Windows: Sunshine Shield redesign (Dec 17, after the owner's first test).** The cover now looks like the landing
   page: a rounded card on the cream page (the grey one in dark mode, following Windows' app mode and its changes), the
   owner's Shield mark (a green shield with an amber sun; `core::shield::mark`), amber pill buttons and outlined ones,
