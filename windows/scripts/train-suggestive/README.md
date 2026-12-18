@@ -79,6 +79,14 @@ features-tiles.npz` trains on them, and `head-report.json`'s `by_layout` splits 
 
 `cv.py` compares head setups by cross-validation over all the photos, on the features alone (minutes on the GPU).
 
+**Other backbones (Dec 18, an experiment).** `backbones.py` wraps other image models to take Marqo's input and return
+their pooled features: `siglip2-b16` (SigLIP 2 ViT-B/16 at 384, Apache-2.0), `dinov2-s14` (DINOv2 ViT-S/14 with
+registers at 224, Apache-2.0) and `freepik` (the closer look's EVA02-Base, MIT). `features.py --backbone <name> --out
+<file>` makes their features from the same looks; `cv.py` and `train.py` take `--features <file>` and size the head
+from it (`head.pt` records the backbone); `export.py --features-only --backbone a,b,c` exports them side by side for
+the eval's feature cache, with a `.json` giving each one's columns, and `rescore.py --columns START:END` reads one.
+Nothing ships from this: a head on another backbone doesn't export as the add-on.
+
 Send the agent the output of `train.py`. Instead of the model file, you can send `head.pt` from the data folder: a few kilobytes of numbers. The agent can export from it and upload to the server's `win-marqo` slot.
 
 A stopped `fetch.py` carries on where it left off. Deleting the `images` folder after training is fine; only a later fine-tune needs the photos again.
