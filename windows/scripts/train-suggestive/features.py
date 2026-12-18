@@ -15,7 +15,10 @@ images then get two more looks: the screen-width square and the half-size square
 With --backbone <name> (Dec 18, the backbone bake-off: backbones.py), another backbone's pooled features instead of
 Marqo's, from the same looks; nsfw is then 0 (only Marqo has that output).
 
-Usage: python features.py [--augment 4] [--tiles 0] [--backbone marqo] [--out <file>] [--workers 12] [--batch 256]
+With --limit N (Dec 18, the bake-off's smoke test), only N of the picked images, a seeded random sample (the same
+one for every backbone).
+
+Usage: python features.py [--augment 4] [--tiles 0] [--backbone marqo] [--limit N] [--out <file>] [--workers 12] [--batch 256]
 Writes features.npz (features, nsfw, labels, bucket, split, image, variant, backbone) to the data folder.
 """
 import argparse
@@ -175,12 +178,15 @@ def main():
     p.add_argument("--workers", type=int, default=max(1, min(12, (os.cpu_count() or 4) - 2)))
     p.add_argument("--batch", type=int, default=256)
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--limit", type=int, default=0, help="only this many images, a seeded random sample")
     a = p.parse_args()
     selftest()
     root = data_dir()
     header, *lines = open(os.path.join(root, "picks.tsv"), encoding="utf-8").read().splitlines()
     names = header.split("\t")
     rows = [dict(zip(names, line.split("\t"))) for line in lines]
+    if 0 < a.limit < len(rows):
+        rows = random.Random(a.seed).sample(rows, a.limit)
     if a.backbone == "marqo":
         model = load_marqo()
         check_against_shipped(model)

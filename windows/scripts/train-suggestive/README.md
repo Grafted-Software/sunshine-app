@@ -87,6 +87,8 @@ embedding through sentence-transformers, Apache-2.0; training features only, it 
 <file>` makes their features from the same looks; `cv.py` and `train.py` take `--features <file>` and size the head
 from it (`head.pt` records the backbone); `export.py --features-only --backbone a,b,c` exports them side by side for
 the eval's feature cache, with a `.json` giving each one's columns, and `rescore.py --columns START:END` reads one.
+`features.py --limit N` takes a seeded random sample of N picked images, the same for every backbone, for a quick
+smoke test.
 Nothing ships from this: a head on another backbone doesn't export as the add-on.
 
 Send the agent the output of `train.py`. Instead of the model file, you can send `head.pt` from the data folder: a few kilobytes of numbers. The agent can export from it and upload to the server's `win-marqo` slot.
