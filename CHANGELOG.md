@@ -2,7 +2,11 @@
 
 All dates are 2026. New entries go at the top.
 
-## Unreleased (next Mac, Windows and Android build: 0.3.3)
+## 0.3.4 (Dec 18: Windows and Mac; Android stays 0.3.3)
+- **Windows: the Shield switch lines up with the badges, and Sunshine.exe has the icon.** Home's Shield card stretched
+  its text column with an inline style, which the settings page's Content-Security-Policy (`style-src 'self'`) blocks,
+  so the switch sat where the description ended. It is a class now (`.hero .grow`); keep layout out of `style`
+  attributes there. `build.rs` embeds `assets/app-icon.ico` in Sunshine.exe (Windows hosts only, `winresource`).
 - **Windows: Sunshine Shield after the owner's Dec 18 test.** While the cover is up it has the foreground, so the
   scan read the cover's own title instead of the page under it: a test cover over a "dogs" search said the content had
   passed after two scans, then went straight back up when closed. The scan now reads the top window of another app
