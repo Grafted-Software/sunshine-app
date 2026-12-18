@@ -9,7 +9,7 @@ All dates are 2026. New entries go at the top.
   under the cover (`system::foreground`), so the cover waits for that page to go. The buttons answer the mouse (a
   shade, a darker outline and the hand cursor), and "Closing…" sits where the app's Close button was. The card is centred, no longer a little above the middle.
   The heading breaks before "on your screen". The Windows app icon (installer, Start menu, Apps list) is now the
-  owner's Shield mark on the cream page, the shield a little smaller than in the first mockup
+  owner's Shield mark on the dark grey page (his pick), the shield a little smaller than in the first mockup
   (`windows/assets/app-icon.svg` and `.png`); the tray keeps its sun, whose colour shows the state.
   Home's first card shows the Shield mark beside Screen monitoring's state (greyed when monitoring isn't active) and
   has the Sunshine Shield switch, "Automatically block the screen when content is detected." Settings keeps its

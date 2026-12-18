@@ -129,7 +129,7 @@ Copy-Item $models (Join-Path $stage "models")
 Copy-Item "models\NOTICE.md" (Join-Path $stage "licenses\models.md")
 Copy-Item "onnxruntime\LICENSE" (Join-Path $stage "licenses\onnxruntime-LICENSE.txt")
 Copy-Item "onnxruntime\ThirdPartyNotices.txt" (Join-Path $stage "licenses\onnxruntime-ThirdPartyNotices.txt")
-# The app icon, for the installer, Start menu and Apps list: the owner's Shield mark on the cream page (Dec 18;
+# The app icon, for the installer, Start menu and Apps list: the owner's Shield mark on dark grey (Dec 18;
 # assets\app-icon.svg is its source, rendered to the PNG).
 $iconSrc = Join-Path $root "assets\app-icon.png"
 & $venvPy -m pip install pillow --quiet; Check "pip install pillow"
