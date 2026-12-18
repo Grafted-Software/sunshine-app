@@ -258,8 +258,11 @@ func levelName(_ level: SensitivityLevel) -> String {
 /// One frame with one stage 2 model: stage 2's verdict (nil when it didn't run), each level's tier and score, and the
 /// explicit score before the suggestive signal joins it.
 /// A still image stays on screen, so "urgent needs two captures" is met by the next capture and isn't modelled.
+/// `neutral`: per level, Freepik's P(neutral) on the crop the swimsuit label and the add-on peaked on, as its neutral
+/// rule judged them (-1 where it didn't look), so a different cut-off can be replayed offline. Empty without the rule.
 func score(_ frame: CGImage, _ result: DetectionResult, _ classifier: Stage2Classifier)
-    -> (verdict: Stage2Classifier.Verdict?, tiers: [String: String], scores: [String: Double], explicit: Double) {
+    -> (verdict: Stage2Classifier.Verdict?, tiers: [String: String], scores: [String: Double], explicit: Double,
+        neutral: [String: [Double]]) {
     CaptureDefaults.developerStage2Model = classifier.kind
     let signals = result.signals
     var sexual = result.sexual
@@ -305,6 +308,7 @@ func score(_ frame: CGImage, _ result: DetectionResult, _ classifier: Stage2Clas
     let labelPeak = NeutralOverrule.peak(cropSignals.map(\.swimwear))
     var tiers: [String: String] = [:]
     var scores: [String: Double] = [:]
+    var neutralSeen: [String: [Double]] = [:]
     for level in levels {
         CaptureDefaults.thresholds = level.thresholds
         // 1.7.6: Freepik's neutral on the crop the label or the add-on peaked on overrules it, as
@@ -328,6 +332,8 @@ func score(_ frame: CGImage, _ result: DetectionResult, _ classifier: Stage2Clas
             }
             overruled = judged.overruled
             seen = known
+            let peaks = [labelPeak.flatMap { cropSignals[$0].rect }, addOnPeak.flatMap { cropSignals[$0].rect }]
+            neutralSeen[levelName(level)] = peaks.map { crop in known.first(where: { $0.crop == crop })?.neutral ?? -1 }
         }
         // Stage 2's suggestive class only with `developerStage2LowCounts` (off from 1.7.9), as screen share.
         let suggestive = max(overruled[0] ? 0 : label, CaptureDefaults.developerStage2LowCounts ? (verdict?.low ?? 0) : 0)
@@ -342,7 +348,7 @@ func score(_ frame: CGImage, _ result: DetectionResult, _ classifier: Stage2Clas
         tiers[levelName(level)] = CaptureDefaults.effectiveThresholds.tier(for: value) ?? "none"
         scores[levelName(level)] = value
     }
-    return (verdict, tiers, scores, sexual)
+    return (verdict, tiers, scores, sexual, neutralSeen)
 }
 
 /// The add-on's outputs the swimsuit label takes its support from in Safari, as the handler's `classify` does: the
@@ -587,7 +593,7 @@ for entry in entries where !unknown.contains(entry.label) {
         for (variant, frame) in safariOnly ? [] : variants(image) {
             let result = detector.analyze(frame, testMode: false, options: options)
             for classifier in classifiers {
-                let (verdict, tiers, scores, explicit) = score(frame, result, classifier)
+                let (verdict, tiers, scores, explicit, neutralSeen) = score(frame, result, classifier)
                 var record = stage1Fields(result.signals)
                 record["id"] = id
                 record["label"] = entry.label
@@ -598,6 +604,10 @@ for entry in entries where !unknown.contains(entry.label) {
                 record["explicit"] = round4(explicit)
                 if let verdict {
                     record["s2"] = [verdict.neutral, verdict.low, verdict.medium, verdict.high].map(round4)
+                }
+                if !neutralSeen.isEmpty {
+                    // Freepik's P(neutral) on the label's and the add-on's peak crops, per level (-1: no look).
+                    record["ovn"] = neutralSeen.mapValues { $0.map(round4) }
                 }
                 keep(record, row: "\(entry.label) | \(variant) | \(classifier.kind.title)", label: entry.label, tiers: tiers)
             }
