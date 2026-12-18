@@ -32,6 +32,9 @@ Usage:
   -PixabayKey adds scripts\eval-sets\pixabay.json's sets (cooking video frames, men's swimwear, people, beach,
               fitness; scripts\eval-sets\README.md), listed by pixabay-list.py into eval\pixabay.tsv and reused for
               24 hours, as Pixabay asks (default: $env:PIXABAY_KEY); never printed. Needs Python 3
+  -FeaturesModel  Marqo's backbone alone (train-suggestive\export.py --features-only): its features per region go to
+              <results>.features.ndjson beside the scores, the cache train-suggestive\rescore.py rescores add-ons from
+  -AlwaysLook runs the closer looks on every region (for a feature cache; the replay decides which count)
   -Seed       which rows a spec samples; the same seed picks the same images next time (default 1)
 #>
 # CmdletBinding: an unknown option (say -PixabayKey on a copy of this script from before it) is an error, not ignored.
@@ -50,6 +53,8 @@ param(
   [string]$HfToken = $env:HF_TOKEN,
   [string]$PixabayKey = $env:PIXABAY_KEY,
   [switch]$NoExplicit,
+  [string]$FeaturesModel,
+  [switch]$AlwaysLook,
   [int]$Seed = 1
 )
 $ErrorActionPreference = "Stop"
@@ -254,9 +259,14 @@ try {
     $evalArgs += @("--per-class", $PerClass, "--variants", $Variants, "--threads", $Threads)
     if ($Gpu) { $evalArgs += "--gpu" }
     if ($Marqo) { $evalArgs += @("--marqo", (Resolve-Path $Marqo).Path) }
+    if ($AlwaysLook) { $evalArgs += "--always-look" }
+    $features = $out -replace '\.jsonl$', '.features.ndjson'
+    $featuresTarget = if ($first) { $features } else { "$features.part" }
+    if ($FeaturesModel) { $evalArgs += @("--features-model", (Resolve-Path $FeaturesModel).Path, "--features", $featuresTarget) }
     & (Join-Path $bin "blind_eval.exe") @evalArgs
     if ($LASTEXITCODE -ne 0) { throw "blind_eval failed" }
     if (-not $first) { Get-Content $target | Add-Content $out; Remove-Item $target }
+    if (-not $first -and $FeaturesModel) { Get-Content $featuresTarget | Add-Content $features; Remove-Item $featuresTarget }
     $first = $false
   }
 } finally {

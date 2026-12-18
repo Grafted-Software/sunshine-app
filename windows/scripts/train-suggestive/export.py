@@ -4,7 +4,11 @@
 Checks both outputs against PyTorch, and output 0 against the shipped Marqo (..\\..\\models\\marqo-nsfw-384.onnx)
 when it's there. Prints the file's size and SHA-256, and the manifest entry for the server's win-marqo slot.
 
-Usage: python export.py [--head <data folder>\\head.pt] [--out ..\\..\\models\\marqo-soulair-384.onnx]
+With --features-only it exports Marqo's backbone alone, output "features" [1, 192] (the pooled features the head
+reads), for the eval's feature cache (blind_eval --features-model; rescore.py), checked against PyTorch.
+
+Usage: python export.py [--features-only --out <file>]
+       python export.py [--head <data folder>\\head.pt] [--out ..\\..\\models\\marqo-soulair-384.onnx]
 """
 import argparse
 import hashlib
@@ -22,6 +26,32 @@ from train import make
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = os.path.join(HERE, "..", "..", "models")
+
+
+class Features(torch.nn.Module):
+    def __init__(self, marqo):
+        super().__init__()
+        self.marqo = marqo
+
+    def forward(self, x):
+        return self.marqo.forward_head(self.marqo.forward_features(x), pre_logits=True)
+
+
+def export_features(out):
+    model = Features(load_marqo()).eval()
+    with torch.no_grad():
+        torch.onnx.export(model, torch.zeros(1, 3, SIZE, SIZE), out, input_names=["image"], output_names=["features"],
+                          opset_version=17, dynamo=False)
+    session = ort.InferenceSession(out, providers=["CPUExecutionProvider"])
+    worst = 0.0
+    with torch.no_grad():
+        for x in fixtures():
+            want = model(x[None]).numpy()[0]
+            got = session.run(None, {"image": x[None].numpy()})[0][0]
+            worst = max(worst, float(np.abs(want - got).max()))
+    if worst > 1e-4:
+        raise SystemExit(f"the export doesn't match ({worst})")
+    print(f"{out}: features only, {len(want)} values, matches PyTorch (max difference {worst:.2e})")
 
 
 class WithHead(torch.nn.Module):
@@ -45,8 +75,13 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", default=os.path.join(MODELS, "marqo-soulair-384.onnx"))
     p.add_argument("--head", default=os.path.join(data_dir(), "head.pt"))
+    p.add_argument("--features-only", action="store_true")
     a = p.parse_args()
     timm.layers.set_fused_attn(False)
+    if a.features_only:
+        if a.out == p.get_default("out"):
+            raise SystemExit("--features-only needs its own --out (not the add-on model's file)")
+        return export_features(a.out)
     saved = torch.load(a.head, weights_only=False)
     head = make(saved["kind"])
     head.load_state_dict(saved["state"])
