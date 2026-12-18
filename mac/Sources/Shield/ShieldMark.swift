@@ -14,17 +14,19 @@ struct ShieldMark: View {
             context.translateBy(x: (size.width - box.width * k) / 2 - box.minX * k, y: (size.height - box.height * k) / 2 - box.minY * k)
             context.scaleBy(x: k, y: k)
             let left = Path(CGRect(x: 0, y: 0, width: 500, height: 1000))
-            let right = Path(CGRect(x: 500, y: 0, width: 500, height: 1000))
             let outer = SVGPath.parse(ShieldShapes.outer)
             let outline = SVGPath.parse(ShieldShapes.outline)
             let inner = SVGPath.parse(ShieldShapes.inner)
             let top = CGPoint(x: 500, y: 125), bottom = CGPoint(x: 500, y: 875)
-            for (clip, sand, stroke, fill) in [
+            // The whole shield in the right half's colours, then the left half laid over it: two clipped halves side
+            // by side leave a hairline seam where their antialiased edges meet (the owner spotted it, Dec 18).
+            let layers: [(Path?, (Int, Int), Int, Int)] = [
+                (nil, (0xEFB264, 0xC9742A), 0xFBE7C6, 0xEFB869),
                 (left, (0xF6C27A, 0xD98636), 0xFFF3DD, 0xF7CB86),
-                (right, (0xEFB264, 0xC9742A), 0xFBE7C6, 0xEFB869),
-            ] {
+            ]
+            for (clip, sand, stroke, fill) in layers {
                 var half = context
-                half.clip(to: clip)
+                if let clip { half.clip(to: clip) }
                 half.fill(outer, with: .linearGradient(
                     Gradient(colors: [Color(hex: sand.0), Color(hex: sand.1)]), startPoint: top, endPoint: bottom
                 ))
