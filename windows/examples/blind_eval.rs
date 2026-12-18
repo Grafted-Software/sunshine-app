@@ -15,6 +15,8 @@
 //! prints the largest difference.
 //! `--threads N` (default 4) runs the models on N threads in the agent's background mode (EcoQoS, below-normal
 //! priority), so the PC stays cool and quiet; `--threads 0` uses every core but one at normal priority (faster, loud).
+//! `--fetchers N` (default 16) fetches up to N images at once, so slow or dead links don't hold up the run; the images
+//! scored, their order and their scores are the same as fetching one at a time.
 //! `onnxruntime.dll` must sit next to this exe (the script copies it). Summarize with `eval_summary <out.jsonl>`.
 
 #[cfg(not(windows))]
@@ -48,6 +50,7 @@ fn main() {
     let per_class: usize = option("--per-class").map_or(0, |v| v.parse().expect("--per-class <number>"));
     let threads: usize = option("--threads").map_or(4, |v| v.parse().expect("--threads <number>"));
     let marqo_file = option("--marqo");
+    let fetchers: usize = option("--fetchers").map_or(16, |v| v.parse().expect("--fetchers <number>")).max(1);
     let wanted_variants: Vec<String> =
         option("--variants").unwrap_or_else(|| "page,thumb".into()).split(',').map(|v| v.trim().to_string()).collect();
     if args.len() < 3 {
@@ -149,13 +152,40 @@ fn main() {
     let mut scored: std::collections::BTreeMap<String, usize> = Default::default();
     let started = std::time::Instant::now();
     let (mut done, mut skipped, mut missing) = (0usize, 0usize, 0usize);
-    for (label, src) in sources.iter().filter(|(l, _)| !unknown.contains(l)) {
-        let label = label.clone();
-        if per_class > 0 && scored.get(&label).copied().unwrap_or(0) >= per_class {
-            continue;
+    let pending: Vec<&(String, String)> = sources.iter().filter(|(l, _)| !unknown.contains(l)).collect();
+    let mut pos = 0;
+    while pos < pending.len() {
+        // The next batch, fetched at once: sources in list order whose class still needs images. A source is only
+        // taken while its class's scored images plus those already in the batch are under --per-class; at the first
+        // one that depends on how the batch turns out, the batch ends, so the next batch starts there. That picks
+        // exactly the images fetching one at a time would.
+        let mut batch: Vec<&(String, String)> = Vec::new();
+        let mut in_batch: std::collections::BTreeMap<&str, usize> = Default::default();
+        while pos < pending.len() && batch.len() < fetchers {
+            let item = pending[pos];
+            if per_class > 0 {
+                let have = scored.get(&item.0).copied().unwrap_or(0);
+                if have >= per_class {
+                    pos += 1;
+                    continue;
+                }
+                let reserved = in_batch.entry(item.0.as_str()).or_default();
+                if have + *reserved >= per_class {
+                    break;
+                }
+                *reserved += 1;
+            }
+            batch.push(item);
+            pos += 1;
         }
-        {
-            let Some(bytes) = fetch(src) else {
+        let fetched: Vec<Option<Vec<u8>>> = std::thread::scope(|s| {
+            let fetch = &fetch;
+            let handles: Vec<_> = batch.iter().map(|(_, src)| s.spawn(move || fetch(src))).collect();
+            handles.into_iter().map(|h| h.join().ok().flatten()).collect()
+        });
+        for ((label, _), bytes) in batch.into_iter().zip(fetched) {
+            let label = label.clone();
+            let Some(bytes) = bytes else {
                 missing += 1;
                 continue;
             };
