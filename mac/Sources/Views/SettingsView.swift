@@ -2,7 +2,7 @@ import ServiceManagement
 import SwiftUI
 
 /// Settings, in the iOS card order where a card applies on a Mac: Partners, Reports, Sensitivity, Start at login,
-/// Devices, Account. The copy is iOS's (`App/Views/SettingsView.swift`); keep the two in step (CLAUDE.md, parity).
+/// Devices, Sunshine Shield (Mac and Windows), Updates, Account. The copy is iOS's (`App/Views/SettingsView.swift`); keep the two in step (CLAUDE.md, parity).
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(AuthSession.self) private var auth
@@ -25,6 +25,7 @@ struct SettingsView: View {
     @State private var accountError: String?
     @State private var showLicenses = false
     @State private var autoUpdate = Updater.shared.automatic
+    @State private var shieldOn = SunshineShield.isOn
 
     var body: some View {
         ScrollView {
@@ -39,6 +40,7 @@ struct SettingsView: View {
                     .sunCard()
                 loginItemCard
                 devicesCard
+                shieldCard
                 updatesCard
                 accountCard
                 pageLink("Diagnostics", systemImage: "stethoscope") { DiagnosticsView() }
@@ -315,6 +317,25 @@ struct SettingsView: View {
     // MARK: - Updates
 
     /// Automatic updates (Windows' Updates card): on by default.
+    /// Sunshine Shield (Mac and Windows), off by default; the same switch as Home's card.
+    private var shieldCard: some View {
+        SunSection("Sunshine Shield") {
+            HStack {
+                Text("Sunshine Shield")
+                Spacer()
+                Toggle("Sunshine Shield", isOn: $shieldOn)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(Theme.sage)
+                    .onChange(of: shieldOn) { _, on in SunshineShield.isOn = on }
+            }
+            Text("When Sunshine sees explicit content, it covers every screen and mutes the sound until the content has passed. From the cover you can quit an app or mark a false alarm. Your partners see the alert as concerning, with a note that Sunshine Shield blocked it.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .onAppear { shieldOn = SunshineShield.isOn }
+    }
+
     private var updatesCard: some View {
         SunSection("Updates") {
             Toggle("Automatic updates", isOn: $autoUpdate)

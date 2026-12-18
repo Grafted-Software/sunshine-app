@@ -1,18 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// Home, laid out like the iOS app's: monitoring and partners, the last sync, and a Bible verse.
+/// Home, laid out like the iOS app's: monitoring, Sunshine Shield (as Windows, Dec 18), partners, the last sync, and a
+/// Bible verse.
 struct HomeView: View {
     @Environment(ScreenCaptureManager.self) private var manager
     @Environment(AuthSession.self) private var auth
     @Environment(SyncQueue.self) private var syncQueue
 
     @State private var partners: [Partner] = []
+    @State private var shieldOn = SunshineShield.isOn
 
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
                 monitoringCard
+                shieldCard
                 MacSafariCard()
                 partnersCard
                 TimelineView(.everyMinute) { _ in
@@ -63,6 +66,31 @@ struct HomeView: View {
             }
         }
         .sunCard()
+    }
+
+    /// Sunshine Shield's own card, so its switch doesn't read as turning Sunshine off (the owner, Dec 18).
+    private var shieldCard: some View {
+        HStack(spacing: 14) {
+            ShieldMark(off: !shieldOn)
+                .frame(width: 48, height: 57)
+            VStack(alignment: .leading, spacing: 4) {
+                // The switch at the card's right edge, in line with Screen monitoring's chip (as Windows).
+                HStack {
+                    Text("Sunshine Shield").font(.headline)
+                    Spacer()
+                    Toggle("Sunshine Shield", isOn: $shieldOn)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(Theme.sage)
+                        .onChange(of: shieldOn) { _, on in SunshineShield.isOn = on }
+                }
+                Text("Automatically block the screen when content is detected.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .sunCard()
+        .onAppear { shieldOn = SunshineShield.isOn }
     }
 
     private var partnersCard: some View {

@@ -49,11 +49,11 @@ Parity gaps, in the order recommended:
 10. **More CPU savings under video and games** if real hardware needs it: 10 s ticks whenever on battery; a lower stage-2 budget on battery; OCR of the foreground window's rectangle only.
 11. **Sunshine Shield (Dec 17, Windows first; feasibility study by the owner's thread).** Shipped on Windows: cover
     every monitor, mute, wait for the content to pass (clean scans of a changing screen), Close an App, False Alarm,
-    `shieldWindowMinutes`. Next, after a few days of normal use: on Windows, "Pause it" through the system media
+    `shieldWindowMinutes`. On the Mac since Dec 18 (`mac/Sources/Shield/`): a window over every screen and Space,
+    Core Audio mute, quit or force quit an app, Activity Monitor in place of Task Manager. Next, after a few days of normal use: on Windows, "Pause it" through the system media
     controls; a cover that Chrome doesn't count as covering, so video keeps drawing behind it. DRM video: read the streaming service's rating advisory
     on screen (a rating mark next to "sex", "nudity") as a digest event, then maybe a title lookup. **Parity gaps:**
-    Mac (a panel on every screen and Space, Core Audio mute, `NSRunningApplication` terminate; capture already leaves
-    Sunshine's windows out), Android (the accessibility overlay can cover and mute, but its capture can't leave the
+    Android (the accessibility overlay can cover and mute, but its capture can't leave the
     cover out), iOS (no drawing over other apps; Safari could pause and mute the page's video).
 10. **Stretch: browser extension** for Chrome/Edge/Firefox via native messaging. Spec: `docs/superpowers/specs/2026-10-22-windows-browser-extension-design.md`. Needs a server contract bump (`browser` channel).
 

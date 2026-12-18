@@ -19,7 +19,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
-    MARKETING_VERSION: "0.3.3"
+    MARKETING_VERSION: "0.3.4"
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
@@ -30,6 +30,11 @@ targets:
     sources:
       - Sources
       - Assets.xcassets
+      # The icon for macOS 26 and later (Icon Composer, Dec 18): it follows light and dark, cream in light and the dark
+      # dune in dark. Older macOS uses Assets.xcassets/AppIcon (the dark dune, the owner's default).
+      - path: AppIcon.icon
+        type: file
+        buildPhase: resources
       # Shared with iOS: detection, sync, defaults and logging (Core), the sign-in and sync queue (App/Sync), the
       # launch flags (Shared/CaptureLaunch.swift) and the error copy.
       - path: ../Core

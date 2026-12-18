@@ -20,6 +20,8 @@ final class FrameScorer {
     var onFinished: (() -> Void)?
     /// Serious thermal state or Low Power Mode (the owner decides): stage 2 gets one crop. Read on `detectionQueue`.
     var backoff = false
+    /// Sunshine Shield (the Mac; nil on iOS, which can't draw over other apps). Called on `detectionQueue`.
+    weak var shield: ShieldHooks?
 
     let detectionQueue = DispatchQueue(
         label: CaptureIDs.detectionQueueLabel,
@@ -237,9 +239,27 @@ final class FrameScorer {
                 events.append(event.with(AlertContext(trigger: "test", found: "screen"), looks: nil))
             }
 
+            // Sunshine Shield (Mac): told every scored capture before the two-captures rule, so it can go up on the
+            // first sight of a picture at urgent and tell when the content has passed. Keywords alone never raise it
+            // (as Windows): a raw score that is just a counted keyword's is words. While it's up, what's seen goes
+            // out at digest level with the Shield note, and the warning and notice stay down (the cover says it all).
+            let wordsOnly = signals.keyword && rawSexual <= Detector.keywordScore
+            let shielded = shield?.scored(
+                ShieldSight(
+                    urgent: rawSexual >= thresholds.urgent && !wordsOnly,
+                    testUrgent: testMode && (result.test ?? 0) >= thresholds.urgent,
+                    flagged: rawSexual >= thresholds.digest || (testMode && (result.test ?? 0) >= thresholds.urgent),
+                    changed: !recheck,
+                    display: display
+                )
+            ) ?? false
+            if shielded, let shield {
+                events = events.map { shield.mark($0) }
+            }
+
             if !events.isEmpty {
                 let pending = events
-                AlertNotice.post(for: pending)
+                if !shielded { AlertNotice.post(for: pending) }
                 DispatchQueue.main.async { [weak self] in
                     for event in pending {
                         CaptureLog.line(
@@ -256,7 +276,7 @@ final class FrameScorer {
             // only groups what partners are sent. Real content outranks a test hit.
             let urgentSexual = thresholds.tier(for: sexual) == "urgent"
             let urgentTest = testMode && (result.test ?? 0) >= thresholds.urgent
-            if urgentSexual || urgentTest {
+            if (urgentSexual || urgentTest) && !shielded {
                 let test = !urgentSexual
                 DispatchQueue.main.async {
                     ContentWarning.post(test: test)
@@ -615,4 +635,25 @@ final class FrameScorer {
 
 private extension CGRect {
     var area: CGFloat { isNull ? 0 : width * height }
+}
+
+/// One scored capture, as Sunshine Shield sees it (before the two-captures rule).
+struct ShieldSight {
+    /// A picture or video at or above urgent (not words alone).
+    let urgent: Bool
+    /// Test mode's hit at or above urgent.
+    let testUrgent: Bool
+    /// At or above review level, or a test hit: the content hasn't passed.
+    let flagged: Bool
+    /// A new screen, not a still one scored again: a frozen frame proves nothing.
+    let changed: Bool
+    let display: UInt32
+}
+
+/// Sunshine Shield's side of the scoring (the Mac's `SunshineShield`). Called on the scorer's `detectionQueue`.
+protocol ShieldHooks: AnyObject {
+    /// Returns whether the cover is up now (it may have just been asked to go up by this sight).
+    func scored(_ sight: ShieldSight) -> Bool
+    /// An event seen while the cover is up: digest level with the Shield note (a test cover leaves it as it is).
+    func mark(_ event: OutgoingEvent) -> OutgoingEvent
 }

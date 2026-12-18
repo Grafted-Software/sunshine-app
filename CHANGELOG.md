@@ -3,6 +3,21 @@
 All dates are 2026. New entries go at the top.
 
 ## 0.3.4 (Dec 18: Windows and Mac; Android stays 0.3.3)
+- **Mac: Sunshine Shield (Dec 18, parity with Windows).** `mac/Sources/Shield/`: a picture at urgent (before the
+  second look, never words alone) covers every screen and Space with a window that takes focus and mutes every output
+  device through Core Audio (unmuted at the next launch if Sunshine stopped with it up). Close Shield once two clean
+  captures of a changing screen pass, Quit / Force Quit an app, Open Activity Monitor (in place of Task Manager),
+  False Alarm. The cover is Sunshine's own window, which the capture already leaves out. `FrameScorer` gained optional
+  `ShieldHooks` (nil on iOS); events seen under the cover go out at digest with `shielded`. Home has the Shield card
+  (switch at the card's right edge), Settings its card, Developer a test button; the menu bar shows the small Shield
+  (filled while monitoring). The Mac icon follows light and dark on macOS 26 (`mac/AppIcon.icon`); macOS 15 gets
+  its light (cream) version, since Xcode builds the older icon from the `.icon` (the owner chose that).
+- **Mac 0.3.3 lost its sign-in (Dec 18).** Root cause: the first Mac build signed on the owner's Mac was exported with
+  no provisioning profile, so it lacked the app-ID entitlement that the data-protection keychain (App Group access
+  group, `Core/Sync/Keychain.swift`) needs: it couldn't read the token 0.3.2 saved or store a new one ("Sign-in didn't
+  complete"). Fix: two Developer ID profiles named in the export options, and the build script stops unless the app
+  and the Safari extension each embed a profile and the app-ID entitlement. Files: the local build scripts; version
+  0.3.4 (`mac/project.yml`).
 - **Windows: the Shield switch lines up with the badges, and Sunshine.exe has the icon.** Home's Shield card stretched
   its text column with an inline style, which the settings page's Content-Security-Policy (`style-src 'self'`) blocks,
   so the switch sat where the description ended. It is a class now (`.hero .grow`); keep layout out of `style`
@@ -16,8 +31,8 @@ All dates are 2026. New entries go at the top.
   the Shield mark (grey while off) and its switch, "Automatically block the screen when content is detected."
   Settings keeps its Sunshine Shield card; Android, which has no Shield, shows the monitoring card alone.
 - **The dune Shield is Sunshine's icon (Dec 18, the owner's pick).** A sand-amber shield with a cream outline and a
-  white sun. The app icons default to its dark version, on a dark grey with a warm glow (the owner, Dec 18): Mac,
-  Android and Windows always (`windows/assets/app-icon.svg` is the source), and iOS follows the system, the cream
+  white sun. The app icons default to its dark version, on a dark grey with a warm glow (the owner, Dec 18): Android
+  and Windows always (`windows/assets/app-icon.svg` is the source; Mac: see the Mac Shield entry above), and iOS follows the system, the cream
   version in light mode and the dark one in dark mode (`AppIcon-Dark.png`, a luminosity appearance). Also the
   Shield cover's mark, Home's mark (`windows/ui/shield.svg`), and on Windows a small Shield
   (`core::shield::small_icon_rgba`) for the tray and settings window, the shield's colour showing the tray's status:
