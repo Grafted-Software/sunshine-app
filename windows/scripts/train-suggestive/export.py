@@ -4,7 +4,7 @@
 Checks both outputs against PyTorch, and output 0 against the shipped Marqo (..\\..\\models\\marqo-nsfw-384.onnx)
 when it's there. Prints the file's size and SHA-256, and the manifest entry for the server's win-marqo slot.
 
-Usage: python export.py [--out ..\\..\\models\\marqo-soulair-384.onnx]
+Usage: python export.py [--head <data folder>\\head.pt] [--out ..\\..\\models\\marqo-soulair-384.onnx]
 """
 import argparse
 import hashlib
@@ -44,9 +44,10 @@ def fixtures():
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", default=os.path.join(MODELS, "marqo-soulair-384.onnx"))
+    p.add_argument("--head", default=os.path.join(data_dir(), "head.pt"))
     a = p.parse_args()
     timm.layers.set_fused_attn(False)
-    saved = torch.load(os.path.join(data_dir(), "head.pt"), weights_only=False)
+    saved = torch.load(a.head, weights_only=False)
     head = make(saved["kind"])
     head.load_state_dict(saved["state"])
     model = WithHead(load_marqo(), head.eval()).eval()
