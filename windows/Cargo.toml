@@ -25,6 +25,10 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_
 windows-numerics = "0.3.1"
 wry = "0.57.0"
 
+[build-dependencies]
+# build.rs: the app icon in Sunshine.exe (Windows hosts only).
+winresource = "0.1.34"
+
 [profile.release]
 # Speed over size: the per-tick loops (readback, dHash, model input) run on every changed frame.
 opt-level = 3
