@@ -63,6 +63,13 @@ negatives from the training photos: after a first fit, every neutral look the he
 (`--mine-cut`) counts 3 times more, and the head is fitted again. The private eval repo's `retrain-pc.ps1` trains,
 exports and scores candidates this way against its baseline.
 
+**Feature cache (Dec 18).** `export.py --features-only --out <file>` exports Marqo's backbone up to the pooled
+192 features the add-on head reads. `blind-eval.ps1 -FeaturesModel <file> -AlwaysLook` (or `blind_eval --always-look
+--features-model <file> --features <out.ndjson>`) scores every region with the closer look and saves those features
+next to the results. `rescore.py --results <jsonl> --features <ndjson> --head <head.pt> --out <jsonl>` then swaps in a
+new head's scores in seconds, and `--check <real.jsonl>` first compares it with a real run of that head on a sample.
+Only numbers are cached, never images.
+
 `cv.py` compares head setups by cross-validation over all the photos, on the features alone (minutes on the GPU).
 
 Send the agent the output of `train.py`. Instead of the model file, you can send `head.pt` from the data folder: a few kilobytes of numbers. The agent can export from it and upload to the server's `win-marqo` slot.

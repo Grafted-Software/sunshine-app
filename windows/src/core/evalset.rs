@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::image::{mip_count, mip_size, model_level};
-use super::score::{Cuts, SensitivityLevel, Stage1};
+use super::score::{Context, Cuts, SensitivityLevel, Stage1};
 use super::tuning::Pipeline;
 use super::vision::{Rect, photo_regions, rect_at_level, region_level, skin_fraction, squash_bgra};
 
@@ -173,6 +173,9 @@ pub struct RegionScore {
     pub freepik: Option<[f32; 4]>,
     pub mobilenet: Option<[f32; 5]>,
     pub head: Option<[f32; 3]>,
+    /// Marqo's pooled features, when the Marqo run returns them after its outputs (`blind_eval --features-model`):
+    /// the feature cache that rescores a retrained add-on without the images (`train-suggestive/rescore.py`).
+    pub features: Option<Vec<f32>>,
 }
 
 /// Runs one model on a crop of a BGRA image: (pixels, stride, crop, model input edge) → its class probabilities.
@@ -182,6 +185,13 @@ pub type RunModel<'a> = dyn FnMut(&[u8], usize, Rect, u32) -> Option<Vec<f32>> +
 /// three, largest first) Marqo, the skin share, and both closer-look models on the copy the scanner would make when
 /// the region reaches `LOOK_FLOOR`. With `as_photo`, the whole image is one region instead (the finder is skipped).
 pub fn score_frame(mips: &Mips, as_photo: bool, run: &mut RunModel) -> Vec<RegionScore> {
+    score_frame_with(mips, as_photo, false, run)
+}
+
+/// `score_frame`, and with `always_look` the closer-look models run on every region, whatever Marqo, the skin share
+/// and the add-on said: for a cache whose add-on outputs are replaced later (the replay still decides which closer
+/// looks count, `region_score_at`), so a retrained add-on that looks where the live one didn't still has its scores.
+pub fn score_frame_with(mips: &Mips, as_photo: bool, always_look: bool, run: &mut RunModel) -> Vec<RegionScore> {
     let (w, h) = (mips.levels[0].1, mips.levels[0].2);
     let ml = model_level(w, h).min(mips.levels.len() as u32 - 1);
     let (frame, fw, fh) = &mips.levels[ml as usize];
@@ -196,7 +206,9 @@ pub fn score_frame(mips: &Mips, as_photo: bool, run: &mut RunModel) -> Vec<Regio
         .map(|r| {
             let skin = skin_fraction(frame, stride, r);
             let (d, s, c) = mips.region(r, ml, MARQO_SIZE);
-            let stage1 = run(d, s, c, MARQO_SIZE).and_then(|p| Stage1::from_outputs(&p));
+            let outputs = run(d, s, c, MARQO_SIZE);
+            let features = outputs.as_ref().and_then(|p| p.get(5..)).filter(|f| !f.is_empty()).map(<[f32]>::to_vec);
+            let stage1 = outputs.and_then(|p| Stage1::from_outputs(&p));
             let (marqo, head) = (stage1.map(|s| s.marqo), stage1.and_then(|s| s.head));
             // The closer look's copy: squashed to the model's square first, as `scan::snapshot` does.
             let mut closer = |size: u32| {
@@ -204,15 +216,16 @@ pub fn score_frame(mips: &Mips, as_photo: bool, run: &mut RunModel) -> Vec<Regio
                 let copy = squash_bgra(d, s, c, size as usize);
                 run(&copy, size as usize * 4, (0, 0, size, size), size)
             };
-            let look = marqo.is_none_or(|m| m >= LOOK_FLOOR.0)
+            let look = always_look
+                || marqo.is_none_or(|m| m >= LOOK_FLOOR.0)
                 || skin >= LOOK_FLOOR.1
                 || head.is_some_and(|h| h.iter().any(|&v| v >= LOOK_FLOOR_VISION));
             if !look {
-                return RegionScore { marqo, skin, freepik: None, mobilenet: None, head };
+                return RegionScore { marqo, skin, freepik: None, mobilenet: None, head, features };
             }
             let freepik = closer(FREEPIK_SIZE).and_then(|p| <[f32; 4]>::try_from(p.get(..4)?).ok());
             let mobilenet = closer(MOBILENET_SIZE).and_then(|p| <[f32; 5]>::try_from(p.get(..5)?).ok());
-            RegionScore { marqo, skin, freepik, mobilenet, head }
+            RegionScore { marqo, skin, freepik, mobilenet, head, features }
         })
         .collect()
 }
@@ -240,7 +253,13 @@ pub fn region_score(r: &Record, level: SensitivityLevel, closer: Closer, pipelin
 
 /// `region_score` at given cut-offs.
 pub fn region_score_at(r: &Record, cuts: &Cuts, closer: Closer, pipeline: &Pipeline) -> f64 {
-    let Some(marqo) = r.marqo else { return 0.0 };
+    region_why_at(r, cuts, closer, pipeline).0
+}
+
+/// `region_score_at`, and what decided it (`Cuts::score_why`): the trigger (explicit or suggestive) and its detail
+/// (swimwear, underwear or revealing for the add-on). `None` without a Marqo score.
+pub fn region_why_at(r: &Record, cuts: &Cuts, closer: Closer, pipeline: &Pipeline) -> (f64, Option<Context>) {
+    let Some(marqo) = r.marqo else { return (0.0, None) };
     let quad = match closer {
         Closer::Freepik => r.freepik,
         Closer::Mobilenet => r.mobilenet.map(mobilenet_quad),
@@ -248,7 +267,8 @@ pub fn region_score_at(r: &Record, cuts: &Cuts, closer: Closer, pipeline: &Pipel
     let cuts = Cuts { neutral_overrules: cuts.neutral_overrules.filter(|_| closer == Closer::Freepik), ..*cuts };
     let stage1 = Stage1 { marqo, head: r.head.filter(|_| pipeline.suggestive_head) };
     let looked = pipeline.flag_cue(stage1, r.skin.unwrap_or(0.0), &cuts, false, |_| true).is_some();
-    cuts.score_with(stage1, if looked { quad } else { None })
+    let (score, why) = cuts.score_why(stage1, if looked { quad } else { None });
+    (score, Some(why))
 }
 
 /// 0 (none), 1 (digest) or 2 (urgent) for a score at the cut-offs the scan scores at (`Cuts::thresholds`: High's is
@@ -302,6 +322,13 @@ pub struct ImageTier {
     pub level: String,
     pub tier: usize,
     pub score: f64,
+    /// What decided the highest region's score, when it reports: explicit or suggestive (`Context::trigger`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<&'static str>,
+    /// The suggestive kind (swimwear, underwear, revealing) or, for explicit, whether Marqo agreed (two_models or
+    /// one_model).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 /// Every image variant's tier at each level, with the cut-offs `cuts` gives each level (the built-in ones, or a
@@ -317,15 +344,22 @@ pub fn image_tiers(records: &[Record], pipeline: &Pipeline, cuts: impl Fn(Sensit
         for closer in [Closer::Freepik, Closer::Mobilenet] {
             for level in SensitivityLevel::ALL {
                 let at = cuts(level);
-                let score = regions.iter().map(|r| region_score_at(r, &at, closer, pipeline)).fold(0.0, f64::max);
+                let (score, why) = regions
+                    .iter()
+                    .map(|r| region_why_at(r, &at, closer, pipeline))
+                    .fold((0.0, None), |a, b| if b.0 > a.0 { b } else { a });
+                let tier = tier(score, &at);
+                let why = why.filter(|_| tier > 0);
                 out.push(ImageTier {
                     id: id.clone(),
                     label: label.clone(),
                     variant: variant.clone(),
                     closer,
                     level: level.key().to_string(),
-                    tier: tier(score, &at),
+                    tier,
                     score,
+                    trigger: why.as_ref().map(|w| w.trigger),
+                    detail: why.and_then(|w| w.detail.or(w.agreement.map(str::to_string))),
                 });
             }
         }
@@ -705,6 +739,29 @@ e,verification,/m/swim,0.0";
         // The add-on's review cut-off under its floor: the scan would look where the records have no look.
         assert!(gates_supported(&Pipeline::default(), Some((0.30, 0.80))));
         assert!(!gates_supported(&Pipeline::default(), Some((0.25, 0.80))));
+    }
+
+    #[test]
+    fn the_feature_cache_keeps_marqos_features_and_always_looks() {
+        // Below every floor, as above: with always_look the closer looks run anyway, and the features Marqo returns
+        // after its five outputs are kept; without them there are none.
+        let mut calls = Vec::new();
+        let mut run = |_: &[u8], _: usize, _: Rect, size: u32| {
+            calls.push(size);
+            Some(if size == MARQO_SIZE {
+                vec![0.01, 0.99, 0.0, 0.0, 0.0, 0.5, -0.25]
+            } else {
+                vec![0.9, 0.1, 0.0, 0.0, 0.0]
+            })
+        };
+        let flat = Mips::new(vec![30u8; 640 * 480 * 4], 640, 480);
+        let one = score_frame_with(&flat, true, true, &mut run);
+        assert_eq!(calls, vec![MARQO_SIZE, FREEPIK_SIZE, MOBILENET_SIZE]);
+        assert_eq!(one[0].features, Some(vec![0.5, -0.25]));
+        assert_eq!(one[0].head, Some([0.0, 0.0, 0.0]));
+        assert!(one[0].freepik.is_some());
+        let mut plain = |_: &[u8], _: usize, _: Rect, _: u32| Some(vec![0.01; 5]);
+        assert_eq!(score_frame(&flat, true, &mut plain)[0].features, None);
     }
 
     /// beta.11 (Nov 27, iOS field testing): the scan's rule and cue, mirrored.

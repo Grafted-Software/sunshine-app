@@ -118,6 +118,10 @@ pub struct Stage2 {
     /// The closer look's explicit part counts only from this Marqo score on the same region, 0 to 1 (0.15 by default;
     /// 0 turns it off). beta.13, iOS field testing; iOS reads the same field for screen share.
     pub explicit_marqo_floor: Option<f64>,
+    /// The closer look's suggestive part (P(low)) counts only when the add-on's highest output or Marqo on the same
+    /// region reaches this, 0 to 1 (off by default, and at 0; Dec 18, 2026 eval). Windows and Android: iOS and Mac
+    /// don't count P(low) on screen share.
+    pub low_needs_support: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -210,6 +214,7 @@ impl Tuning {
             neutral_overrules: s.neutral_overrules,
             neutral_overrules_from: unit(s.neutral_overrules_from),
             explicit_marqo_floor: unit(s.explicit_marqo_floor),
+            low_needs_support: unit(s.low_needs_support),
         });
         self.ocr = self.ocr.map(|o| Ocr {
             interval_seconds: range(o.interval_seconds, 5.0..=300.0),
@@ -237,8 +242,15 @@ impl Tuning {
         let neutral_overrules = self.neutral_overrules(None, None);
         let floor = self.stage2.as_ref().and_then(|s| s.explicit_marqo_floor).unwrap_or(EXPLICIT_MARQO_FLOOR);
         let explicit_marqo_floor = (floor > 0.0).then_some(floor);
+        let low_needs_support = self.stage2.as_ref().and_then(|s| s.low_needs_support).filter(|&c| c > 0.0);
         let Some(l) = SensitivityLevel::of(server) else {
-            return Cuts { urgent_needs_both, neutral_overrules, explicit_marqo_floor, ..Cuts::custom(server) };
+            return Cuts {
+                urgent_needs_both,
+                neutral_overrules,
+                explicit_marqo_floor,
+                low_needs_support,
+                ..Cuts::custom(server)
+            };
         };
         let tuned = self.level(l).unwrap_or_default();
         let thresholds = match (tuned.digest, tuned.urgent) {
@@ -261,7 +273,16 @@ impl Tuning {
                 _ => built_in,
             }
         });
-        Cuts { thresholds, suggestive, vision, revealing, urgent_needs_both, neutral_overrules, explicit_marqo_floor }
+        Cuts {
+            thresholds,
+            suggestive,
+            vision,
+            revealing,
+            urgent_needs_both,
+            neutral_overrules,
+            explicit_marqo_floor,
+            low_needs_support,
+        }
     }
 
     /// Freepik's neutral rule's cut-off, `None` when it's off: Developer's switch and cut-off (`on`, `from`) where
@@ -548,6 +569,7 @@ mod tests {
                 urgent_needs_both: true,
                 neutral_overrules: Some(0.95),
                 explicit_marqo_floor: Some(0.15),
+                low_needs_support: None,
             }
         );
         assert_eq!(t.episode_window_ms(), WINDOW_MS);
@@ -591,6 +613,11 @@ mod tests {
         assert_eq!(floor.cuts(MEDIUM).explicit_marqo_floor, Some(0.25));
         let off = Tuning::parse(br#"{"stage2":{"explicitMarqoFloor":0}}"#).unwrap();
         assert_eq!(off.cuts(MEDIUM).explicit_marqo_floor, None);
+        // Dec 18: Freepik's P(low) needs support only when the tuning asks for it.
+        assert_eq!(t.cuts(MEDIUM).low_needs_support, None);
+        let support = Tuning::parse(br#"{"stage2":{"lowNeedsSupport":0.3}}"#).unwrap();
+        assert_eq!(support.cuts(MEDIUM).low_needs_support, Some(0.3));
+        assert_eq!(Tuning::parse(br#"{"stage2":{"lowNeedsSupport":0}}"#).unwrap().cuts(MEDIUM).low_needs_support, None);
         // The support rule is on unless the tuning turns it off.
         assert!(!t.keywords().explicit_alone);
         let off = Tuning::parse(br#"{"keywords":{"needSupport":false}}"#).unwrap();

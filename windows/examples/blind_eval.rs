@@ -15,6 +15,13 @@
 //! prints the largest difference.
 //! `--threads N` (default 4) runs the models on N threads in the agent's background mode (EcoQoS, below-normal
 //! priority), so the PC stays cool and quiet; `--threads 0` uses every core but one at normal priority (faster, loud).
+//! `--fetchers N` (default 16) fetches up to N images at once, so slow or dead links don't hold up the run; the images
+//! scored, their order and their scores are the same as fetching one at a time.
+//! The feature cache (`scripts/train-suggestive/rescore.py` rescores a retrained add-on from it, without the images):
+//! `--features-model <file>` runs Marqo's backbone alone (`export.py --features-only`) on each region beside `--marqo`,
+//! and `--features <out.jsonl>` writes its pooled features, one line per region: `{"id","variant","region","f"}`.
+//! `--always-look` runs the closer looks on every region, so a rescored add-on that would look where this one didn't
+//! still has their scores (the replay decides which count).
 //! `onnxruntime.dll` must sit next to this exe (the script copies it). Summarize with `eval_summary <out.jsonl>`.
 
 #[cfg(not(windows))]
@@ -28,11 +35,18 @@ fn main() {
     use std::path::PathBuf;
 
     use sha2::{Digest, Sha256};
-    use soulair::core::evalset::{Class, Mips, Record, score_frame};
+    use soulair::core::evalset::{Class, Mips, Record, score_frame_with};
     use soulair::win::models::{Kind, Model};
 
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let gpu = match args.iter().position(|a| a == "--gpu") {
+        Some(i) => {
+            args.remove(i);
+            true
+        }
+        None => false,
+    };
+    let always_look = match args.iter().position(|a| a == "--always-look") {
         Some(i) => {
             args.remove(i);
             true
@@ -48,6 +62,9 @@ fn main() {
     let per_class: usize = option("--per-class").map_or(0, |v| v.parse().expect("--per-class <number>"));
     let threads: usize = option("--threads").map_or(4, |v| v.parse().expect("--threads <number>"));
     let marqo_file = option("--marqo");
+    let features_model_file = option("--features-model");
+    let features_file = option("--features");
+    let fetchers: usize = option("--fetchers").map_or(16, |v| v.parse().expect("--fetchers <number>")).max(1);
     let wanted_variants: Vec<String> =
         option("--variants").unwrap_or_else(|| "page,thumb".into()).split(',').map(|v| v.trim().to_string()).collect();
     if args.len() < 3 {
@@ -100,6 +117,12 @@ fn main() {
     let mut marqo = load(Kind::Marqo, marqo_path);
     let mut freepik = load(Kind::Freepik, models.join(Kind::Freepik.file()));
     let mut mobilenet = args.get(3).map(|p| load(Kind::Mobilenet, PathBuf::from(p)));
+    let mut features_model = features_model_file.map(|p| load(Kind::Marqo, PathBuf::from(p)));
+    let mut features_out = match (&features_model, &features_file) {
+        (Some(_), Some(f)) => Some(std::io::BufWriter::new(std::fs::File::create(f).expect("features file"))),
+        (None, None) => None,
+        _ => panic!("--features-model and --features go together"),
+    };
     let mut out = std::io::BufWriter::new(std::fs::File::create(&out).expect("out file"));
 
     // (class folder, where the image is): a URL to fetch or a file to read.
@@ -149,13 +172,40 @@ fn main() {
     let mut scored: std::collections::BTreeMap<String, usize> = Default::default();
     let started = std::time::Instant::now();
     let (mut done, mut skipped, mut missing) = (0usize, 0usize, 0usize);
-    for (label, src) in sources.iter().filter(|(l, _)| !unknown.contains(l)) {
-        let label = label.clone();
-        if per_class > 0 && scored.get(&label).copied().unwrap_or(0) >= per_class {
-            continue;
+    let pending: Vec<&(String, String)> = sources.iter().filter(|(l, _)| !unknown.contains(l)).collect();
+    let mut pos = 0;
+    while pos < pending.len() {
+        // The next batch, fetched at once: sources in list order whose class still needs images. A source is only
+        // taken while its class's scored images plus those already in the batch are under --per-class; at the first
+        // one that depends on how the batch turns out, the batch ends, so the next batch starts there. That picks
+        // exactly the images fetching one at a time would.
+        let mut batch: Vec<&(String, String)> = Vec::new();
+        let mut in_batch: std::collections::BTreeMap<&str, usize> = Default::default();
+        while pos < pending.len() && batch.len() < fetchers {
+            let item = pending[pos];
+            if per_class > 0 {
+                let have = scored.get(&item.0).copied().unwrap_or(0);
+                if have >= per_class {
+                    pos += 1;
+                    continue;
+                }
+                let reserved = in_batch.entry(item.0.as_str()).or_default();
+                if have + *reserved >= per_class {
+                    break;
+                }
+                *reserved += 1;
+            }
+            batch.push(item);
+            pos += 1;
         }
-        {
-            let Some(bytes) = fetch(src) else {
+        let fetched: Vec<Option<Vec<u8>>> = std::thread::scope(|s| {
+            let fetch = &fetch;
+            let handles: Vec<_> = batch.iter().map(|(_, src)| s.spawn(move || fetch(src))).collect();
+            handles.into_iter().map(|h| h.join().ok().flatten()).collect()
+        });
+        for ((label, _), bytes) in batch.into_iter().zip(fetched) {
+            let label = label.clone();
+            let Some(bytes) = bytes else {
                 missing += 1;
                 continue;
             };
@@ -176,9 +226,17 @@ fn main() {
                         448 => Some(&mut freepik),
                         _ => mobilenet.as_mut(),
                     }?;
-                    model.probs(px, stride, crop).ok()
+                    let mut out = model.probs(px, stride, crop).ok()?;
+                    // The backbone's features after Marqo's five outputs (score_frame_with keeps them).
+                    if size == 384
+                        && let Some(f) = features_model.as_mut()
+                    {
+                        assert_eq!(out.len(), 5, "--features-model needs a --marqo with the add-on (five outputs)");
+                        out.extend(f.probs(px, stride, crop).ok()?);
+                    }
+                    Some(out)
                 };
-                let regions = score_frame(&mips, variant == "photo", &mut run);
+                let regions = score_frame_with(&mips, variant == "photo", always_look, &mut run);
                 let mut write = |r: Record| {
                     let _ = writeln!(out, "{}", serde_json::to_string(&r).unwrap());
                 };
@@ -196,6 +254,10 @@ fn main() {
                     });
                 }
                 for (i, s) in regions.into_iter().enumerate() {
+                    if let (Some(fo), Some(f)) = (features_out.as_mut(), s.features.as_ref()) {
+                        let line = serde_json::json!({"id": id, "variant": variant, "region": i, "f": f});
+                        let _ = writeln!(fo, "{line}");
+                    }
                     write(Record {
                         id: id.clone(),
                         label: label.clone(),
@@ -219,6 +281,9 @@ fn main() {
         }
     }
     out.flush().expect("write results");
+    if let Some(fo) = features_out.as_mut() {
+        fo.flush().expect("write features");
+    }
     eprintln!(
         "done: {done} images scored in {} min, {skipped} couldn't be decoded, {missing} couldn't be fetched or read",
         started.elapsed().as_secs() / 60
