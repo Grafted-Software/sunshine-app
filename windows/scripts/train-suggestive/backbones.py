@@ -17,11 +17,18 @@ import torch.nn.functional as F
 from common import MARQO_ARCH, MARQO_REPO, MARQO_REVISION, SIZE
 
 # name: timm model, input size, and for weights not on timm's hub the repo and revision they come from. Licences are on
-# each model card: Marqo Apache-2.0, SigLIP 2 Apache-2.0, DINOv2 Apache-2.0, Freepik's detector MIT.
+# each model card: Marqo Apache-2.0, SigLIP 2 Apache-2.0, DINOv2 Apache-2.0, Freepik's detector MIT, DINOv3 Meta's
+# DINOv3 License (commercial use allowed; no military, weapons, nuclear or export-controlled uses; Meta may change it),
+# EmbeddingGemma 2 Apache-2.0 (its card also points to Gemma's prohibited-use policy).
 BACKBONES = {
     "marqo": dict(arch=MARQO_ARCH, size=SIZE, repo=MARQO_REPO, revision=MARQO_REVISION, classes=2),
     "siglip2-b16": dict(arch="vit_base_patch16_siglip_384.v2_webli", size=384),
     "dinov2-s14": dict(arch="vit_small_patch14_reg4_dinov2.lvd142m", size=224, kwargs=dict(img_size=224)),
+    "dinov3-s16": dict(arch="vit_small_patch16_dinov3.lvd1689m", size=256, kwargs=dict(img_size=256)),
+    "dinov3-b16": dict(arch="vit_base_patch16_dinov3.lvd1689m", size=256, kwargs=dict(img_size=256)),
+    # Google's multimodal embedder (Oct 2026): its image embedding runs the Gemma 4 image encoder and then its 270M
+    # language model, through sentence-transformers. Training features only (stage 1): it doesn't export to ONNX.
+    "embeddinggemma2": dict(repo="google/embeddinggemma-2", size=None, exports=False),
     # Freepik's closer look (windows/scripts/export-models.py), on the 384 input enlarged to 448, not the app's own
     # 448 crop: close enough to compare features.
     "freepik": dict(arch="eva02_base_patch14_448", size=448, repo="Freepik/nsfw_image_detector",
@@ -39,9 +46,38 @@ def names(text):
     return out
 
 
+def exports(name):
+    """Whether the backbone exports to ONNX for the eval's feature cache (stage 2)."""
+    return BACKBONES[name].get("exports", True)
+
+
+class SentenceEmbedder(torch.nn.Module):
+    """A sentence-transformers image embedder behind the same interface: Marqo's input in, its embedding out. The
+    image goes back to 8-bit RGB first, as the embedder's own processor expects pictures."""
+
+    def __init__(self, repo):
+        super().__init__()
+        from sentence_transformers import SentenceTransformer
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.st = SentenceTransformer(repo, device=device)
+        self.pretrained_cfg = {}
+
+    def forward(self, x):
+        from PIL import Image
+
+        rgb = ((x.float() * 0.5 + 0.5).clamp(0, 1) * 255).round().byte().permute(0, 2, 3, 1).cpu().numpy()
+        pictures = [Image.fromarray(p) for p in rgb]
+        with torch.no_grad():
+            out = self.st.encode(pictures, convert_to_tensor=True, batch_size=len(pictures), show_progress_bar=False)
+        return out.float().to(x.device)
+
+
 def create(name):
-    """The timm model with its weights, in eval mode."""
+    """The model with its weights, in eval mode: timm's, or the sentence-transformers embedder."""
     spec = BACKBONES[name]
+    if "arch" not in spec:
+        return SentenceEmbedder(spec["repo"]).eval()
     if "repo" in spec:
         from huggingface_hub import hf_hub_download
         from safetensors.torch import load_file
@@ -68,10 +104,18 @@ class Backbone(torch.nn.Module):
         self.register_buffer("std", torch.tensor(std, dtype=torch.float32).view(1, 3, 1, 1))
         # Marqo's own input needs nothing undone: its features stay exactly what features.py has always made.
         self.same = name == "marqo"
+        # The sentence-transformers embedder takes Marqo's input as it is (it undoes it itself).
+        self.raw = "arch" not in spec
         with torch.no_grad():
             self.features = int(self(torch.zeros(1, 3, SIZE, SIZE)).shape[-1])
 
+    def half(self):
+        # The embedder runs in its own dtype (bfloat16); float16 would overflow its language model.
+        return self if self.raw else super().half()
+
     def forward(self, x):
+        if self.raw:
+            return self.model(x)
         if not self.same:
             x = x * 0.5 + 0.5
             if self.size != SIZE:

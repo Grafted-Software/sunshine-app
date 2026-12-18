@@ -46,8 +46,11 @@ def export_features(out, backbone="marqo"):
         model = Features(load_marqo()).eval()
         columns = [{"name": "marqo", "start": 0, "end": 192}]
     else:
-        from backbones import Backbone, Concat, names
-        model = Concat([Backbone(n) for n in names(backbone)]).eval()
+        from backbones import Backbone, Concat, exports, names
+        chosen = names(backbone)
+        if not all(exports(n) for n in chosen):
+            raise SystemExit(f"{', '.join(n for n in chosen if not exports(n))} doesn't export to ONNX (stage 1 only)")
+        model = Concat([Backbone(n) for n in chosen]).eval()
         columns = model.columns()
     with torch.no_grad():
         torch.onnx.export(model, torch.zeros(1, 3, SIZE, SIZE), out, input_names=["image"], output_names=["features"],
