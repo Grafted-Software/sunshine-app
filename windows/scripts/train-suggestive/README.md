@@ -56,6 +56,13 @@ trained, whatever the default says): weighting them all 3 times cost 6 to 9 poin
 the blind eval. It is `marqo-soulair-384-82f2915c51.onnx` on Windows and Android and `SoulairVision-c1baedd926` on iOS
 and Mac (head weights `train/soulair-vision-head-c1baedd926.safetensors` in R2).
 
+**Candidates for the eval program (Dec 18).** `train.py --out <folder>` writes a candidate's `head.pt` and
+`head-report.json` there instead of the data folder, and `export.py --head <folder>\head.pt --out <file>` exports it,
+so several candidates can sit side by side without replacing the current model. `train.py --mine 3` mines hard
+negatives from the training photos: after a first fit, every neutral look the head still scores at 0.35 or more
+(`--mine-cut`) counts 3 times more, and the head is fitted again. The private eval repo's `retrain-pc.ps1` trains,
+exports and scores candidates this way against its baseline.
+
 `cv.py` compares head setups by cross-validation over all the photos, on the features alone (minutes on the GPU).
 
 Send the agent the output of `train.py`. Instead of the model file, you can send `head.pt` from the data folder: a few kilobytes of numbers. The agent can export from it and upload to the server's `win-marqo` slot.
