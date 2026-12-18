@@ -134,6 +134,10 @@ pub struct Cuts {
     /// (beta.13; `EXPLICIT_MARQO_FLOOR`). The skin cue sends Freepik regions whatever Marqo says, and there Freepik
     /// alone decided. Its suggestive part (P(low)) and its neutral are untouched. `None`: the gate is off.
     pub explicit_marqo_floor: Option<f64>,
+    /// The closer look's suggestive part (P(low)) counts only when the add-on's highest output or Marqo on the same
+    /// region reaches this (Dec 18, 2026 eval: it alone raised 30 of 32 neutral reports at Medium). `None`: off, the
+    /// default; the tuning's `stage2.lowNeedsSupport`. iOS and Mac don't count P(low) on screen share at all.
+    pub low_needs_support: Option<f64>,
 }
 
 /// What stage 1 says about a region: Marqo's P(nsfw), and the soulair-vision add-on's [swimwear, underwear, revealing]
@@ -193,6 +197,7 @@ impl Cuts {
             urgent_needs_both: true,
             neutral_overrules: Some(NEUTRAL_OVERRULES_FROM),
             explicit_marqo_floor: Some(EXPLICIT_MARQO_FLOOR),
+            low_needs_support: None,
         }
     }
 
@@ -206,6 +211,7 @@ impl Cuts {
             urgent_needs_both: true,
             neutral_overrules: Some(NEUTRAL_OVERRULES_FROM),
             explicit_marqo_floor: Some(EXPLICIT_MARQO_FLOOR),
+            low_needs_support: None,
         }
     }
 
@@ -348,7 +354,12 @@ impl Cuts {
                 if self.urgent_needs_both && !agreed && explicit >= self.thresholds.urgent {
                     explicit = explicit.min((self.thresholds.urgent - BELOW_URGENT).max(self.thresholds.digest));
                 }
-                let suggestive = self.suggestive_score(low as f64);
+                // Dec 18: the suggestive part only with the add-on's or Marqo's support on this region.
+                let supported = self.low_needs_support.is_none_or(|cut| {
+                    let head = stage1.head.map_or(0.0, |h| h.into_iter().fold(0.0, f32::max));
+                    head.max(stage1.marqo) as f64 >= cut
+                });
+                let suggestive = if supported { self.suggestive_score(low as f64) } else { 0.0 };
                 if suggestive > explicit {
                     (suggestive, on_screen("suggestive", None, None))
                 } else {
@@ -371,6 +382,25 @@ impl Cuts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_suggestive_part_can_need_support() {
+        // Dec 18 eval: Freepik's P(low) alone on a neutral photo, both stage-1 models low.
+        let medium = Cuts::from_server(SensitivityLevel::Medium.thresholds());
+        let look = Some([0.45, 0.50, 0.03, 0.02]);
+        let weak = Stage1 { marqo: 0.10, head: Some([0.12, 0.05, 0.08]) };
+        assert!(medium.scored(weak, look, false).score >= 0.60, "off by default");
+        let on = Cuts { low_needs_support: Some(0.30), ..medium };
+        assert_eq!(on.scored(weak, look, false).score, 0.0);
+        // The add-on's swimwear output, or Marqo, at the cut-off brings it back.
+        let swimwear = Stage1 { head: Some([0.31, 0.05, 0.08]), ..weak };
+        assert!(on.scored(swimwear, look, false).score >= 0.60);
+        assert!(on.scored(Stage1 { marqo: 0.30, ..weak }, look, false).score >= 0.60);
+        // Without the add-on, Marqo alone decides; the explicit part isn't touched.
+        assert_eq!(on.scored(Stage1 { head: None, ..weak }, look, false).score, 0.0);
+        let explicit = on.scored(Stage1 { marqo: 0.20, ..weak }, Some([0.10, 0.10, 0.40, 0.40]), false);
+        assert!(explicit.score >= 0.60 && explicit.context.trigger == "explicit", "{explicit:?}");
+    }
 
     #[test]
     fn the_explicit_part_needs_marqo() {
