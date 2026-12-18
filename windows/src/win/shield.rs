@@ -1042,8 +1042,8 @@ fn paint(h: HWND) {
     }));
     y += mark + px(28.0);
 
-    // The owner's words (Dec 17).
-    let heading = "Sunshine is blocking the content on your screen";
+    // The owner's words (Dec 17), the last three on the second line (Dec 18).
+    let heading = "Sunshine is blocking the content\non your screen";
     let (_, th) = measure(mem, heading, fonts[title], inner, true);
     f.text(heading, RECT { left, top: y, right: left + inner, bottom: y + th }, title, p.ink, DT_CENTER | DT_WORDBREAK);
     y += th + px(12.0);

@@ -8,6 +8,9 @@ All dates are 2026. New entries go at the top.
   passed after two scans, then went straight back up when closed. The scan now reads the top window of another app
   under the cover (`system::foreground`), so the cover waits for that page to go. The buttons answer the mouse (a
   shade, a darker outline and the hand cursor), and "Closing…" sits where the app's Close button was. The card is centred, no longer a little above the middle.
+  The heading breaks before "on your screen". The Windows app icon (installer, Start menu, Apps list) is now the
+  owner's Shield mark on the cream page, the shield a little smaller than in the first mockup
+  (`windows/assets/app-icon.svg` and `.png`); the tray keeps its sun, whose colour shows the state.
 - **Windows: Sunshine Shield redesign (Dec 17, after the owner's first test).** The cover now looks like the landing
   page: a rounded card on the cream page (the grey one in dark mode, following Windows' app mode and its changes), the
   owner's Shield mark (a green shield with an amber sun; `core::shield::mark`), amber pill buttons and outlined ones,

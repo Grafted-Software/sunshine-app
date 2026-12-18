@@ -129,8 +129,9 @@ Copy-Item $models (Join-Path $stage "models")
 Copy-Item "models\NOTICE.md" (Join-Path $stage "licenses\models.md")
 Copy-Item "onnxruntime\LICENSE" (Join-Path $stage "licenses\onnxruntime-LICENSE.txt")
 Copy-Item "onnxruntime\ThirdPartyNotices.txt" (Join-Path $stage "licenses\onnxruntime-ThirdPartyNotices.txt")
-# The app icon (the iOS one), for the installer, Start menu and Apps list.
-$iconSrc = Join-Path $root "..\App\Assets.xcassets\AppIcon.appiconset\AppIcon.png"
+# The app icon, for the installer, Start menu and Apps list: the owner's Shield mark on the cream page (Dec 18;
+# assets\app-icon.svg is its source, rendered to the PNG).
+$iconSrc = Join-Path $root "assets\app-icon.png"
 & $venvPy -m pip install pillow --quiet; Check "pip install pillow"
 & $venvPy -c "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGBA').save(sys.argv[2], sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])" $iconSrc (Join-Path $stage "sunshine.ico")
 Check "icon"
