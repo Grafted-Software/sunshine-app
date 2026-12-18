@@ -630,26 +630,49 @@ function changePage() {
 function home() {
   return screen("Sunshine",
     h("button", { type: "button", class: "navbtn", onclick: () => push("settings"), "aria-label": "Settings" }, icon("gear")),
-    monitoringCard(),
+    homeStatusCard(),
     homePartnersCard(),
     pageLink("Flagged events", "mail", "reports"),
     syncStatus(),
     h("div", { class: "verse" }, h("span", { class: "text" }, VERSES[verseIndex][0]), h("span", { class: "ref" }, `~ ${VERSES[verseIndex][1]}`)));
 }
 
+// Home on Windows (the owner, Dec 18): Screen monitoring's own card, then a Sunshine Shield card with the Shield mark and
+// its switch, so the switch doesn't read as turning Sunshine off. Where the agent doesn't report `shield` (Android),
+// the monitoring card alone.
+function homeStatusCard() {
+  const s = ui.status;
+  if (typeof s.shield !== "boolean") return monitoringCard();
+  return [monitoringCard(),
+    h("section", { class: "card" },
+      h("div", { class: "row hero" },
+        h("img", { src: "shield.svg", alt: "", class: `hero-mark${s.shield ? "" : " off"}` }),
+        h("div", { class: "stack s4 grow" },
+          toggle("Sunshine Shield", s.shield, setShield),
+          footnote("Automatically block the screen when content is detected."))),
+      errorText(ui.errors.shield))];
+}
+
+// Monitoring's chip, and a line when it isn't running.
+function monitoringState() {
+  const s = ui.status;
+  let c = chip("Active", "sage"), detail = null;
+  if (s.paused) { c = chip("Paused", "coral"); detail = `Paused while ${s.paused}.`; }
+  else if (s.stats.lastScanAt && !s.capturing) { c = chip("Not Active", "coral"); detail = "Sunshine can't see the screen. It tries again every few seconds."; }
+  else if (!s.stats.lastScanAt) { c = chip("Starting…", "accent"); }
+  return { c, detail };
+}
+
 // Screen monitoring (ScreenShareCard on iOS). It runs whenever Sunshine does; Quit is in the tray.
 function monitoringCard() {
   const s = ui.status;
-  let c = chip("Active", "sage"), detail = null;
   if (DEVICE.accessibility && s.signedIn && !s.accessibility) {
     return h("section", { class: "card" },
       chipRow(cardLabel("Screen monitoring", "monitor"), chip("Off", "coral")),
       footnote("Turn on Sunshine in Accessibility settings to start monitoring."),
       button("Turn on", () => openSetting("accessibility"), { compact: true }));
   }
-  if (s.paused) { c = chip("Paused", "coral"); detail = `Paused while ${s.paused}.`; }
-  else if (s.stats.lastScanAt && !s.capturing) { c = chip("Not Active", "coral"); detail = "Sunshine can't see the screen. It tries again every few seconds."; }
-  else if (!s.stats.lastScanAt) { c = chip("Starting…", "accent"); }
+  const { c, detail } = monitoringState();
   return h("section", { class: "card" },
     chipRow(cardLabel("Screen monitoring", "monitor"), c),
     footnote(detail));
@@ -905,17 +928,18 @@ function updatesCard() {
     errorText(ui.errors.updates));
 }
 
+async function setShield(on) {
+  ui.errors.shield = null;
+  try { await api("PUT", "/local/shield", { on }); } catch (e) { ui.errors.shield = message(e); }
+  await refreshStatus(); render();
+}
+
 // Sunshine Shield (Dec 17, Windows first). Only the Windows agent reports `shield`, so the card hides elsewhere.
 function shieldCard() {
   const s = ui.status;
   if (typeof s.shield !== "boolean") return null;
-  const set = async (on) => {
-    ui.errors.shield = null;
-    try { await api("PUT", "/local/shield", { on }); } catch (e) { ui.errors.shield = message(e); }
-    await refreshStatus(); render();
-  };
   return card("Sunshine Shield", null,
-    toggle("Sunshine Shield", s.shield, set),
+    toggle("Sunshine Shield", s.shield, setShield),
     footnote("When Sunshine sees explicit content, it covers every screen and mutes the sound until the content has passed. From the cover you can close an app or mark a false alarm. Your partners see the alert as concerning, with a note that Sunshine Shield blocked it."),
     errorText(ui.errors.shield));
 }

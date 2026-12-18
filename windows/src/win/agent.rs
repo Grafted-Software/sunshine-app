@@ -25,10 +25,10 @@ use windows::core::{GUID, HSTRING, PCWSTR, w};
 use crate::core::api::{Api, ApiError};
 use crate::core::confirm;
 use crate::core::crypto::install_id;
-use crate::core::image::sun_icon_rgba;
 use crate::core::model::{DeviceInfo, Heartbeat, ServerSettings};
 use crate::core::modelsync::{self, Installed, Outcome};
 use crate::core::queue::{FlushOutcome, SyncQueue, flush};
+use crate::core::shield::small_icon_rgba;
 use crate::core::state::{ServerConfig, State};
 use crate::core::time::{iso, now_ms, parse_iso};
 use crate::core::tuning::{Effective, Tuning};
@@ -893,9 +893,9 @@ fn tray_icon(rgb: [u8; 3]) -> HICON {
     sun_icon(unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32, rgb)
 }
 
-/// The sun mark as an icon `size` pixels square (the tray, and Sunshine Shield's cover).
+/// The small Shield as an icon `size` pixels square, the shield in `rgb` (the tray; Dec 18, before the sun alone).
 pub fn sun_icon(size: u32, rgb: [u8; 3]) -> HICON {
-    let rgba = sun_icon_rgba(size, rgb);
+    let rgba = small_icon_rgba(size, rgb);
     // Straight (not premultiplied) BGRA: that's what 32-bit icon colour bitmaps hold.
     let bgra: Vec<u8> = rgba.chunks(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
     unsafe {
@@ -930,9 +930,10 @@ pub fn sun_icon(size: u32, rgb: [u8; 3]) -> HICON {
 /// (icon colour, menu/tooltip line) for the current state.
 fn tray_status() -> ([u8; 3], String) {
     let a = agent();
-    const AMBER: [u8; 3] = [232, 163, 61];
+    // The shield's colour: the icon's sand when all is well.
+    const AMBER: [u8; 3] = [233, 168, 94];
     const GREY: [u8; 3] = [154, 148, 138];
-    const CORAL: [u8; 3] = [194, 90, 62];
+    const CORAL: [u8; 3] = [207, 102, 74];
     match a.pause_reason() {
         Some("signed out") => (GREY, "Sunshine: not signed in".into()),
         Some(r) => (AMBER, format!("Sunshine: paused while {r}")),

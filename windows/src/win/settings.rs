@@ -16,7 +16,7 @@ use windows::core::w;
 use wry::http::{Request, Response, header};
 use wry::{WebContext, WebViewBuilder};
 
-use crate::core::image::sun_icon_rgba;
+use crate::core::shield::small_icon_rgba;
 
 use super::ipc;
 use super::system;
@@ -29,6 +29,7 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/" | "/index.html" => ("text/html; charset=utf-8", include_bytes!("../../ui/index.html")),
         "/app.js" => ("text/javascript; charset=utf-8", include_bytes!("../../ui/app.js")),
         "/style.css" => ("text/css; charset=utf-8", include_bytes!("../../ui/style.css")),
+        "/shield.svg" => ("image/svg+xml", include_bytes!("../../ui/shield.svg")),
         _ => return None,
     })
 }
@@ -95,7 +96,7 @@ pub fn run(reports: bool) {
     }
 
     let event_loop = EventLoop::new();
-    let icon = Icon::from_rgba(sun_icon_rgba(64, [232, 163, 61]), 64, 64).ok();
+    let icon = Icon::from_rgba(small_icon_rgba(64, [233, 168, 94]), 64, 64).ok();
     let window = WindowBuilder::new()
         .with_title(system::SETTINGS_TITLE)
         .with_inner_size(LogicalSize::new(560.0, 780.0))
