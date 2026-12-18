@@ -32,7 +32,7 @@ All dates are 2026. New entries go at the top.
   Settings keeps its Sunshine Shield card; Android, which has no Shield, shows the monitoring card alone.
 - **The dune Shield is Sunshine's icon (Dec 18, the owner's pick).** A sand-amber shield with a cream outline and a
   white sun. The app icons default to its dark version, on a dark grey with a warm glow (the owner, Dec 18): Android
-  and Windows always, Mac on macOS 15 (`windows/assets/app-icon.svg` is the source), and iOS follows the system, the cream
+  and Windows always (`windows/assets/app-icon.svg` is the source; Mac: see the Mac Shield entry above), and iOS follows the system, the cream
   version in light mode and the dark one in dark mode (`AppIcon-Dark.png`, a luminosity appearance). Also the
   Shield cover's mark, Home's mark (`windows/ui/shield.svg`), and on Windows a small Shield
   (`core::shield::small_icon_rgba`) for the tray and settings window, the shield's colour showing the tray's status:
