@@ -22,7 +22,8 @@ Usage:
   -Mobilenet  mobilenet-224.onnx to score as well (default: models\, then the app's downloaded copy)
   -PerClass   images scored per class (default 50, about 10 to 15 minutes with UnsafeBench; 0 scores every image,
               hours). An image that can't be fetched is replaced by the class's next one.
-  -Variants   layouts each image is scored in (default page,thumb; add photo for the image alone as a photo)
+  -Variants   layouts each image is scored in (default page,thumb; add photo for the image alone as a photo, phone
+              for a phone's screen scored on iOS screen share's crops)
   -Marqo      another Marqo model to score with, e.g. models\marqo-soulair-384.onnx (with the soulair-vision add-on)
   -Gpu        runs the models on the GPU through DirectML (any DirectX 12 GPU; fetches ONNX Runtime's DirectML build
               once). Much faster than the CPU, and quiet; it first prints how closely the GPU matches the CPU.

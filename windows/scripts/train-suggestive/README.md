@@ -70,6 +70,13 @@ next to the results. `rescore.py --results <jsonl> --features <ndjson> --head <h
 new head's scores in seconds, and `--check <real.jsonl>` first compares it with a real run of that head on a sample.
 Only numbers are cached, never images.
 
+**iOS crops (Dec 18).** iOS hands the add-on the frame's square tiles (`Detector.tileRects`), and its false alarms came
+from those zoomed crops, which the Windows-style looks don't show. `features.py --tiles 2 --out features-tiles.npz`
+adds two looks a training image as iOS would crop it (the image across a 1170 x 2532 phone screen, then one of iOS's
+tiles that is at least half picture) and two validation looks (`tile-wide`, `tile-fine`); `train.py --features
+features-tiles.npz` trains on them, and `head-report.json`'s `by_layout` splits the validation results by look.
+`blind_eval --variants page,thumb,phone` scores the eval the same way (`evalset::Layout::IosTiles`).
+
 `cv.py` compares head setups by cross-validation over all the photos, on the features alone (minutes on the GPU).
 
 Send the agent the output of `train.py`. Instead of the model file, you can send `head.pt` from the data folder: a few kilobytes of numbers. The agent can export from it and upload to the server's `win-marqo` slot.
