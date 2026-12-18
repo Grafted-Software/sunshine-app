@@ -14,6 +14,9 @@ All dates are 2026. New entries go at the top.
   Home's first card shows the Shield mark beside Screen monitoring's state (greyed when monitoring isn't active) and
   has the Sunshine Shield switch, "Automatically block the screen when content is detected." Settings keeps its
   Sunshine Shield card. Android, which has no Shield, keeps the plain monitoring card.
+  The Shield mark everywhere on Windows (cover, Home, app icon) is in the app's sage and amber (the owner's pick), and
+  the tray and the settings window show a small Shield (`core::shield::small_icon_rgba`) whose sun takes the tray's
+  status colour: amber on or paused, coral when Sunshine can't see the screen, grey when signed out.
 - **Windows: Sunshine Shield redesign (Dec 17, after the owner's first test).** The cover now looks like the landing
   page: a rounded card on the cream page (the grey one in dark mode, following Windows' app mode and its changes), the
   owner's Shield mark (a green shield with an amber sun; `core::shield::mark`), amber pill buttons and outlined ones,
