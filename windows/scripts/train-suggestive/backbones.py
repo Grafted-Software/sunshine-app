@@ -60,7 +60,9 @@ class SentenceEmbedder(torch.nn.Module):
         from sentence_transformers import SentenceTransformer
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.st = SentenceTransformer(repo, device=device)
+        # Half precision on the GPU: in float32, 256 pictures at a time, the embedder filled the GPU and spilled into system memory.
+        kwargs = {"model_kwargs": {"torch_dtype": torch.bfloat16}} if device == "cuda" else {}
+        self.st = SentenceTransformer(repo, device=device, **kwargs)
         self.pretrained_cfg = {}
 
     def forward(self, x):
@@ -69,7 +71,7 @@ class SentenceEmbedder(torch.nn.Module):
         rgb = ((x.float() * 0.5 + 0.5).clamp(0, 1) * 255).round().byte().permute(0, 2, 3, 1).cpu().numpy()
         pictures = [Image.fromarray(p) for p in rgb]
         with torch.no_grad():
-            out = self.st.encode(pictures, convert_to_tensor=True, batch_size=len(pictures), show_progress_bar=False)
+            out = self.st.encode(pictures, convert_to_tensor=True, batch_size=16, show_progress_bar=False)
         return out.float().to(x.device)
 
 
