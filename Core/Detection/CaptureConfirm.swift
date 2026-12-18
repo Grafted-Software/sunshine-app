@@ -18,6 +18,9 @@ import Foundation
 ///   - The second look is at least `secondLookSeconds` (5 s) after the first (Dec 18, 2026, the
 ///     owner: a shirtless man on screen about 4 s was reported). A flagged capture sooner than that
 ///     neither confirms nor starts a new hold; a clean one still drops it.
+///   - A run that rises to Urgent (Dec 18): a capture at Urgent that confirms a held review-level
+///     run but has no Urgent capture of its own 5 s before reports at review level now, just under
+///     Urgent, and stays held for Urgent; the next look at Urgent raises it (the episode upgrades).
 struct CaptureConfirm {
     struct Rules: Equatable {
         /// `developerUrgentNeedsTwo` (tuning `urgentNeedsTwoCaptures`).
@@ -47,6 +50,8 @@ struct CaptureConfirm {
     static let secondLookSeconds: TimeInterval = 5
     /// Absorbs the gap between a frame's timestamp and the clock its recheck was timed on.
     static let secondLookSlack: TimeInterval = 0.25
+    /// How far under Urgent a confirmed run reports while its Urgent is still held (`Thresholds.belowUrgent`).
+    static let belowUrgent = 0.01
 
     private(set) var lastUrgent: Date?
     private(set) var lastFlagged: Date?
@@ -93,7 +98,12 @@ struct CaptureConfirm {
             }
             let flaggedBefore = lookedAgain(flaggedSince)
             lastFlagged = date
-            if rules.review, score < urgent {
+            if rules.review, score >= urgent, judged.held != nil, flaggedBefore {
+                // Two looks agree it's at least concerning; the second Urgent look decides the rest.
+                judged.score = urgent - Self.belowUrgent
+                judged.note = " review=confirmed"
+                judged.looks = 2
+            } else if rules.review, score < urgent {
                 if flaggedBefore {
                     judged.note = " review=confirmed"
                     judged.looks = 2

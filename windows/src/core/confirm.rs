@@ -13,6 +13,9 @@
 //!   - The second look is at least `RECHECK_MS` (5 s) after the first (Dec 18, 2026, the owner: a shirtless man on
 //!     screen about 4 s was reported on iOS). A flagged scan sooner than that neither confirms nor starts a new hold;
 //!     a clean one still drops it.
+//!   - A run that rises to Urgent (Dec 18): a scan at Urgent that confirms a held review-level run but has no Urgent
+//!     scan of its own 5 s before reports at review level now, just under Urgent, and stays held for Urgent; the next
+//!     look at Urgent raises it (the episode upgrades).
 //!
 //! A held capture asks the scan to look again in `RECHECK_MS`, so content still on screen five seconds later confirms
 //! itself.
@@ -99,12 +102,22 @@ impl Confirm {
                 self.flagged_since = Some(at_ms);
             }
             let confirmed = looked_again(self.urgent_since);
+            let review_confirmed = looked_again(self.flagged_since);
             (self.last_urgent, self.last_flagged) = (Some(at_ms), Some(at_ms));
             if !rules.urgent {
                 return as_scored("");
             }
             if confirmed {
                 return as_scored(" urgent=confirmed");
+            }
+            if rules.review && review_confirmed {
+                // Two looks agree it's at least concerning; the second Urgent look decides the rest.
+                return Judged {
+                    score: t.urgent - 0.01,
+                    note: format!(" review=confirmed urgent=held raw={score:.2}"),
+                    recheck: true,
+                    looks: Some(2),
+                };
             }
             return Judged { score: 0.0, note: format!(" urgent=held raw={score:.2}"), recheck: true, looks: Some(1) };
         }
@@ -213,6 +226,14 @@ mod tests {
         c.judge(0.95, 0, true, MEDIUM, r, W);
         assert!(c.judge(0.95, 4_000, true, MEDIUM, r, W).recheck);
         assert_eq!(c.judge(0.95, 4_800, true, MEDIUM, r, W).note, " urgent=confirmed");
+        // A review-level run that rises to Urgent at the 5 s look reports at review now, held for Urgent; Urgent
+        // again 5 s later raises it.
+        let mut c = Confirm::default();
+        c.judge(0.70, 0, true, MEDIUM, r, W);
+        let rose = c.judge(0.95, 5_000, true, MEDIUM, r, W);
+        assert_eq!((rose.score, rose.recheck, rose.looks), (0.89, true, Some(2)));
+        assert_eq!(rose.note, " review=confirmed urgent=held raw=0.95");
+        assert_eq!(c.judge(0.95, 10_000, true, MEDIUM, r, W).note, " urgent=confirmed");
     }
 
     #[test]

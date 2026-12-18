@@ -12,6 +12,12 @@ All dates are 2026. New entries go at the top.
   `SafariReport.holdLookSeconds`) from 4 s to 5 s. Files: `Core/Detection/CaptureConfirm.swift`,
   `Core/Capture/CaptureIDs.swift`, `Core/Capture/SafariReport.swift`, `Safari/Resources/content.js`,
   `windows/src/core/confirm.rs`, the Developer notes, the Linux and Safari harness tests.
+- **A run that rises to Urgent reports at concerning while Urgent is checked (Dec 18).** Root cause: a capture at
+  Urgent that confirmed a held concerning one was itself held for its own Urgent second look, and reported nothing;
+  gone by that look, nothing was reported at all, though two looks 5 s apart had seen concerning content. Fix: it now
+  reports at concerning (just under Urgent) at once and stays held for Urgent; Urgent again 5 s later raises the
+  episode. Safari already reported the lower of its two looks. Files: `Core/Detection/CaptureConfirm.swift`,
+  `windows/src/core/confirm.rs` and their tests.
 
 ## 0.3.4 (Dec 18: Mac, Windows and Android)
 - **Android 0.3.4 (versionCode 9).** Catches Android up with main: the dark dune icon, the Home layout it shares with

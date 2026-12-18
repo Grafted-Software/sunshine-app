@@ -82,6 +82,18 @@ _ = judge(&c, 0.95, 0)
 let review = judge(&c, 0.70, 5)
 expect(review.score == 0.70 && review.note == " review=confirmed", "urgent then review reports review (\(review))")
 
+// A review-level run that rises to Urgent at the 5 s look reports at review now, held for Urgent;
+// Urgent again 5 s later raises it; gone by then, the review report stands.
+c = CaptureConfirm()
+_ = judge(&c, 0.70, 0)
+let rose = judge(&c, 0.95, 5)
+expect(rose.score == 0.89 && rose.note == " review=confirmed" && rose.held == "held urgent" && rose.looks == 2,
+       "review then urgent reports review, held for urgent (\(rose))")
+expect(judge(&c, 0.95, 10).note == " urgent=confirmed", "urgent again 5 s later confirms urgent")
+c = CaptureConfirm()
+_ = judge(&c, 0.95, 0)
+expect(judge(&c, 0.95, 4).score == 0, "two urgent 4 s apart: still held")
+
 // The rules switch off.
 c = CaptureConfirm()
 let none = CaptureConfirm.Rules(urgent: false, review: false, next: false)
