@@ -248,13 +248,16 @@ enum LockGrace {
         if backstopArmed {
             stopBackstop()
         }
+        // The backstop first, then the grace (Dec 18, the owner's log): iOS can freeze
+        // Sunshine at any line here, and a grace without its backstop kept the apps
+        // open for hours. Without a backstop there's no grace: the shields go up.
+        if mode == .all || mode == .picked {
+            defaults?.set(0, forKey: Keys.rearms)
+            guard armBackstop() else { return false }
+        }
         since = Date()
         writeProbe()
         log("lock-grace start code=\(code) \(settingsLine) locked=\(lockedState)")
-        if mode == .all || mode == .picked {
-            defaults?.set(0, forKey: Keys.rearms)
-            armBackstop()
-        }
         return true
     }
 
@@ -280,7 +283,8 @@ enum LockGrace {
     /// Watches the open apps' use from now; the extension shields after
     /// `backstopSeconds` of it. The day's interval ends at midnight, which
     /// shields too.
-    private static func armBackstop() {
+    @discardableResult
+    private static func armBackstop() -> Bool {
         let center = DeviceActivityCenter()
         // Dec 11 (the owner's test): with the interval starting at midnight, Screen
         // Time fired the event seconds after the lock, counting the day's earlier use
@@ -320,9 +324,11 @@ enum LockGrace {
             backstopArmed = true
             defaults?.set(now, forKey: Keys.armedAt)
             log("lock-backstop armed threshold=\(backstopSeconds)s from-now=\(minutesLeft >= 16 ? 1 : 0)")
+            return true
         } catch {
             backstopArmed = false
             log("lock-backstop arm-failed \(error)")
+            return false
         }
     }
 

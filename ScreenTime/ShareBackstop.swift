@@ -83,6 +83,11 @@ enum ShareBackstop {
         if LockGrace.sharing {
             defaults?.set("interrupted", forKey: Keys.broadcastState)
         }
+        // A grace with no backstop of its own (Hold mode, or Sunshine frozen partway
+        // through a stop, Dec 18) would keep the apps open until Sunshine runs again.
+        if LockGrace.isActive && !LockGrace.backstopArmed {
+            LockGrace.end(reason: "share-backstop")
+        }
         let on = LockGrace.blockingEnabled
         LockGrace.applyShields(
             to: ManagedSettingsStore(named: LockGrace.storeName),
