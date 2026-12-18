@@ -11,8 +11,13 @@ Hard negatives (common.HARD_NEGATIVES: beach and pool scenes, men in swim shorts
 --neg-weight menswim=3,cooking=3,hard=1 (a bucket left out counts 1). Only negatives are weighted, so the
 outputs can only shift down, never flag more.
 
+Mining (--mine K): fit once, then count K times more every neutral training look the head still scores at or over
+--mine-cut (default 0.35, under the app's review cut-offs) on any output, on top of its --neg-weight, and fit again
+from scratch. It teaches the head the neutral looks it gets wrong, from the same labelled photos (never eval images).
+
 Usage: python train.py [--epochs 60] [--seed 1] [--neg-weight 3 | --neg-weight menswim=3,cooking=3,hard=1]
-Writes head.pt (the chosen head and its report) to the data folder.
+                       [--mine 3] [--mine-cut 0.35] [--out <folder>]
+Writes head.pt (the chosen head and its report) and head-report.json to --out (default: the data folder).
 """
 import argparse
 import json
@@ -97,6 +102,9 @@ def main():
     p.add_argument("--epochs", type=int, default=60)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--neg-weight", default="3")
+    p.add_argument("--mine", type=float, default=0.0)
+    p.add_argument("--mine-cut", type=float, default=0.35)
+    p.add_argument("--out")
     a = p.parse_args()
     root = data_dir()
     d = np.load(os.path.join(root, "features.npz"))
@@ -122,9 +130,18 @@ def main():
     print(f"train {int(train.sum())} looks ({', '.join(f'{c} {int(d['labels'][train][:, j].sum())}' for j, c in enumerate(CLASSES))}), "
           f"validation {int(val.sum())} looks")
 
-    best = None
+    best, mined = None, {}
     for kind in ("linear", "mlp"):
         head = fit(kind, x, y, w, a.epochs, a.seed, device)
+        if a.mine:
+            with torch.no_grad():
+                high = torch.sigmoid(head(x)).max(1).values.cpu().numpy()
+            hit = negative & (high >= a.mine_cut)
+            mined[kind] = {b: int((hit & (d["bucket"][train] == b)).sum()) for b in sorted(set(d["bucket"][train][hit]))}
+            print(f"{kind}: mined {int(hit.sum())} neutral looks at or over {a.mine_cut:g}, x{a.mine:g}")
+            w_mined = w.clone()
+            w_mined[torch.tensor(hit, device=device)] *= a.mine
+            head = fit(kind, x, y, w_mined, a.epochs, a.seed, device)
         with torch.no_grad():
             prob = torch.sigmoid(head(xv)).cpu().numpy()
         r = report(prob, d["labels"][val], d["bucket"][val], d["variant"][val])
@@ -133,11 +150,14 @@ def main():
         if best is None or score > best[0]:
             best = (score, kind, head, r)
     score, kind, head, r = best
-    path = os.path.join(root, "head.pt")
+    out = a.out or root
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, "head.pt")
+    mining = {"weight": a.mine, "cut": a.mine_cut, "looks": mined.get(kind, {})} if a.mine else None
     torch.save({"kind": kind, "state": {k: v.cpu() for k, v in head.state_dict().items()}, "classes": CLASSES,
-                "report": r, "neg_weight": weights}, path)
-    with open(os.path.join(root, "head-report.json"), "w") as f:
-        json.dump({"kind": kind, "neg_weight": weights, **r}, f, indent=2)
+                "report": r, "neg_weight": weights, "mining": mining}, path)
+    with open(os.path.join(out, "head-report.json"), "w") as f:
+        json.dump({"kind": kind, "neg_weight": weights, "mining": mining, **r}, f, indent=2)
     print(f"\nkept the {kind} head (mean average precision {score:.3f}); wrote {path}")
 
 

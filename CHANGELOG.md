@@ -19,6 +19,20 @@ All dates are 2026. New entries go at the top.
   episode. Safari already reported the lower of its two looks. Files: `Core/Detection/CaptureConfirm.swift`,
   `windows/src/core/confirm.rs` and their tests.
 
+## iOS (next build, Dec 18): a stop from outside Sunshine shields the apps again
+The owner's report and log (1.7.15): stopping the share from Control Center or the red pill left the blocked apps open,
+once for 6 h 40 m. Root cause: iOS froze Sunshine about 40 ms after the stop, partway through its stop handling.
+Since 1.7.13 a -3817 stop first opens the apps for a possible lock grace and then waits for the lock signal, so a
+freeze at the wrong line left a grace on with no Screen Time backstop armed, and the share's backstop can't shield
+while a grace is on. A lock whose signal came a moment before the stop was also reported as a deliberate stop.
+- **Background time first** (`ScreenCaptureManager.stream(_:didStopWithError:)`): asked for on the delegate's queue,
+  before the hop to main. `stream-stopped` logs `bg-task`, `bg-left` and `delay-ms`.
+- **Backstop before the grace** (`LockGrace.begin`): the grace's backstop is armed before the apps open, and no
+  backstop means no grace. The share backstop ends a grace that has none (`ShareBackstop.fired`), which covers Hold.
+- **A lock signal up to 2 s before the stop counts** (`protected-data-first`), and the stop-or-lock wait is 5 s, not
+  20 s: every lock in the field logs signalled within 0.3 s.
+- iOS only: Mac, Windows and Android have no lock grace, so there is no parity change.
+
 ## 0.3.4 (Dec 18: Mac, Windows and Android)
 - **Android 0.3.4 (versionCode 9).** Catches Android up with main: the dark dune icon, the Home layout it shares with
   Windows (Screen monitoring's card alone, no Shield), the lost sign-in prompt and the sync retries.
