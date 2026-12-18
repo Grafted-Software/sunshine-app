@@ -31,7 +31,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SetFocus, VK_DOWN, VK_NEXT, VK_PRIOR, VK_RETURN, VK_SPACE, VK_TAB, VK_UP,
+    SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_NEXT, VK_PRIOR, VK_RETURN, VK_SPACE, VK_TAB,
+    VK_UP,
 };
 use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -130,6 +131,8 @@ struct Cover {
     confirming: bool,
     /// Keyboard focus among the buttons, once Tab is pressed; none at first, so a key meant for a game does nothing.
     focus: Option<usize>,
+    /// The button under the mouse, and on which monitor's window (the owner, Dec 18: buttons answer the mouse).
+    hover: Option<(HWND, Action)>,
     /// Task Manager was opened: the cover stops forcing itself on top until it's clicked again.
     yielded: bool,
     up_at: i64,
@@ -709,8 +712,10 @@ impl Frame {
         self.texts.push(Text { s: s.into(), r, font, color, format });
     }
 
-    /// A pill button: amber when `primary`, else outlined; a ring when it has the keyboard focus.
-    fn pill(&mut self, r: RECT, label: &str, primary: bool, focused: bool, font: usize, s: f32) {
+    /// A pill button: amber when `primary`, else outlined; a ring when it has the keyboard focus, and a shade under the
+    /// mouse.
+    #[allow(clippy::too_many_arguments)]
+    fn pill(&mut self, r: RECT, label: &str, primary: bool, focused: bool, hovered: bool, font: usize, s: f32) {
         let p = palette();
         let radius = (r.bottom - r.top) as f32 / 2.0;
         if focused {
@@ -725,12 +730,16 @@ impl Frame {
         }
         if primary {
             self.shapes.push(Shape::Round { r, radius, fill: Some((p.amber, 1.0)), border: None });
+            if hovered {
+                // The ink over the amber: a deeper amber in light mode, a brighter one in dark.
+                self.shapes.push(Shape::Round { r, radius, fill: Some((p.ink, 0.12)), border: None });
+            }
         } else {
             self.shapes.push(Shape::Round {
                 r,
                 radius,
-                fill: Some((p.card, 1.0)),
-                border: Some((p.ink, 0.22, 1.0 * s)),
+                fill: Some((if hovered { p.chip } else { p.card }, 1.0)),
+                border: Some((p.ink, if hovered { 0.45 } else { 0.22 }, 1.0 * s)),
             });
         }
         let color = if primary { ON_AMBER } else { p.ink };
@@ -996,11 +1005,12 @@ fn paint(h: HWND) {
     let (title, body, label, small) = (0, 1, 2, 3);
     let p = palette();
 
-    let (focus, confirming, closed_app, up_at, apps, scroll) = COVER.with(|c| {
+    let (focus, hover, confirming, closed_app, up_at, apps, scroll) = COVER.with(|c| {
         let c = c.borrow();
         let c = c.as_ref();
         (
             c.and_then(|c| c.focus),
+            c.and_then(|c| c.hover).filter(|(w, _)| *w == h).map(|(_, a)| a),
             c.is_some_and(|c| c.confirming),
             c.is_some_and(|c| c.closed_app),
             c.map_or(now_ms(), |c| c.up_at),
@@ -1081,7 +1091,7 @@ fn paint(h: HWND) {
         let mut x = card_x + (card_w - total) / 2;
         for (i, ((name, action, primary), bw)) in buttons.iter().zip(&widths).enumerate() {
             let r = RECT { left: x, top: y, right: x + bw, bottom: y + bh };
-            f.pill(r, name, *primary, focus == Some(first + i), label, s);
+            f.pill(r, name, *primary, focus == Some(first + i), hover == Some(*action), label, s);
             hits.push((h, r, *action));
             x += bw + gap;
         }
@@ -1139,13 +1149,15 @@ fn paint(h: HWND) {
         };
         match state {
             AppState::Open => {
-                f.pill(right, "Close", false, focus == Some(n), small, s);
+                f.pill(right, "Close", false, focus == Some(n), hover == Some(Action::Close(i)), small, s);
                 hits.push((h, right, Action::Close(i)));
                 n += 1;
             }
-            AppState::Closing => f.text("Closing…", right, small, p.muted, DT_RIGHT | DT_VCENTER | DT_SINGLELINE),
+            // Where the Close button was (the owner, Dec 18).
+            AppState::Closing => f.text("Closing…", right, small, p.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE),
             AppState::Stuck => {
-                f.pill(right, "Force close (unsaved work is lost)", false, focus == Some(n), small, s);
+                let hovered = hover == Some(Action::Force(i));
+                f.pill(right, "Force close (unsaved work is lost)", false, focus == Some(n), hovered, small, s);
                 hits.push((h, right, Action::Force(i)));
                 n += 1;
             }
@@ -1249,6 +1261,29 @@ fn actions() -> Vec<Action> {
     seen
 }
 
+/// `TrackMouseEvent`'s message (in windows-rs it sits under the common controls, a feature this crate doesn't use).
+const WM_MOUSELEAVE: u32 = 0x02A3;
+
+/// The button at the mouse position in `lparam`, on window `h`.
+fn hit(h: HWND, lparam: LPARAM) -> Option<Action> {
+    let (x, y) = ((lparam.0 & 0xffff) as i16 as i32, ((lparam.0 >> 16) & 0xffff) as i16 as i32);
+    HITS.with(|all| {
+        all.borrow()
+            .iter()
+            .find(|(w, r, _)| *w == h && x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+            .map(|(_, _, a)| *a)
+    })
+}
+
+/// A new button under the mouse: repaint only when it changed.
+fn set_hover(hover: Option<(HWND, Action)>) {
+    let changed =
+        COVER.with(|c| c.borrow_mut().as_mut().is_some_and(|c| std::mem::replace(&mut c.hover, hover) != hover));
+    if changed {
+        repaint_all();
+    }
+}
+
 extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_PAINT => {
@@ -1257,17 +1292,38 @@ extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         WM_ERASEBKGND => LRESULT(1),
         WM_LBUTTONUP => {
-            let (x, y) = ((lparam.0 & 0xffff) as i16 as i32, ((lparam.0 >> 16) & 0xffff) as i16 as i32);
-            let hit = HITS.with(|all| {
-                all.borrow()
-                    .iter()
-                    .find(|(w, r, _)| *w == h && x >= r.left && x < r.right && y >= r.top && y < r.bottom)
-                    .map(|(_, _, a)| *a)
-            });
-            if let Some(a) = hit {
+            if let Some(a) = hit(h, lparam) {
                 act(a);
             }
             LRESULT(0)
+        }
+        WM_MOUSEMOVE => {
+            // Told when the mouse leaves the window, so a shaded button doesn't stay shaded.
+            let mut track = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: h,
+                dwHoverTime: 0,
+            };
+            unsafe {
+                let _ = TrackMouseEvent(&mut track);
+            }
+            set_hover(hit(h, lparam).map(|a| (h, a)));
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE => {
+            if COVER.with(|c| c.borrow().as_ref().is_some_and(|c| c.hover.is_some_and(|(w, _)| w == h))) {
+                set_hover(None);
+            }
+            LRESULT(0)
+        }
+        WM_SETCURSOR if (lparam.0 & 0xffff) as u32 == HTCLIENT => {
+            // The hand over a button, the arrow elsewhere.
+            let over = COVER.with(|c| c.borrow().as_ref().is_some_and(|c| c.hover.is_some_and(|(w, _)| w == h)));
+            unsafe {
+                let _ = SetCursor(LoadCursorW(None, if over { IDC_HAND } else { IDC_ARROW }).ok());
+            }
+            LRESULT(1)
         }
         WM_KEYDOWN => {
             let key = wparam.0 as u16;

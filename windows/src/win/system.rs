@@ -6,8 +6,8 @@ use crate::core::screen::Foreground;
 
 use super::scan::bounds;
 
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HLOCAL, LocalFree, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HLOCAL, HWND, LocalFree, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
@@ -342,7 +342,13 @@ pub fn battery_saver_on() -> bool {
 
 pub fn foreground() -> Option<Foreground> {
     unsafe {
-        let hwnd = GetForegroundWindow();
+        let mut hwnd = GetForegroundWindow();
+        // While Sunshine Shield is up it has the foreground, so the title and the window that count are the ones under
+        // it. Without this a test cover said "the content has passed" after two scans while the page was still there
+        // (Dec 18, the owner's test with "dogs" in a search).
+        if super::shield::UP.load(std::sync::atomic::Ordering::Relaxed) && is_ours(hwnd) {
+            hwnd = under_cover()?;
+        }
         if hwnd.0.is_null() || IsIconic(hwnd).as_bool() {
             return None;
         }
@@ -363,6 +369,34 @@ pub fn foreground() -> Option<Foreground> {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         Some(Foreground { title, app: process_stem(pid).unwrap_or_default(), rect: bounds(rect), address: None })
+    }
+}
+
+fn is_ours(hwnd: HWND) -> bool {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid == unsafe { GetCurrentProcessId() }
+}
+
+/// The top window another app shows, in Z order: what the user would see without Sunshine's windows.
+fn under_cover() -> Option<HWND> {
+    unsafe {
+        let mut h = GetTopWindow(None).ok()?;
+        loop {
+            let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut core::ffi::c_void, 4);
+            if IsWindowVisible(h).as_bool()
+                && !IsIconic(h).as_bool()
+                && ex & WS_EX_TOOLWINDOW.0 == 0
+                && cloaked == 0
+                && GetWindowTextLengthW(h) > 0
+                && !is_ours(h)
+            {
+                return Some(h);
+            }
+            h = GetWindow(h, GW_HWNDNEXT).ok()?;
+        }
     }
 }
 
