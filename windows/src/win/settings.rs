@@ -29,6 +29,7 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/" | "/index.html" => ("text/html; charset=utf-8", include_bytes!("../../ui/index.html")),
         "/app.js" => ("text/javascript; charset=utf-8", include_bytes!("../../ui/app.js")),
         "/style.css" => ("text/css; charset=utf-8", include_bytes!("../../ui/style.css")),
+        "/shield.svg" => ("image/svg+xml", include_bytes!("../../ui/shield.svg")),
         _ => return None,
     })
 }
