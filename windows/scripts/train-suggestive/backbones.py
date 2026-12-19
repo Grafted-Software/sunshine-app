@@ -53,26 +53,48 @@ def exports(name):
 
 class SentenceEmbedder(torch.nn.Module):
     """A sentence-transformers image embedder behind the same interface: Marqo's input in, its embedding out. The
-    image goes back to 8-bit RGB first, as the embedder's own processor expects pictures."""
+    image goes back to 8-bit RGB first, as the embedder's own processor expects pictures.
+
+    Pictures go in as {"image": picture}, the model card's form (a bare picture embeds the same, checked Dec 19).
+    The embeddings are of unit length, so each of the 768 numbers is tiny (about 0.04) next to the timm backbones'
+    features; the add-on head's training (no standardisation, a fixed learning rate) barely moved on them in the Dec 18
+    smoke test. forward() scales them by sqrt(768) to about unit size per number; cosines (zero-shot) don't change.
+    gemma-check.py checks the model sees pictures, on synthetic ones, before a long run."""
 
     def __init__(self, repo):
         super().__init__()
         from sentence_transformers import SentenceTransformer
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        # Half precision on the GPU: in float32, 256 pictures at a time, the embedder filled the GPU and spilled into system memory.
+        # bfloat16 on the GPU: in float32, 256 pictures at a time, the embedder filled the GPU and spilled into system
+        # memory. Never float16 (the model card: it overflows).
         kwargs = {"model_kwargs": {"torch_dtype": torch.bfloat16}} if device == "cuda" else {}
-        self.st = SentenceTransformer(repo, device=device, **kwargs)
+        try:
+            # Text and pictures only: the audio tower is about 300M parameters this never uses.
+            self.st = SentenceTransformer(repo, device=device, config_kwargs={"audio_config": None}, **kwargs)
+        except (TypeError, ValueError):
+            self.st = SentenceTransformer(repo, device=device, **kwargs)
         self.pretrained_cfg = {}
+
+    def pictures(self, pictures):
+        """PIL pictures -> their embeddings (float32, on the CPU)."""
+        with torch.no_grad():
+            out = self.st.encode([{"image": p} for p in pictures], convert_to_tensor=True, batch_size=16,
+                                 show_progress_bar=False)
+        return out.float().cpu()
+
+    def texts(self, texts, prompt_name="query"):
+        """Text descriptions -> their embeddings, with the model's retrieval-query prompt by default (zero-shot)."""
+        with torch.no_grad():
+            out = self.st.encode(list(texts), prompt_name=prompt_name, convert_to_tensor=True, show_progress_bar=False)
+        return out.float().cpu()
 
     def forward(self, x):
         from PIL import Image
 
         rgb = ((x.float() * 0.5 + 0.5).clamp(0, 1) * 255).round().byte().permute(0, 2, 3, 1).cpu().numpy()
-        pictures = [Image.fromarray(p) for p in rgb]
-        with torch.no_grad():
-            out = self.st.encode(pictures, convert_to_tensor=True, batch_size=16, show_progress_bar=False)
-        return out.float().to(x.device)
+        e = self.pictures([Image.fromarray(p) for p in rgb])
+        return (e * e.shape[-1] ** 0.5).to(x.device)
 
 
 def create(name):

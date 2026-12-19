@@ -91,6 +91,15 @@ the eval's feature cache, with a `.json` giving each one's columns, and `rescore
 smoke test.
 Nothing ships from this: a head on another backbone doesn't export as the add-on.
 
+**EmbeddingGemma 2 outside the stack (Dec 19).** It can't run in the apps yet, so it's compared with them on the
+same pictures from Python. `gemma-check.py` is a quick check (minutes) that the model really sees pictures, on six
+synthetic ones: distinct embeddings, the in-memory form equal to the model card's file form, zero-shot descriptions
+matching, and Marqo's 384 input giving the same embedding. Its embeddings are of unit length, so `backbones.py`
+scales them by sqrt(768) for the head's training (they barely trained at their native scale). `score-lists.py` scores
+blind_eval's lists with it (each picture whole, fetched into memory and hashed as blind_eval does) with a trained head
+and/or zero-shot descriptions (`--prompts`), keeping the pictures a stack run scored (`--want` its tiers), for a
+side-by-side comparison.
+
 Send the agent the output of `train.py`. Instead of the model file, you can send `head.pt` from the data folder: a few kilobytes of numbers. The agent can export from it and upload to the server's `win-marqo` slot.
 
 A stopped `fetch.py` carries on where it left off. Deleting the `images` folder after training is fine; only a later fine-tune needs the photos again.
