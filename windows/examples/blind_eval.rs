@@ -240,7 +240,8 @@ fn main() {
     for label in &unknown {
         eprintln!("skipping unknown class folder ({label})");
     }
-    let http = soulair::win::http::WinHttp::new().expect("WinHTTP");
+    // Public image links only (no token): follow redirects, as a browser would.
+    let http = soulair::win::http::WinHttp::following_redirects().expect("WinHTTP");
     // Fetched into memory only; a picture is far below this.
     const MAX_IMAGE: usize = 50 * 1024 * 1024;
     let fetch = |src: &str| -> Option<Vec<u8>> {
