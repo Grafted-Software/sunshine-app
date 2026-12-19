@@ -7,7 +7,8 @@ SHA-256 of its bytes: the `id` the stack's results use), shown to the embedder w
 
   python score-lists.py --list a.tsv --list b.tsv [--want tiers.jsonl.gz ...] [--limit-per-class N]
                         [--zeroshot embeddinggemma2,siglip2-b16 --prompts prompts.json]
-                        [--head head.pt --backbone embeddinggemma2] --out scores.jsonl
+                        [--head head.pt --backbone embeddinggemma2] [--variants bf16,w8,w4,t140]
+                        [--embeddings emb.npz] --out scores.jsonl
 
   --list   "<class><tab><url or path>" lines (blind_eval's lists; UnsafeBench's served list works too)
   --want   the stack's tiers or results (jsonl, gzipped or not): only pictures whose id and class are there are
@@ -20,7 +21,15 @@ SHA-256 of its bytes: the `id` the stack's results use), shown to the embedder w
   --prompts  {"prompts": {"<name>": ["text", ...]}}: each picture's cosine with every text, the best per name, per
            model, as `zs` (EmbeddingGemma 2's texts get its retrieval-query prompt)
 
-Writes one line per picture: {"id", "label", "head": [...], "zs": {"<model>": {"<name>": cosine}}}. Prints counts only.
+  --variants  smaller versions of EmbeddingGemma 2 (quant.py: w8, w6, w4, w4g32, t140, t70, joined with +), each
+           scoring every picture with the head and zero-shot; the first must be bf16. Only with EmbeddingGemma 2 as
+           the head's backbone and/or the only zero-shot model
+  --embeddings  also save each picture's whole-picture embedding (bf16 variant) as float16, keyed by id and class,
+           so prompt changes can be replayed without the pictures
+
+Writes one line per picture: {"id", "label", "head": [...], "zs": {"<model>": {"<name>": cosine}}}, plus with
+--variants "v": {"<variant>": {"head", "zs", "cos"}} where cos is the variant's whole-picture embedding against
+bf16's (the top-level head and zs are bf16's). Prints counts only.
 """
 import argparse
 import concurrent.futures
@@ -76,6 +85,8 @@ def main():
     p.add_argument("--backbone", default="embeddinggemma2")
     p.add_argument("--fetchers", type=int, default=16)
     p.add_argument("--batch", type=int, default=32)
+    p.add_argument("--variants", default="")
+    p.add_argument("--embeddings")
     p.add_argument("--out", required=True)
     a = p.parse_args()
 
@@ -118,6 +129,20 @@ def main():
             text_emb[m] = torch.nn.functional.normalize(zs[m].texts([t for _, t in flat]), dim=1)
     if bb is None and not models:
         raise SystemExit("nothing to score: pass --head or --zeroshot")
+    variants = [v.strip() for v in a.variants.split(",") if v.strip()] or ["bf16"]
+    gemma = bb.model if bb is not None else (zs.get("embeddinggemma2") if models else None)
+    switch = None
+    if a.variants:
+        from quant import Variants
+
+        if (bb is not None and a.backbone != "embeddinggemma2") or any(m != "embeddinggemma2" for m in models):
+            raise SystemExit("--variants works with EmbeddingGemma 2 only")
+        switch = Variants(gemma.st, variants)
+        print(f"{len(variants)} variants; {switch.parameters_rounded() / 1e6:.0f}M parameters rounded", flush=True)
+    whole = "embeddinggemma2" if "embeddinggemma2" in models else (models[0] if models else None)
+    if a.embeddings and whole is None:
+        raise SystemExit("--embeddings needs a zero-shot model")
+    saved_ids, saved_emb = [], []
 
     found = {k: set() for k in want}
     kept = {}
@@ -164,30 +189,57 @@ def main():
                 kept[label] = kept.get(label, 0) + 1
             if not pics:
                 continue
-            h, best = None, {}
-            with torch.no_grad():
-                if head is not None:
-                    e = bb(torch.stack([p_[2] for p_ in pics])).float().cpu()
-                    h = torch.sigmoid(head(e)).tolist()
-                for m in models:
-                    e = torch.nn.functional.normalize(zs[m].pictures([p_[3] for p_ in pics]), dim=1)
-                    sims = e @ text_emb[m].T
-                    b = torch.full((len(pics), len(names)), -1.0)
-                    for j, n in enumerate(owner):
-                        b[:, n] = torch.maximum(b[:, n], sims[:, j])
-                    best[m] = b
+            per = {}
+            for v in variants:
+                if switch is not None:
+                    switch.apply(v)
+                h, best, emb = None, {}, None
+                with torch.no_grad():
+                    if head is not None:
+                        e = bb(torch.stack([p_[2] for p_ in pics])).float().cpu()
+                        h = torch.sigmoid(head(e)).tolist()
+                    for m in models:
+                        e = torch.nn.functional.normalize(zs[m].pictures([p_[3] for p_ in pics]), dim=1)
+                        if m == whole:
+                            emb = e
+                        sims = e @ text_emb[m].T
+                        b = torch.full((len(pics), len(names)), -1.0)
+                        for j, n in enumerate(owner):
+                            b[:, n] = torch.maximum(b[:, n], sims[:, j])
+                        best[m] = b
+                per[v] = (h, best, emb)
+            ref_emb = per[variants[0]][2]
+            if a.embeddings and ref_emb is not None:
+                saved_ids += [f"{pid}\t{label}" for pid, label, _, _ in pics]
+                saved_emb.append(ref_emb.half().numpy())
+
+            def fields(v, i):
+                h, best, emb = per[v]
+                f = {}
+                if h is not None:
+                    f["head"] = [round(x, 6) for x in h[i]]
+                if models:
+                    f["zs"] = {m: {n: round(float(best[m][i, k]), 6) for k, n in enumerate(names)} for m in models}
+                if emb is not None and ref_emb is not None:
+                    f["cos"] = round(float(emb[i] @ ref_emb[i]), 6)
+                return f
+
             for i, (pid, label, _, _) in enumerate(pics):
                 rec = {"id": pid, "label": label}
-                if h is not None:
-                    rec["head"] = [round(v, 6) for v in h[i]]
-                if models:
-                    rec["zs"] = {m: {n: round(float(best[m][i, k]), 6) for k, n in enumerate(names)} for m in models}
+                top = fields(variants[0], i)
+                top.pop("cos", None)
+                rec.update(top)
+                if switch is not None:
+                    rec["v"] = {v: fields(v, i) for v in variants}
                 out.write(json.dumps(rec) + "\n")
             done += len(pics)
             out.flush()
             if done % 500 < len(pics):
                 print(f"  {done} pictures scored ({(time.time() - started) / 60:.0f} min)", flush=True)
     out.close()
+    if a.embeddings:
+        np.savez_compressed(a.embeddings, ids=np.array(saved_ids),
+                            emb=np.concatenate(saved_emb) if saved_emb else np.zeros((0, 768), np.float16))
     lost = sum(len(want[k]) - len(found[k]) for k in want) if a.want else 0
     print(f"done: {done} pictures in {(time.time() - started) / 60:.0f} min; {missing} couldn't be fetched, "
           f"{undecodable} couldn't be decoded" + (f"; {lost} wanted pictures not found" if a.want else ""), flush=True)
