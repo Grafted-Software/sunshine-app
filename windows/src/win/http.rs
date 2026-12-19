@@ -60,6 +60,15 @@ impl WinHttp {
         }
         Some(WinHttp { session })
     }
+
+    /// For public downloads with no bearer token (the eval harness's image lists): follows redirects, except from
+    /// https to plain http. Image hosts such as Shutterstock's thumbnail servers answer with a 301 first.
+    pub fn following_redirects() -> Option<WinHttp> {
+        let http = WinHttp::new()?;
+        let policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP.to_ne_bytes();
+        unsafe { WinHttpSetOption(Some(http.session), WINHTTP_OPTION_REDIRECT_POLICY, Some(&policy)).ok()? };
+        Some(http)
+    }
 }
 
 impl Drop for WinHttp {
