@@ -97,6 +97,49 @@ class SentenceEmbedder(torch.nn.Module):
         return (e * e.shape[-1] ** 0.5).to(x.device)
 
 
+class SiglipZeroShot:
+    """SigLIP 2 with its text side (transformers), for zero-shot scoring only (score-lists.py, Dec 19): pictures and
+    descriptions into one space. The image side is the same SigLIP 2 B/16 at 384 as the "siglip2-b16" backbone (93M
+    parameters); the text side (282M) would only ever run ahead of time, to turn the descriptions into numbers."""
+
+    REPO = "google/siglip2-base-patch16-384"
+
+    def __init__(self):
+        from transformers import AutoModel, AutoProcessor
+
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.model = AutoModel.from_pretrained(self.REPO).eval().to(self.device)
+        self.processor = AutoProcessor.from_pretrained(self.REPO)
+
+    @staticmethod
+    def _pooled(out):
+        return out if torch.is_tensor(out) else out.pooler_output
+
+    def pictures(self, pictures):
+        with torch.no_grad():
+            x = self.processor(images=list(pictures), return_tensors="pt").to(self.device)
+            return self._pooled(self.model.get_image_features(**x)).float().cpu()
+
+    def texts(self, texts, prompt_name=None):
+        # SigLIP was trained on text padded to 64 tokens: anything else changes the embeddings.
+        with torch.no_grad():
+            x = self.processor(text=list(texts), padding="max_length", max_length=64, truncation=True,
+                               return_tensors="pt").to(self.device)
+            return self._pooled(self.model.get_text_features(**x)).float().cpu()
+
+
+# Zero-shot models (pictures and text in one space), by backbone name.
+ZEROSHOT = {"embeddinggemma2": lambda: SentenceEmbedder(BACKBONES["embeddinggemma2"]["repo"]).eval(),
+            "siglip2-b16": SiglipZeroShot}
+
+
+def zeroshot(name):
+    """An object with pictures(PIL list) and texts(list) -> embeddings, for zero-shot scoring."""
+    if name not in ZEROSHOT:
+        raise SystemExit(f"zero-shot: {name} isn't one of {', '.join(ZEROSHOT)}")
+    return ZEROSHOT[name]()
+
+
 def create(name):
     """The model with its weights, in eval mode: timm's, or the sentence-transformers embedder."""
     spec = BACKBONES[name]

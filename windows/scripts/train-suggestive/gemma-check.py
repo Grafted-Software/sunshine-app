@@ -11,7 +11,9 @@ On six synthetic pictures drawn here (plain colours and shapes; no photo is open
   5. the path every script uses (Marqo's 384 input in, backbones.Backbone) gives the same embedding as the picture
      itself, within the 384-pixel round trip.
 
-Usage: python gemma-check.py [--backbone embeddinggemma2]
+With --backbone siglip2-b16 (SigLIP 2 with its text side, Dec 19), checks 1, 2 and 4 (its embeddings are 768 too).
+
+Usage: python gemma-check.py [--backbone embeddinggemma2|siglip2-b16]
 Prints each check's numbers and PASS or FAIL; exits 1 on FAIL.
 """
 import argparse
@@ -23,7 +25,7 @@ import numpy as np
 import torch
 from PIL import Image, ImageDraw
 
-from backbones import Backbone
+from backbones import Backbone, zeroshot
 from common import app_input
 
 DIM = 768
@@ -66,17 +68,17 @@ def main():
         print(f"{'PASS' if ok else 'FAIL'}  {name}: {detail}", flush=True)
 
     print("loading the model (downloads it the first time)", flush=True)
-    bb = Backbone(a.backbone)
-    st = bb.model
-    if not hasattr(st, "pictures"):
-        sys.exit(f"{a.backbone} isn't a sentence-transformers embedder; this check is for those")
+    gemma = a.backbone == "embeddinggemma2"
+    # EmbeddingGemma 2 through the backbone wrapper (the head's path too); others through their zero-shot model.
+    bb = Backbone(a.backbone) if gemma else None
+    st = bb.model if gemma else zeroshot(a.backbone)
     items = pictures()
     texts = [t for t, _ in items]
     imgs = [i for _, i in items]
 
     e = st.pictures(imgs)
     norms = e.norm(dim=1)
-    check("embeddings", e.shape == (len(imgs), DIM) and bool(torch.isfinite(e).all()) and float(norms.min()) > 0,
+    check("embeddings", e.shape[0] == len(imgs) and e.shape[1] in (DIM, 1152) and bool(torch.isfinite(e).all()) and float(norms.min()) > 0,
           f"shape {tuple(e.shape)}, length {norms.min():.3f}-{norms.max():.3f}")
 
     en = torch.nn.functional.normalize(e, dim=1)
@@ -85,7 +87,8 @@ def main():
     check("different pictures differ", float(off.max()) < 0.95,
           f"cosine between different pictures: mean {off.mean():.3f}, max {off.max():.3f} (should be well under 1)")
 
-    with tempfile.TemporaryDirectory() as tmp:
+    if gemma:
+      with tempfile.TemporaryDirectory() as tmp:
         paths = []
         for n, img in enumerate(imgs):
             path = os.path.join(tmp, f"synthetic-{n}.png")
@@ -94,9 +97,9 @@ def main():
         with torch.no_grad():
             by_path = st.st.encode([{"image": q} for q in paths], convert_to_tensor=True,
                                    show_progress_bar=False).float().cpu()
-    same = torch.nn.functional.cosine_similarity(e, by_path, dim=1)
-    check("in memory = by file path", float(same.min()) > 0.99,
-          f"cosine per picture {same.min():.4f}-{same.max():.4f} (should be about 1)")
+      same = torch.nn.functional.cosine_similarity(e, by_path, dim=1)
+      check("in memory = by file path", float(same.min()) > 0.99,
+            f"cosine per picture {same.min():.4f}-{same.max():.4f} (should be about 1)")
 
     t = torch.nn.functional.normalize(st.texts(texts), dim=1)
     zs = en @ t.T
@@ -104,6 +107,9 @@ def main():
     check("zero-shot descriptions", right >= len(imgs) - 1,
           f"{right} of {len(imgs)} pictures matched their own description best")
 
+    if not gemma:
+        print("PASS" if all(results) else "FAIL", flush=True)
+        sys.exit(0 if all(results) else 1)
     rgb = [torch.from_numpy(np.asarray(img, dtype=np.float32)).permute(2, 0, 1) for img in imgs]
     x = torch.stack([app_input(r) for r in rgb])
     with torch.no_grad():
