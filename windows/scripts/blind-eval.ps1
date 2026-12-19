@@ -279,7 +279,8 @@ try {
   }
 } finally {
   if ($listFile -and (Test-Path $listFile)) { Remove-Item $listFile }
-  if ($unsafeBench -and -not $unsafeBench.HasExited) { Stop-Process -Id $unsafeBench.Id -Force }
+  # The whole tree: uv starts Python, which starts another; Stop-Process alone left the server running (Dec 19).
+  if ($unsafeBench -and -not $unsafeBench.HasExited) { & taskkill.exe /PID $unsafeBench.Id /T /F *> $null }
   if ($ubList -and (Test-Path $ubList)) { Remove-Item $ubList }
 }
 Write-Host "Scores (numbers only): $out"
