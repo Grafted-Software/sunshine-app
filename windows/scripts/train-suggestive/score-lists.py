@@ -18,8 +18,9 @@ SHA-256 of its bytes: the `id` the stack's results use), shown to the embedder w
            picture goes through Marqo's 384 input, as in training
   --zeroshot  models with a text side (backbones.ZEROSHOT), each shown the picture whole in its own preprocessing;
            several in one pass fetch each picture once
-  --prompts  {"prompts": {"<name>": ["text", ...]}}: each picture's cosine with every text, the best per name, per
-           model, as `zs` (EmbeddingGemma 2's texts get its retrieval-query prompt)
+  --prompts  {"prompts": {"<name>": ["text", ...]}, "tau"?: t}: each picture's cosine with every text, the best per
+           name (or with "tau" a soft maximum, t * log sum exp(cos / t), recorded as zs_tau), per model, as `zs`
+           (EmbeddingGemma 2's texts get its retrieval-query prompt)
 
   --variants  smaller versions of EmbeddingGemma 2 (quant.py: w8, w6, w4, w4g32, t140, t70, joined with +), each
            scoring every picture with the head and zero-shot; the first must be bf16. Only with EmbeddingGemma 2 as
@@ -118,10 +119,12 @@ def main():
     for m in models:
         # The head's own embedder, when it is one of them, isn't loaded twice.
         zs[m] = bb.model if bb is not None and m == a.backbone and hasattr(bb.model, "texts") else zeroshot(m)
-    names, text_emb = [], {}
+    names, text_emb, tau = [], {}, None
     if models:
         with open(a.prompts, encoding="utf-8") as f:
-            prompts = json.load(f)["prompts"]
+            spec = json.load(f)
+        prompts = spec["prompts"]
+        tau = spec.get("tau")
         names = list(prompts)
         flat = [(n, t) for n in names for t in prompts[n]]
         owner = [names.index(n) for n, _ in flat]
@@ -204,8 +207,11 @@ def main():
                             emb = e
                         sims = e @ text_emb[m].T
                         b = torch.full((len(pics), len(names)), -1.0)
-                        for j, n in enumerate(owner):
-                            b[:, n] = torch.maximum(b[:, n], sims[:, j])
+                        for n in range(len(names)):
+                            cols = [j for j, o in enumerate(owner) if o == n]
+                            x = sims[:, cols].double()
+                            # A soft maximum when the prompts file sets "tau" (Dec 19: steadier than the single best).
+                            b[:, n] = (tau * torch.logsumexp(x / tau, 1) if tau else x.max(1).values).float()
                         best[m] = b
                 per[v] = (h, best, emb)
             ref_emb = per[variants[0]][2]
@@ -220,6 +226,8 @@ def main():
                     f["head"] = [round(x, 6) for x in h[i]]
                 if models:
                     f["zs"] = {m: {n: round(float(best[m][i, k]), 6) for k, n in enumerate(names)} for m in models}
+                    if tau:
+                        f["zs_tau"] = tau
                 if emb is not None and ref_emb is not None:
                     f["cos"] = round(float(emb[i] @ ref_emb[i]), 6)
                 return f
