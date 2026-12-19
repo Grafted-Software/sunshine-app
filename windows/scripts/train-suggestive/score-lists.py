@@ -6,17 +6,21 @@ SHA-256 of its bytes: the `id` the stack's results use), shown to the embedder w
 (backbones.Backbone, as features.py feeds it), and dropped. Nothing but numbers is written.
 
   python score-lists.py --list a.tsv --list b.tsv [--want tiers.jsonl.gz ...] [--limit-per-class N]
-                        [--head head.pt] [--prompts prompts.json] --out scores.jsonl
+                        [--zeroshot embeddinggemma2,siglip2-b16 --prompts prompts.json]
+                        [--head head.pt --backbone embeddinggemma2] --out scores.jsonl
 
   --list   "<class><tab><url or path>" lines (blind_eval's lists; UnsafeBench's served list works too)
   --want   the stack's tiers or results (jsonl, gzipped or not): only pictures whose id and class are there are
            kept, and a class stops once all of its ids are found, so both sides score the same pictures
   --limit-per-class  at most N pictures a class (a smoke test)
-  --head   an add-on head trained on this backbone's features (train.py): its outputs are recorded as `head`
-  --prompts  {"prompts": {"<name>": ["text", ...]}}: each picture's cosine with every text, the best per name, as
-           `zs` (zero-shot); texts get the model's retrieval-query prompt
+  --head   an add-on head trained on --backbone's features (train.py): its outputs are recorded as `head`; the
+           picture goes through Marqo's 384 input, as in training
+  --zeroshot  models with a text side (backbones.ZEROSHOT), each shown the picture whole in its own preprocessing;
+           several in one pass fetch each picture once
+  --prompts  {"prompts": {"<name>": ["text", ...]}}: each picture's cosine with every text, the best per name, per
+           model, as `zs` (EmbeddingGemma 2's texts get its retrieval-query prompt)
 
-Writes one line per picture: {"id", "label", "head": [...], "zs": {"<name>": cosine}}. Prints counts only.
+Writes one line per picture: {"id", "label", "head": [...], "zs": {"<model>": {"<name>": cosine}}}. Prints counts only.
 """
 import argparse
 import concurrent.futures
@@ -32,7 +36,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from backbones import Backbone
+from backbones import Backbone, zeroshot
 from common import app_input
 
 MAX_IMAGE = 30 * 1024 * 1024
@@ -68,6 +72,7 @@ def main():
     p.add_argument("--limit-per-class", type=int, default=0)
     p.add_argument("--head")
     p.add_argument("--prompts")
+    p.add_argument("--zeroshot", default="")
     p.add_argument("--backbone", default="embeddinggemma2")
     p.add_argument("--fetchers", type=int, default=16)
     p.add_argument("--batch", type=int, default=32)
@@ -89,20 +94,30 @@ def main():
         rows = [r for r in rows if r[0] in want]
     print(f"{len(rows)} list rows; {sum(map(len, want.values()))} wanted pictures", flush=True)
 
-    bb = Backbone(a.backbone).eval()
-    head = None
+    bb = head = None
     if a.head:
         from rescore import load_head
 
+        bb = Backbone(a.backbone).eval()
         head = load_head(a.head)
-    names, text_emb = [], None
-    if a.prompts:
+    models = [m.strip() for m in a.zeroshot.split(",") if m.strip()]
+    if models and not a.prompts:
+        raise SystemExit("--zeroshot needs --prompts")
+    zs = {}
+    for m in models:
+        # The head's own embedder, when it is one of them, isn't loaded twice.
+        zs[m] = bb.model if bb is not None and m == a.backbone and hasattr(bb.model, "texts") else zeroshot(m)
+    names, text_emb = [], {}
+    if models:
         with open(a.prompts, encoding="utf-8") as f:
             prompts = json.load(f)["prompts"]
         names = list(prompts)
         flat = [(n, t) for n in names for t in prompts[n]]
-        text_emb = torch.nn.functional.normalize(bb.model.texts([t for _, t in flat]), dim=1)
         owner = [names.index(n) for n, _ in flat]
+        for m in models:
+            text_emb[m] = torch.nn.functional.normalize(zs[m].texts([t for _, t in flat]), dim=1)
+    if bb is None and not models:
+        raise SystemExit("nothing to score: pass --head or --zeroshot")
 
     found = {k: set() for k in want}
     kept = {}
@@ -140,27 +155,33 @@ def main():
                     undecodable += 1
                     continue
                 del data
-                rgb = torch.from_numpy(np.asarray(img, dtype=np.float32)).permute(2, 0, 1)
-                pics.append((pid, label, app_input(rgb)))
+                x = None
+                if bb is not None:
+                    x = app_input(torch.from_numpy(np.asarray(img, dtype=np.float32)).permute(2, 0, 1))
+                pics.append((pid, label, x, img))
                 if a.want:
                     found[label].add(pid)
                 kept[label] = kept.get(label, 0) + 1
             if not pics:
                 continue
+            h, best = None, {}
             with torch.no_grad():
-                e = bb(torch.stack([x for _, _, x in pics])).float().cpu()
-                h = torch.sigmoid(head(e)).tolist() if head is not None else None
-                if text_emb is not None:
-                    sims = torch.nn.functional.normalize(e, dim=1) @ text_emb.T
-                    best = torch.full((len(pics), len(names)), -1.0)
+                if head is not None:
+                    e = bb(torch.stack([p_[2] for p_ in pics])).float().cpu()
+                    h = torch.sigmoid(head(e)).tolist()
+                for m in models:
+                    e = torch.nn.functional.normalize(zs[m].pictures([p_[3] for p_ in pics]), dim=1)
+                    sims = e @ text_emb[m].T
+                    b = torch.full((len(pics), len(names)), -1.0)
                     for j, n in enumerate(owner):
-                        best[:, n] = torch.maximum(best[:, n], sims[:, j])
-            for i, (pid, label, _) in enumerate(pics):
+                        b[:, n] = torch.maximum(b[:, n], sims[:, j])
+                    best[m] = b
+            for i, (pid, label, _, _) in enumerate(pics):
                 rec = {"id": pid, "label": label}
                 if h is not None:
                     rec["head"] = [round(v, 6) for v in h[i]]
-                if text_emb is not None:
-                    rec["zs"] = {n: round(float(best[i, k]), 6) for k, n in enumerate(names)}
+                if models:
+                    rec["zs"] = {m: {n: round(float(best[m][i, k]), 6) for k, n in enumerate(names)} for m in models}
                 out.write(json.dumps(rec) + "\n")
             done += len(pics)
             out.flush()
