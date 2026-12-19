@@ -98,7 +98,9 @@ matching, and Marqo's 384 input giving the same embedding. Its embeddings are of
 scales them by sqrt(768) for the head's training (they barely trained at their native scale). `score-lists.py` scores
 blind_eval's lists with it (each picture whole, fetched into memory and hashed as blind_eval does) with a trained head
 and/or zero-shot descriptions (`--prompts`), keeping the pictures a stack run scored (`--want` its tiers), for a
-side-by-side comparison.
+side-by-side comparison. `--variants bf16,w8,w4,t140` (`quant.py`) scores each picture
+with smaller versions of the model too (8-, 6- or 4-bit weights, fewer picture tokens), to see whether it holds up at a
+size a phone can carry; `--embeddings` keeps each picture's embedding so prompt changes replay without the pictures.
 
 Send the agent the output of `train.py`. Instead of the model file, you can send `head.pt` from the data folder: a few kilobytes of numbers. The agent can export from it and upload to the server's `win-marqo` slot.
 
