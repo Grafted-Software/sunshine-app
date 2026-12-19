@@ -2,6 +2,23 @@
 
 All dates are 2026. New entries go at the top.
 
+## Unreleased
+- **The second look is 5 s after the first, on every client (Dec 18).** Root cause: iOS reported a shirtless man on
+  screen about 4 s (field testing): screen share held the first capture and confirmed it with a capture 4.1 s later,
+  and any flagged capture inside the window could confirm, however soon. Fix: a held capture is confirmed only by a
+  flagged capture at least 5 s after the first of its run (`CaptureConfirm.secondLookSeconds`, `confirm::RECHECK_MS`,
+  0.25 s slack for clocks); a flagged capture sooner stays held and a clean one still drops the hold. The recheck
+  after a hold moves from 4 s to 5 s on iOS, the Mac, Windows and Android, and Safari's second look (`HOLD_MS`,
+  `SafariReport.holdLookSeconds`) from 4 s to 5 s. Files: `Core/Detection/CaptureConfirm.swift`,
+  `Core/Capture/CaptureIDs.swift`, `Core/Capture/SafariReport.swift`, `Safari/Resources/content.js`,
+  `windows/src/core/confirm.rs`, the Developer notes, the Linux and Safari harness tests.
+- **A run that rises to Urgent reports at concerning while Urgent is checked (Dec 18).** Root cause: a capture at
+  Urgent that confirmed a held concerning one was itself held for its own Urgent second look, and reported nothing;
+  gone by that look, nothing was reported at all, though two looks 5 s apart had seen concerning content. Fix: it now
+  reports at concerning (just under Urgent) at once and stays held for Urgent; Urgent again 5 s later raises the
+  episode. Safari already reported the lower of its two looks. Files: `Core/Detection/CaptureConfirm.swift`,
+  `windows/src/core/confirm.rs` and their tests.
+
 ## Windows and Android (next build, Dec 18): Freepik's suggestive part can need support
 The eval loop (feature cache, Dec 18) found that Freepik's P(low), counted with neither stage-1 model's support, raised
 30 of 32 neutral reports and all men-in-swimwear reports at Medium; retraining the add-on can't move them. New tuning
