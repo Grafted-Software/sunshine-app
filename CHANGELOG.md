@@ -10,6 +10,15 @@ the same region reaches it (`Cuts::low_needs_support`, `Cuts::scored`). Replayed
 Medium 32 to 15, swimwear held. Off until the live tuning sets it. iOS and Mac don't count P(low) on screen share or in
 Safari, so they need no change.
 
+## iOS (next build, Dec 20): unlocking into a blocked app shields it within 30 s
+The owner's test of 1.7.15 (91): locked with YouTube playing (the audio went on, as it should), unlocked straight into
+YouTube, and it played on unshielded for 2 minutes until Sunshine was opened. Root cause: Sunshine is frozen through a
+lock, and nothing woke it at the unlock; the backstop counts use of the open apps, and Screen Time never delivered its
+60 s event. Fix: a lock grace also arms an unlock check (`LockGrace.armUnlockCheck`), a Screen Time window that ends
+30 s later (it starts in the past, since Screen Time wants 15 minutes). Its end wakes the monitor extension
+(`unlockCheckFired`): still locked (the protected-file probe), it watches 30 s more; unlocked, it ends the grace and
+shields. Log lines `lock-unlock-check`. iOS only (no lock grace elsewhere).
+
 ## iOS (next build, Dec 18): a stop from outside Sunshine shields the apps again
 The owner's report and log (1.7.15): stopping the share from Control Center or the red pill left the blocked apps open,
 once for 6 h 40 m. Root cause: iOS froze Sunshine about 40 ms after the stop, partway through its stop handling.

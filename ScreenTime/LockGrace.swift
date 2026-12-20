@@ -32,6 +32,11 @@ enum LockGrace {
     static let storeName = ManagedSettingsStore.Name("sunshine")
     static let activity = DeviceActivityName("sunshine.lockGrace")
     static let event = DeviceActivityEvent.Name("sunshine.lockGrace.use")
+    /// The unlock check: a short Screen Time window whose end wakes the extension,
+    /// which shields if the phone is unlocked (`unlockCheckFired`).
+    static let unlockCheck = DeviceActivityName("sunshine.lockGrace.unlockCheck")
+    /// Seconds between unlock checks while a grace lasts.
+    static let unlockCheckSeconds: TimeInterval = 30
     /// The backstop's thresholds to try, in seconds of use of the open apps.
     static let backstopChoices: [Int] = [15, 30, 60, 120, 300, 900]
     static let holdChoices: ClosedRange<Int> = 5...25
@@ -52,6 +57,7 @@ enum LockGrace {
         static let lastEnd = "lockGraceLastEnd"
         static let armedAt = "lockGraceBackstopArmedAt"
         static let rearms = "lockGraceBackstopRearms"
+        static let unlockCheckEndsAt = "lockGraceUnlockCheckEndsAt"
         // Mirror of CaptureDefaultsKeys.remoteTuningData (the server's tuning).
         static let remoteTuningData = "remoteTuningData"
         // Mirrors of CaptureDefaultsKeys.
@@ -255,6 +261,7 @@ enum LockGrace {
             defaults?.set(0, forKey: Keys.rearms)
             guard armBackstop() else { return false }
         }
+        armUnlockCheck()
         since = Date()
         writeProbe()
         log("lock-grace start code=\(code) \(settingsLine) locked=\(lockedState)")
@@ -271,6 +278,7 @@ enum LockGrace {
         if backstopArmed {
             stopBackstop()
         }
+        stopUnlockCheck()
         guard let start else { return false }
         let line = "lock-grace end reason=\(reason) after=\(seconds(since: start))s locked=\(lockedState)"
         defaults?.set("\(stamp()) \(line)", forKey: Keys.lastEnd)
@@ -384,6 +392,80 @@ enum LockGrace {
             + " sharing=\(sharing ? 1 : 0)"
         defaults?.set("\(stamp()) \(line)", forKey: Keys.firedLine)
         defaults?.set("\(stamp()) lock-grace end reason=backstop-\(trigger) after=\(seconds(since: start))s", forKey: Keys.lastEnd)
+        log(line)
+    }
+
+    // MARK: - Unlock check (DeviceActivity, Dec 20)
+
+    /// Dec 20 (the owner's test): unlocked straight into YouTube after a lock, it
+    /// played on for 2 minutes and the use backstop never fired, while Sunshine stayed
+    /// frozen. This check is by time, not use: a window that ends `unlockCheckSeconds`
+    /// from now wakes the extension, which shields if the phone is unlocked and watches
+    /// again if it's still locked. Screen Time wants a window of at least 15 minutes,
+    /// so it starts in the past.
+    @discardableResult
+    static func armUnlockCheck() -> Bool {
+        let calendar = Calendar.current
+        let end = Date().addingTimeInterval(unlockCheckSeconds)
+        var start = end.addingTimeInterval(-(15 * 60 + 30))
+        var endAt = end
+        if !calendar.isDate(start, inSameDayAs: end) {
+            // Just after midnight: the window can't start the day before.
+            start = calendar.startOfDay(for: end)
+            endAt = max(end, start.addingTimeInterval(15 * 60 + 30))
+        }
+        let parts: Set<Calendar.Component> = [.hour, .minute, .second]
+        let schedule = DeviceActivitySchedule(
+            intervalStart: calendar.dateComponents(parts, from: start),
+            intervalEnd: calendar.dateComponents(parts, from: endAt),
+            repeats: false
+        )
+        // Set first: replacing the monitor can end the old window, which must not count.
+        defaults?.set(endAt, forKey: Keys.unlockCheckEndsAt)
+        do {
+            try DeviceActivityCenter().startMonitoring(unlockCheck, during: schedule)
+            log("lock-unlock-check armed in=\(Int(endAt.timeIntervalSinceNow.rounded()))s")
+            return true
+        } catch {
+            defaults?.removeObject(forKey: Keys.unlockCheckEndsAt)
+            log("lock-unlock-check arm-failed \(error)")
+            return false
+        }
+    }
+
+    private static func stopUnlockCheck() {
+        guard defaults?.object(forKey: Keys.unlockCheckEndsAt) != nil else { return }
+        defaults?.removeObject(forKey: Keys.unlockCheckEndsAt)
+        DeviceActivityCenter().stopMonitoring([unlockCheck])
+    }
+
+    /// The extension: the check's window ended. An end long before the planned one
+    /// came from `stopMonitoring` or a replaced window, and is ignored.
+    static func unlockCheckFired() {
+        guard let endsAt = defaults?.object(forKey: Keys.unlockCheckEndsAt) as? Date,
+              Date() >= endsAt.addingTimeInterval(-5) else { return }
+        guard let start = since else {
+            defaults?.removeObject(forKey: Keys.unlockCheckEndsAt)
+            return
+        }
+        let locked = lockedState
+        if locked == "1" {
+            log("lock-unlock-check locked after=\(seconds(since: start))s")
+            armUnlockCheck()
+            return
+        }
+        // Unlocked, or no probe to tell: shield (fail closed), as the backstop does.
+        since = nil
+        defaults?.removeObject(forKey: Keys.unlockCheckEndsAt)
+        if backstopArmed {
+            DeviceActivityCenter().stopMonitoring([activity])
+            backstopArmed = false
+        }
+        let on = blockingEnabled && !sharing
+        applyShields(to: ManagedSettingsStore(named: storeName), selection: blockedSelection, on: on)
+        let line = "lock-unlock-check shielded=\(on ? 1 : 0) after=\(seconds(since: start))s locked=\(locked)"
+            + " sharing=\(sharing ? 1 : 0)"
+        defaults?.set("\(stamp()) lock-grace end reason=unlock-check after=\(seconds(since: start))s", forKey: Keys.lastEnd)
         log(line)
     }
 
