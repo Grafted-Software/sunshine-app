@@ -22,7 +22,7 @@ SHA-256 of its bytes: the `id` the stack's results use), shown to the embedder w
            name (or with "tau" a soft maximum, t * log sum exp(cos / t), recorded as zs_tau), per model, as `zs`
            (EmbeddingGemma 2's texts get its retrieval-query prompt)
 
-  --variants  smaller versions of EmbeddingGemma 2 (quant.py: w8, w6, w4, w4g32, t140, t70, joined with +), each
+  --variants  smaller versions of EmbeddingGemma 2 (quant.py: w8, w6, w4, w4g32, w4c, v4c+l6, t140, t70, joined with +), each
            scoring every picture with the head and zero-shot; the first must be bf16. Only with EmbeddingGemma 2 as
            the head's backbone and/or the only zero-shot model
   --embeddings  also save each picture's whole-picture embedding (bf16 variant) as float16, keyed by id and class,
@@ -142,6 +142,8 @@ def main():
             raise SystemExit("--variants works with EmbeddingGemma 2 only")
         switch = Variants(gemma.st, variants)
         print(f"{len(variants)} variants; {switch.parameters_rounded() / 1e6:.0f}M parameters rounded", flush=True)
+        for v in variants:
+            print(f"  {v}: rounded layers {switch.megabytes(v):.0f} MB", flush=True)
     whole = "embeddinggemma2" if "embeddinggemma2" in models else (models[0] if models else None)
     if a.embeddings and whole is None:
         raise SystemExit("--embeddings needs a zero-shot model")
