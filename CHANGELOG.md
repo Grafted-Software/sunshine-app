@@ -18,6 +18,10 @@ lock, and nothing woke it at the unlock; the backstop counts use of the open app
 30 s later (it starts in the past, since Screen Time wants 15 minutes). Its end wakes the monitor extension
 (`unlockCheckFired`): still locked (the protected-file probe), it watches 30 s more; unlocked, it ends the grace and
 shields. Log lines `lock-unlock-check`. iOS only (no lock grace elsewhere).
+- **Longer locks (Dec 20, later).** The owner's log: the first check at 34 s found the phone locked and re-armed under
+  the same name from the extension, and that window never ended; the apps stayed open for 2 h 24 m. The app now arms
+  twelve checks at the grace's start (30 s to 15 min), and past the last the extension chains checks under two names
+  in turn, never the one that just ended.
 
 ## iOS (next build, Dec 18): a stop from outside Sunshine shields the apps again
 The owner's report and log (1.7.15): stopping the share from Control Center or the red pill left the blocked apps open,
