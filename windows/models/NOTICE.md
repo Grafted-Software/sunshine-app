@@ -15,6 +15,11 @@ Freepik/nsfw_image_detector, revision 15b85477e4fd2000db76ae9aae0f89a72f95e2e3
 card; text below). A fine-tune of timm/eva02_base_patch14_448.mim_in22k_ft_in22k_in1k (EVA-02, MIT License).
 Converted to ONNX with a softmax added at the end, and its weights quantized to int8.
 
+## jpeg-encoder (in Sunshine.exe)
+jpeg-encoder 0.7.1 (https://github.com/vstroebel/jpeg-encoder), Copyright (c) Volker Ströbel, licensed under the MIT
+License or the Apache License 2.0 (texts below), for Settings → Developer → Upload flagged captures. This software is
+based in part on the work of the Independent JPEG Group.
+
 ---
 
 ## MIT License

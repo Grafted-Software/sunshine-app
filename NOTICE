@@ -16,5 +16,8 @@ This product includes or downloads third-party models under their own licenses:
 The Mac app includes Sparkle 2 (automatic updates), Copyright (c) 2006-2013 Andy Matuschak and others, MIT License,
 with bsdiff, sais-lite and other parts under their own licenses (all in Core/Licenses/ThirdPartyNotices.txt).
 
+The Windows and Android clients include jpeg-encoder 0.7.1, Copyright (c) Volker Ströbel, MIT License or Apache
+License 2.0. This software is based in part on the work of the Independent JPEG Group.
+
 The full notices ship in the apps (Core/Licenses/ThirdPartyNotices.txt, Settings → Licenses) and in the Windows
 installer's licenses folder (windows/models/NOTICE.md, plus ONNX Runtime's license and notices).

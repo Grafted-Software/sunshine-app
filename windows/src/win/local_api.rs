@@ -72,7 +72,11 @@ pub fn handle(req: Request) -> Response {
             let a = agent();
             let mut st = a.state.lock().unwrap();
             // Tuning only; the metered-downloads switch isn't detection tuning (as iOS keeps its cellular one).
-            st.developer = Developer { metered_downloads: st.developer.metered_downloads, ..Default::default() };
+            st.developer = Developer {
+                metered_downloads: st.developer.metered_downloads,
+                upload_flagged: st.developer.upload_flagged,
+                ..Default::default()
+            };
             a.save_state(&st);
             log::line("developer-reset-tuning");
             Response::ok(json!({}))
