@@ -126,7 +126,9 @@ enum CaptureSampling {
     static let intervalSeconds: TimeInterval = 5
     /// A held capture (a report needs two captures) is looked at again this soon, not at the next
     /// interval: the time to look away, as Windows' `confirm::RECHECK_MS` and Safari's `HOLD_MS`.
-    static let recheckAfterHoldSeconds: TimeInterval = 4
+    /// 5 s from Dec 18, 2026 (4 s before), and the hold is confirmed only by a capture this long
+    /// after it (`CaptureConfirm.secondLookSeconds`).
+    static let recheckAfterHoldSeconds: TimeInterval = CaptureConfirm.secondLookSeconds
     /// FrameEncoder cap.
     static let longEdgePixels: CGFloat = 1280
     /// Requested stream size. Detectors work at 512 px or less; OCR `.fast` reads fine at 900.

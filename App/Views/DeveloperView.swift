@@ -695,11 +695,11 @@ private struct SafariDevCard: View {
     /// Which images and video frames are reported.
     @ViewBuilder private var flagsSection: some View {
         DevHeading("Flags")
-        DevSetting(note: "An urgent alert needs a second look 4 s later: the image still on screen, or the video's next frame also at Urgent (only concerning: reported as concerning). Gone by then, it isn't reported; with no answer from the page at all, it's reported as concerning. The page is covered only once it's confirmed. Default: on.") {
+        DevSetting(note: "An urgent alert needs a second look 5 s later: the image still on screen, or the video's next frame also at Urgent (only concerning: reported as concerning). Gone by then, it isn't reported; with no answer from the page at all, it's reported as concerning. The page is covered only once it's confirmed. Default: on.") {
             Toggle("Urgent needs two looks", isOn: $urgentNeedsTwo)
                 .tint(Theme.sage)
         }
-        DevSetting(note: "An image or video frame at the concerning level isn't reported unless the second look 4 s later is flagged too, so something scrolled past stays off the report. Default: on.") {
+        DevSetting(note: "An image or video frame at the concerning level isn't reported unless the second look 5 s later is flagged too, so something scrolled past stays off the report. Default: on.") {
             Toggle("Concerning needs two looks", isOn: $reviewNeedsTwo)
                 .tint(Theme.sage)
         }

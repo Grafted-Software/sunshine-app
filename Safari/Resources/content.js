@@ -5,8 +5,8 @@
 // When native answers {warn}, something here would email partners right away,
 // so the page is covered with the content warning and a Go back button.
 // Sunshine gives time to look away (1.7.6): when native answers {hold}, a
-// flagged image or video frame counts only after a second look HOLD_MS (4 s
-// from Dec 6; 3 s before) later, whether the image stayed on screen HOLD_MS and
+// flagged image or video frame counts only after a second look HOLD_MS (5 s
+// from Dec 18; 4 s from Dec 6; 3 s before) later, whether the image stayed on screen HOLD_MS and
 // the video's next frame; and page text is sent only once it has stayed on
 // screen LOOK_MS (3 s), so a listed word on screen for less never reaches native. What was
 // gone is looked at afresh if it comes back. In an embedded frame the script
@@ -20,10 +20,11 @@
     const FRAME_SIDE = 512;
     // The three seconds to look away (until 1.7.6, images had them too and text none).
     const LOOK_MS = 3000;
-    // The second look at a held image or video frame (Dec 6: 4 s, was LOOK_MS).
+    // The second look at a held image or video frame (Dec 18: 5 s, as screen
+    // share; Dec 6: 4 s; LOOK_MS before).
     // Native counts a held video's frame only from `SafariReport.holdLookSeconds`
     // after the hold, so keep the two equal.
-    const HOLD_MS = 4000;
+    const HOLD_MS = 5000;
     // A video's first frame once it plays on screen, then every VIDEO_MS.
     const FIRST_FRAME_MS = 1000;
     const VIDEO_MS = 15000;

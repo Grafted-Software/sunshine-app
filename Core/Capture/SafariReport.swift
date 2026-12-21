@@ -26,10 +26,10 @@ enum SafariReport {
     static let holdSeconds: TimeInterval = 15
 
     /// The second look comes this long after the hold (content.js `HOLD_MS`;
-    /// Dec 6: 4 s, was 3). A held video's frame that comes sooner (its first
+    /// Dec 18: 5 s, as screen share; Dec 6: 4 s, was 3). A held video's frame that comes sooner (its first
     /// frame on playing again, a 15 s sample, one already on its way) isn't
     /// the second look: field testing had two holds settled 0.3 and 0.6 s after.
-    static let holdLookSeconds: TimeInterval = 4
+    static let holdLookSeconds: TimeInterval = 5
     /// content.js starts its timer only once native has answered, so its frame
     /// always comes later than `holdLookSeconds`; the slack only absorbs clock steps.
     static let holdLookSlack: TimeInterval = 0.25
