@@ -508,7 +508,7 @@ enum LockGrace {
             .appendingPathComponent("lock-probe")
     }
 
-    private static func writeProbe() {
+    static func writeProbe() {
         guard let url = probeURL else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data("1".utf8).write(to: url, options: [.atomic, .completeFileProtection])

@@ -10,6 +10,14 @@ the same region reaches it (`Cuts::low_needs_support`, `Cuts::scored`). Replayed
 Medium 32 to 15, swimwear held. Off until the live tuning sets it. iOS and Mac don't count P(low) on screen share or in
 Safari, so they need no change.
 
+## iOS (next build, Dec 21): a share that goes silent shields the apps again
+The owner's log: frames stopped at 15:27 with no stop (Sunshine frozen with the share still marked on, most likely at
+a lock), and the apps stayed open for 48 minutes until Sunshine was opened; the share backstop's use event never came.
+Fix: a time check (`ShareBackstop.pushCheck`/`checkFired`). While frames come, the app keeps a Screen Time window
+ending 60 s out, pushed forward every 20 s. If Sunshine stops pushing, the window's end wakes the extension: a
+heartbeat under 120 s or a locked phone (the protected-file probe) chains another check 30 s on under the other name;
+otherwise the share is marked off and the shields go up. Log lines `share-backstop check`. iOS only.
+
 ## iOS (next build, Dec 20): unlocking into a blocked app shields it within 30 s
 The owner's test of 1.7.15 (91): locked with YouTube playing (the audio went on, as it should), unlocked straight into
 YouTube, and it played on unshielded for 2 minutes until Sunshine was opened. Root cause: Sunshine is frozen through a

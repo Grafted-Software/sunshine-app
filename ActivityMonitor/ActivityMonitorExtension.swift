@@ -19,6 +19,10 @@ final class ActivityMonitorExtension: DeviceActivityMonitor {
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
+        if ShareBackstop.isCheck(activity) {
+            ShareBackstop.checkFired(activity)
+            return
+        }
         if LockGrace.isUnlockCheck(activity) {
             LockGrace.unlockCheckFired(activity)
             return
