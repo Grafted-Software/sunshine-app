@@ -22,7 +22,8 @@ Usage:
   -Mobilenet  mobilenet-224.onnx to score as well (default: models\, then the app's downloaded copy)
   -PerClass   images scored per class (default 50, about 10 to 15 minutes with UnsafeBench; 0 scores every image,
               hours). An image that can't be fetched is replaced by the class's next one.
-  -Variants   layouts each image is scored in (default page,thumb; add photo for the image alone as a photo)
+  -Variants   layouts each image is scored in (default page,thumb; add photo for the image alone as a photo, phone
+              for a phone's screen scored on iOS screen share's crops)
   -Marqo      another Marqo model to score with, e.g. models\marqo-soulair-384.onnx (with the soulair-vision add-on)
   -Gpu        runs the models on the GPU through DirectML (any DirectX 12 GPU; fetches ONNX Runtime's DirectML build
               once). Much faster than the CPU, and quiet; it first prints how closely the GPU matches the CPU.
@@ -36,6 +37,9 @@ Usage:
               <results>.features.ndjson beside the scores, the cache train-suggestive\rescore.py rescores add-ons from
   -AlwaysLook runs the closer looks on every region (for a feature cache; the replay decides which count)
   -Seed       which rows a spec samples; the same seed picks the same images next time (default 1)
+  -ResultsFile  where the scores go (default eval\<name>-<time>.jsonl); the features go beside it
+  -Resume     with -ResultsFile: carries on a stopped run with the same settings (blind_eval --resume), so Ctrl+C
+              pauses a long run and the same command resumes it
 #>
 # CmdletBinding: an unknown option (say -PixabayKey on a copy of this script from before it) is an error, not ignored.
 [CmdletBinding()]
@@ -55,7 +59,9 @@ param(
   [switch]$NoExplicit,
   [string]$FeaturesModel,
   [switch]$AlwaysLook,
-  [int]$Seed = 1
+  [int]$Seed = 1,
+  [string]$ResultsFile,
+  [switch]$Resume
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -242,7 +248,7 @@ if ($Images) { $parts += Split-Path -Leaf $Images }
 $results = Join-Path $root "eval"
 New-Item -ItemType Directory -Force $results | Out-Null
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$out = Join-Path $results ("{0}-{1}.jsonl" -f ($parts -join "+"), $stamp)
+$out = if ($ResultsFile) { $ResultsFile } else { Join-Path $results ("{0}-{1}.jsonl" -f ($parts -join "+"), $stamp) }
 $runs = @()
 if ($lines.Count -gt 0) {
   $listFile = Join-Path $results "list-$stamp.tsv"
@@ -260,6 +266,8 @@ try {
     if ($Gpu) { $evalArgs += "--gpu" }
     if ($Marqo) { $evalArgs += @("--marqo", (Resolve-Path $Marqo).Path) }
     if ($AlwaysLook) { $evalArgs += "--always-look" }
+    # Only the first run (the lists) resumes; a folder after it is scored again.
+    if ($Resume -and $ResultsFile -and $first) { $evalArgs += "--resume" }
     $features = $out -replace '\.jsonl$', '.features.ndjson'
     $featuresTarget = if ($first) { $features } else { "$features.part" }
     if ($FeaturesModel) { $evalArgs += @("--features-model", (Resolve-Path $FeaturesModel).Path, "--features", $featuresTarget) }
@@ -271,7 +279,8 @@ try {
   }
 } finally {
   if ($listFile -and (Test-Path $listFile)) { Remove-Item $listFile }
-  if ($unsafeBench -and -not $unsafeBench.HasExited) { Stop-Process -Id $unsafeBench.Id -Force }
+  # The whole tree: uv starts Python, which starts another; Stop-Process alone left the server running (Dec 19).
+  if ($unsafeBench -and -not $unsafeBench.HasExited) { & taskkill.exe /PID $unsafeBench.Id /T /F *> $null }
   if ($ubList -and (Test-Path $ubList)) { Remove-Item $ubList }
 }
 Write-Host "Scores (numbers only): $out"

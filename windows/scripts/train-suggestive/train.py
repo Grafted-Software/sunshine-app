@@ -31,10 +31,11 @@ from common import CLASSES, FEATURES, HARD_NEGATIVES, data_dir
 CUTS = [0.10, 0.20, 0.25, 0.35, 0.50]
 
 
-def make(kind):
+def make(kind, features=FEATURES):
+    """The head, on `features` inputs: Marqo's 192 unless head.pt says otherwise (the backbone bake-off)."""
     if kind == "linear":
-        return torch.nn.Linear(FEATURES, len(CLASSES))
-    return torch.nn.Sequential(torch.nn.Linear(FEATURES, 64), torch.nn.GELU(), torch.nn.Dropout(0.1),
+        return torch.nn.Linear(features, len(CLASSES))
+    return torch.nn.Sequential(torch.nn.Linear(features, 64), torch.nn.GELU(), torch.nn.Dropout(0.1),
                                torch.nn.Linear(64, len(CLASSES)))
 
 
@@ -49,7 +50,7 @@ def average_precision(score, truth):
 
 def fit(kind, x, y, w, epochs, seed, device):
     torch.manual_seed(seed)
-    head = make(kind).to(device)
+    head = make(kind, x.shape[1]).to(device)
     # No class weights: the app compares the outputs with fixed cut-offs, so they have to stay probabilities.
     # Weighting the rare classes up would push every output up, neutral images' too. `w` weights whole looks: the hard
     # negatives up, which can only push outputs down.
@@ -82,6 +83,17 @@ def report(prob, labels, buckets, variants):
                                    "medium": {f"{t:.2f}": float((medium[m] >= t).mean()) for t in CUTS},
                                    "high": {f"{t:.2f}": float((high[m] >= t).mean()) for t in CUTS}}
     r["layouts"] = sorted(set(variants))
+    # Per layout (Dec 18: iOS's crops, tile-wide and tile-fine, against the page and thumbnail looks): each neutral
+    # bucket's share flagged on Medium's outputs, and each class's recall, at the cut-offs.
+    r["by_layout"] = {}
+    for layout in r["layouts"]:
+        at = variants == layout
+        r["by_layout"][layout] = {
+            "neutral_medium": {b: {f"{t:.2f}": float((medium[neutral & at & (buckets == b)] >= t).mean())
+                                   for t in CUTS} for b in sorted(set(buckets[neutral & at]))},
+            "recall": {c: {f"{t:.2f}": float((prob[labels[:, j].astype(bool) & at, j] >= t).mean())
+                           for t in CUTS} for j, c in enumerate(CLASSES) if (labels[:, j].astype(bool) & at).any()},
+        }
     return r
 
 
@@ -105,9 +117,10 @@ def main():
     p.add_argument("--mine", type=float, default=0.0)
     p.add_argument("--mine-cut", type=float, default=0.35)
     p.add_argument("--out")
+    p.add_argument("--features", help="a features file other than the data folder's features.npz (features.py --out)")
     a = p.parse_args()
     root = data_dir()
-    d = np.load(os.path.join(root, "features.npz"))
+    d = np.load(a.features or os.path.join(root, "features.npz"))
     device = "cuda" if torch.cuda.is_available() else "cpu"
     train, val = d["split"] == "train", d["split"] == "val"
     x = torch.tensor(d["features"][train], dtype=torch.float32, device=device)
@@ -154,10 +167,13 @@ def main():
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, "head.pt")
     mining = {"weight": a.mine, "cut": a.mine_cut, "looks": mined.get(kind, {})} if a.mine else None
+    backbone = str(d["backbone"]) if "backbone" in d.files else "marqo"
     torch.save({"kind": kind, "state": {k: v.cpu() for k, v in head.state_dict().items()}, "classes": CLASSES,
-                "report": r, "neg_weight": weights, "mining": mining}, path)
+                "report": r, "neg_weight": weights, "mining": mining, "backbone": backbone,
+                "features": int(x.shape[1])}, path)
     with open(os.path.join(out, "head-report.json"), "w") as f:
-        json.dump({"kind": kind, "neg_weight": weights, "mining": mining, **r}, f, indent=2)
+        json.dump({"kind": kind, "backbone": backbone, "features": int(x.shape[1]), "neg_weight": weights,
+                   "mining": mining, **r}, f, indent=2)
     print(f"\nkept the {kind} head (mean average precision {score:.3f}); wrote {path}")
 
 

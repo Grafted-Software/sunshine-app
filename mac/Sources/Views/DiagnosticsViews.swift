@@ -122,6 +122,7 @@ struct DeveloperView: View {
     @State private var confirmTuningReset = false
     @State private var reportSending = false
     @State private var reportResult: String?
+    @State private var uploadFlagged = CaptureDefaults.developerUploadFlagged
 
     var body: some View {
         ScrollView {
@@ -171,6 +172,11 @@ struct DeveloperView: View {
 
     private var toolsCard: some View {
         SunSection("Tools") {
+            Toggle("Upload flagged captures", isOn: $uploadFlagged).tint(Theme.sage)
+                .onChange(of: uploadFlagged) { _, value in
+                    CaptureDefaults.developerUploadFlagged = value
+                }
+            note("Sends each capture that reaches Concerning, from the screen or Safari, with its scores to your server's private store, for checking false alarms. At most one every 10 seconds. Only developer accounts.")
             note("Puts Sunshine Shield up now as a test: it covers every screen and mutes the sound, and nothing goes on your report. Test mode's dog raises it the same way when Sunshine Shield is on.")
             Button("Raise Sunshine Shield now") {
                 CaptureLog.line("developer-shield-test")

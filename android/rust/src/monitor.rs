@@ -327,7 +327,11 @@ pub fn scan(shot: Shot) -> Value {
     if a.reset_episodes.swap(false, Ordering::Relaxed) {
         l.scanner.reset_episodes();
     }
-    let tick = l.scanner.tick(&effective, a.test_mode());
+    l.scanner.keep_frames = developer.upload_flagged;
+    let mut tick = l.scanner.tick(&effective, a.test_mode());
+    if !tick.shots.is_empty() {
+        upload_shots(std::mem::take(&mut tick.shots), std::mem::take(&mut tick.shot_meta));
+    }
     // What the window showed is only for this tick.
     *WINDOW.lock().unwrap() = None;
     if let Some(test) = tick.warn {
@@ -453,4 +457,32 @@ mod tests {
         let f = p.read_region(0, 0, (90, 40, 30, 30)).unwrap();
         assert_eq!((f.width, f.height, f.data.len()), (10, 10, 400));
     }
+}
+
+/// Settings → Developer → Upload flagged captures (`core::flagged`), as on Windows: the flagged scan's screenshot, as a
+/// JPEG with its scores, off the scan thread. The server takes them only from a developer account; a failure is
+/// logged and dropped.
+fn upload_shots(shots: Vec<crate::core::screen::Frame>, meta: serde_json::Map<String, serde_json::Value>) {
+    std::thread::spawn(move || {
+        let a = agent();
+        let Some((base, token)) = a.creds() else { return };
+        let api = crate::core::api::Api { base: &base, token: Some(&token), transport: &a.http };
+        let version = a.state.lock().unwrap().tuning.as_ref().and_then(|t| t.version.clone());
+        for (i, frame) in shots.iter().enumerate() {
+            let Some(jpeg) = crate::core::flagged::jpeg(frame) else {
+                log::line("flagged-upload-skipped encode");
+                continue;
+            };
+            let mut m = meta.clone();
+            m.insert("taken_at".into(), crate::core::time::iso(now_ms()).into());
+            m.insert("app_version".into(), env!("CARGO_PKG_VERSION").into());
+            m.insert("tuning".into(), version.clone().unwrap_or_else(|| "-".into()).into());
+            m.insert("display".into(), i.into());
+            let body = crate::core::flagged::body("android", "screen", &jpeg, m);
+            match api.upload_flagged(&body) {
+                Ok(()) => log::line(format!("flagged-upload-ok bytes={}", jpeg.len())),
+                Err(e) => log::line(format!("flagged-upload-failed {e:?}")),
+            }
+        }
+    });
 }

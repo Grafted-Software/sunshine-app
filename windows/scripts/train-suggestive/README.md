@@ -70,7 +70,37 @@ next to the results. `rescore.py --results <jsonl> --features <ndjson> --head <h
 new head's scores in seconds, and `--check <real.jsonl>` first compares it with a real run of that head on a sample.
 Only numbers are cached, never images.
 
+**iOS crops (Dec 18).** iOS hands the add-on the frame's square tiles (`Detector.tileRects`), and its false alarms came
+from those zoomed crops, which the Windows-style looks don't show. `features.py --tiles 2 --out features-tiles.npz`
+adds two looks a training image as iOS would crop it (the image across a 1170 x 2532 phone screen, then one of iOS's
+tiles that is at least half picture) and two validation looks (`tile-wide`, `tile-fine`); `train.py --features
+features-tiles.npz` trains on them, and `head-report.json`'s `by_layout` splits the validation results by look.
+`blind_eval --variants page,thumb,phone` scores the eval the same way (`evalset::Layout::IosTiles`).
+
 `cv.py` compares head setups by cross-validation over all the photos, on the features alone (minutes on the GPU).
+
+**Other backbones (Dec 18, an experiment).** `backbones.py` wraps other image models to take Marqo's input and return
+their pooled features: `siglip2-b16` (SigLIP 2 ViT-B/16 at 384, Apache-2.0), `dinov2-s14` (DINOv2 ViT-S/14 with
+registers at 224, Apache-2.0), `dinov3-s16` and `dinov3-b16` (DINOv3 ViT-S/16 and ViT-B/16 at 256, Meta's DINOv3
+License), `freepik` (the closer look's EVA02-Base, MIT) and `embeddinggemma2` (Google's EmbeddingGemma 2 image
+embedding through sentence-transformers, Apache-2.0; training features only, it doesn't export to ONNX). `features.py --backbone <name> --out
+<file>` makes their features from the same looks; `cv.py` and `train.py` take `--features <file>` and size the head
+from it (`head.pt` records the backbone); `export.py --features-only --backbone a,b,c` exports them side by side for
+the eval's feature cache, with a `.json` giving each one's columns, and `rescore.py --columns START:END` reads one.
+`features.py --limit N` takes a seeded random sample of N picked images, the same for every backbone, for a quick
+smoke test.
+Nothing ships from this: a head on another backbone doesn't export as the add-on.
+
+**EmbeddingGemma 2 outside the stack (Dec 19).** It can't run in the apps yet, so it's compared with them on the
+same pictures from Python. `gemma-check.py` is a quick check (minutes) that the model really sees pictures, on six
+synthetic ones: distinct embeddings, the in-memory form equal to the model card's file form, zero-shot descriptions
+matching, and Marqo's 384 input giving the same embedding. Its embeddings are of unit length, so `backbones.py`
+scales them by sqrt(768) for the head's training (they barely trained at their native scale). `score-lists.py` scores
+blind_eval's lists with it (each picture whole, fetched into memory and hashed as blind_eval does) with a trained head
+and/or zero-shot descriptions (`--prompts`), keeping the pictures a stack run scored (`--want` its tiers), for a
+side-by-side comparison. `--variants bf16,w8,w4,t140` (`quant.py`) scores each picture
+with smaller versions of the model too (8-, 6- or 4-bit weights, fewer picture tokens), to see whether it holds up at a
+size a phone can carry; `--embeddings` keeps each picture's embedding so prompt changes replay without the pictures.
 
 Send the agent the output of `train.py`. Instead of the model file, you can send `head.pt` from the data folder: a few kilobytes of numbers. The agent can export from it and upload to the server's `win-marqo` slot.
 

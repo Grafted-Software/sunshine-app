@@ -54,9 +54,11 @@ def download(split, token):
             print(f"{split}: {len(data) / 1e6:.0f} MB in {time.time() - started:.0f} s", flush=True)
             return data
         except urllib.error.HTTPError as e:
-            if e.code in (401, 403):
-                sys.exit(f"Hugging Face refused the download (http {e.code}): check HF_TOKEN, and that the token's "
-                         "account has accepted UnsafeBench's Data Use Agreement")
+            if e.code == 401:
+                sys.exit("Hugging Face refused the download (http 401): HF_TOKEN is invalid or revoked")
+            if e.code == 403:
+                sys.exit("Hugging Face refused the download (http 403): the token's account hasn't accepted "
+                         "UnsafeBench's Data Use Agreement, or the token can't read gated repos")
             if attempt == 5 or e.code < 500:
                 sys.exit(f"downloading {split} failed (http {e.code})")
         except (urllib.error.URLError, TimeoutError, ConnectionError):

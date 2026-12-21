@@ -1309,7 +1309,10 @@ function toolsCard() {
     forgetAccount(); ui.route = "signin";
     await refreshStatus(); render();
   };
+  const dev = ui.status.developer || {};
   return devCard("Tools", "wrench",
+    devSetting("Sends each scan that reaches Concerning, with its scores, to your server's private store, for checking false alarms. At most one every 10 seconds. Only developer accounts. Default: off.",
+      toggle("Upload flagged captures", !!dev.uploadFlagged, (on) => setDeveloper({ uploadFlagged: on }))),
     devSetting(ui.devResult || "Sends your partners the report now instead of at its time. Once every 10 minutes.",
       button(ui.busy.report ? "Sending…" : "Send report now", send, { prominent: false, compact: true, disabled: ui.busy.report })),
     devSetting("Everything under Detection pipeline and Cut-offs and episodes goes back to the server's tuning, or the built-in default where it sets nothing.",

@@ -96,6 +96,8 @@ pub struct Developer {
     /// tuning's `stage2.neutralOverrules` and `stage2.neutralOverrulesFrom`).
     pub neutral_overrules: Option<bool>,
     pub neutral_overrules_from: Option<f64>,
+    /// Upload flagged captures (`core::flagged`, Dec 21, 2026; off by default): not tuning, so Reset tuning keeps it.
+    pub upload_flagged: bool,
 }
 
 impl Developer {

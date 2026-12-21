@@ -2,7 +2,8 @@
 //! from a list of `<class folder>\t<url>` lines (`eval_pick`, or `scripts\blind-eval.ps1` for Hugging Face sets),
 //! each fetched into memory and never written to disk, or from a folder with a subfolder per class (`neutral\`,
 //! `swimwear\`, `porn\`, …). Each image is decoded in memory, scored large on a fake page and small beside other
-//! content (and, with `--variants photo,…`, as a photo on its own), and dropped; nothing is written, logged or shown
+//! content (and, with `--variants photo,…`, as a photo on its own; `phone`: on a phone's screen, scored on iOS screen
+//! share's crops), and dropped; nothing is written, logged or shown
 //! but scores keyed by an opaque id (a hash of the image's bytes).
 //!
 //! Usage: blind_eval <list.tsv | images dir> <models dir> <out.jsonl> [mobilenet.onnx] [--per-class N]
@@ -22,6 +23,9 @@
 //! and `--features <out.jsonl>` writes its pooled features, one line per region: `{"id","variant","region","f"}`.
 //! `--always-look` runs the closer looks on every region, so a rescored add-on that would look where this one didn't
 //! still has their scores (the replay decides which count).
+//! `--resume` (Dec 18) carries on a stopped run: `<out.jsonl>.progress` notes each image the run has finished, with
+//! the results' and features' lengths after it, so a rerun with the same arguments trims any half-written tail and
+//! skips what's done, matched by source (same images, same scores). A run with other settings or models starts again. Ctrl+C is the pause.
 //! `onnxruntime.dll` must sit next to this exe (the script copies it). Summarize with `eval_summary <out.jsonl>`.
 
 #[cfg(not(windows))]
@@ -35,7 +39,7 @@ fn main() {
     use std::path::PathBuf;
 
     use sha2::{Digest, Sha256};
-    use soulair::core::evalset::{Class, Mips, Record, score_frame_with};
+    use soulair::core::evalset::{Class, Layout, Mips, Record, score_frame_with};
     use soulair::win::models::{Kind, Model};
 
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -47,6 +51,13 @@ fn main() {
         None => false,
     };
     let always_look = match args.iter().position(|a| a == "--always-look") {
+        Some(i) => {
+            args.remove(i);
+            true
+        }
+        None => false,
+    };
+    let resume = match args.iter().position(|a| a == "--resume") {
         Some(i) => {
             args.remove(i);
             true
@@ -114,16 +125,96 @@ fn main() {
     // `--marqo <file>`: another Marqo, such as one with the soulair-vision add-on (scripts/train-suggestive/export.py).
     let marqo_path = marqo_file.map_or_else(|| models.join(Kind::Marqo.file()), PathBuf::from);
     eprintln!("Marqo: {}", marqo_path.file_name().map_or_else(String::new, |f| f.to_string_lossy().to_string()));
+    // What a stopped run must share with this one for --resume to carry it on: the settings, and each model by name
+    // and size.
+    let model_id = |p: &std::path::Path| {
+        let size = std::fs::metadata(p).map_or(0, |m| m.len());
+        format!("{}:{size}", p.file_name().map_or_else(String::new, |f| f.to_string_lossy().to_string()))
+    };
+    let fingerprint = format!(
+        "v1 variants={} per_class={per_class} always_look={always_look} marqo={} freepik={} mobilenet={} features={}",
+        wanted_variants.join(","),
+        model_id(&marqo_path),
+        model_id(&models.join(Kind::Freepik.file())),
+        args.get(3).map_or_else(String::new, |p| model_id(std::path::Path::new(p))),
+        features_model_file.as_deref().map_or_else(String::new, |p| model_id(std::path::Path::new(p))),
+    );
     let mut marqo = load(Kind::Marqo, marqo_path);
     let mut freepik = load(Kind::Freepik, models.join(Kind::Freepik.file()));
     let mut mobilenet = args.get(3).map(|p| load(Kind::Mobilenet, PathBuf::from(p)));
     let mut features_model = features_model_file.map(|p| load(Kind::Marqo, PathBuf::from(p)));
-    let mut features_out = match (&features_model, &features_file) {
-        (Some(_), Some(f)) => Some(std::io::BufWriter::new(std::fs::File::create(f).expect("features file"))),
-        (None, None) => None,
-        _ => panic!("--features-model and --features go together"),
+    if features_model.is_some() != features_file.is_some() {
+        panic!("--features-model and --features go together");
+    }
+    // --resume: the finished images of a stopped run with the same fingerprint, and where its files end.
+    let progress_path = PathBuf::from(format!("{}.progress", out.display()));
+    let mut finished: std::collections::HashSet<String> = Default::default();
+    let mut resumed_scored: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut resumed_missing = 0usize;
+    let mut ends = (0u64, 0u64);
+    let mut kept_lines: Vec<String> = Vec::new();
+    if resume && out.exists() {
+        let text = std::fs::read_to_string(&progress_path).unwrap_or_default();
+        let mut lines = text.split_inclusive('\n');
+        if lines.next().map(str::trim_end) == Some(format!("config\t{fingerprint}").as_str()) {
+            for line in lines {
+                // A line cut off by the stop isn't a finished image.
+                let Some(line) = line.strip_suffix('\n') else { break };
+                let f: Vec<&str> = line.splitn(5, '\t').collect();
+                let (Some(o), Some(ft)) =
+                    (f.first().and_then(|v| v.parse().ok()), f.get(1).and_then(|v| v.parse().ok()))
+                else {
+                    break;
+                };
+                if f.len() < 5 {
+                    break;
+                }
+                ends = (o, ft);
+                if f[2] == "1" {
+                    *resumed_scored.entry(f[3].to_string()).or_default() += 1;
+                } else {
+                    resumed_missing += 1;
+                }
+                finished.insert(f[4].to_string());
+                kept_lines.push(line.to_string());
+            }
+        } else {
+            eprintln!("no stopped run with these settings to resume: starting again");
+        }
+    }
+    let open_at = |path: &std::path::Path, len: u64| -> std::fs::File {
+        use std::io::Seek;
+        let mut f =
+            std::fs::OpenOptions::new().create(true).write(true).truncate(len == 0).open(path).expect("open output");
+        f.set_len(len).expect("trim output");
+        f.seek(std::io::SeekFrom::End(0)).expect("seek output");
+        f
     };
-    let mut out = std::io::BufWriter::new(std::fs::File::create(&out).expect("out file"));
+    let mut features_out =
+        features_file.as_ref().map(|f| std::io::BufWriter::new(open_at(std::path::Path::new(f), ends.1)));
+    let mut out = std::io::BufWriter::new(open_at(&out, ends.0));
+    let mut progress = std::fs::File::create(&progress_path).expect("progress file");
+    writeln!(progress, "config\t{fingerprint}").expect("progress file");
+    for line in &kept_lines {
+        writeln!(progress, "{line}").expect("progress file");
+    }
+    if !finished.is_empty() {
+        eprintln!("resuming: {} images already done", finished.len());
+    }
+    // An image is finished once its records are written: flush them, then note it with where the files end.
+    let mut checkpoint = |out: &mut std::io::BufWriter<std::fs::File>,
+                          fo: &mut Option<std::io::BufWriter<std::fs::File>>,
+                          scored: bool,
+                          label: &str,
+                          key: &str| {
+        out.flush().expect("write results");
+        let o = out.get_ref().metadata().map_or(0, |m| m.len());
+        let ft = fo.as_mut().map_or(0, |f| {
+            f.flush().expect("write features");
+            f.get_ref().metadata().map_or(0, |m| m.len())
+        });
+        writeln!(progress, "{o}\t{ft}\t{}\t{label}\t{key}", u8::from(scored)).expect("progress file");
+    };
 
     // (class folder, where the image is): a URL to fetch or a file to read.
     let mut sources: Vec<(String, String)> = Vec::new();
@@ -149,7 +240,8 @@ fn main() {
     for label in &unknown {
         eprintln!("skipping unknown class folder ({label})");
     }
-    let http = soulair::win::http::WinHttp::new().expect("WinHTTP");
+    // Public image links only (no token): follow redirects, as a browser would.
+    let http = soulair::win::http::WinHttp::following_redirects().expect("WinHTTP");
     // Fetched into memory only; a picture is far below this.
     const MAX_IMAGE: usize = 50 * 1024 * 1024;
     let fetch = |src: &str| -> Option<Vec<u8>> {
@@ -169,10 +261,12 @@ fn main() {
     };
     let classes: std::collections::BTreeSet<_> = sources.iter().map(|(l, _)| l.clone()).collect();
     let target = if per_class == 0 { sources.len() } else { per_class * (classes.len() - unknown.len()) };
-    let mut scored: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut scored = resumed_scored;
     let started = std::time::Instant::now();
-    let (mut done, mut skipped, mut missing) = (0usize, 0usize, 0usize);
-    let pending: Vec<&(String, String)> = sources.iter().filter(|(l, _)| !unknown.contains(l)).collect();
+    let resumed: usize = scored.values().sum();
+    let (mut done, mut skipped, mut missing) = (resumed, 0usize, resumed_missing);
+    let pending: Vec<&(String, String)> =
+        sources.iter().filter(|(l, src)| !unknown.contains(l) && !finished.contains(&progress_key(src))).collect();
     let mut pos = 0;
     while pos < pending.len() {
         // The next batch, fetched at once: sources in list order whose class still needs images. A source is only
@@ -203,15 +297,18 @@ fn main() {
             let handles: Vec<_> = batch.iter().map(|(_, src)| s.spawn(move || fetch(src))).collect();
             handles.into_iter().map(|h| h.join().ok().flatten()).collect()
         });
-        for ((label, _), bytes) in batch.into_iter().zip(fetched) {
+        for ((label, src), bytes) in batch.into_iter().zip(fetched) {
             let label = label.clone();
+            let key = progress_key(src);
             let Some(bytes) = bytes else {
                 missing += 1;
+                checkpoint(&mut out, &mut features_out, false, &label, &key);
                 continue;
             };
             let id: String = Sha256::digest(&bytes).iter().take(8).map(|b| format!("{b:02x}")).collect();
             let Ok(img) = image::load_from_memory(&bytes) else {
                 skipped += 1;
+                checkpoint(&mut out, &mut features_out, false, &label, &key);
                 continue;
             };
             drop(bytes);
@@ -236,7 +333,12 @@ fn main() {
                     }
                     Some(out)
                 };
-                let regions = score_frame_with(&mips, variant == "photo", always_look, &mut run);
+                let layout = match variant {
+                    "photo" => Layout::Photo,
+                    "phone" => Layout::IosTiles,
+                    _ => Layout::Page,
+                };
+                let regions = score_frame_with(&mips, layout, always_look, &mut run);
                 let mut write = |r: Record| {
                     let _ = writeln!(out, "{}", serde_json::to_string(&r).unwrap());
                 };
@@ -271,11 +373,12 @@ fn main() {
                     });
                 }
             }
+            checkpoint(&mut out, &mut features_out, true, &label, &key);
             done += 1;
             *scored.entry(label).or_default() += 1;
             if done % 25 == 0 {
                 let secs = started.elapsed().as_secs();
-                let left = secs * target.saturating_sub(done) as u64 / done as u64;
+                let left = secs * target.saturating_sub(done) as u64 / (done - resumed).max(1) as u64;
                 eprintln!("{done} of about {target} images scored ({} min, about {} min left)", secs / 60, left / 60);
             }
         }
@@ -288,6 +391,14 @@ fn main() {
         "done: {done} images scored in {} min, {skipped} couldn't be decoded, {missing} couldn't be fetched or read",
         started.elapsed().as_secs() / 60
     );
+
+    /// A source as the progress file names it: unsafebench-serve.py's address changes port each run, so only its path.
+    fn progress_key(src: &str) -> String {
+        match src.strip_prefix("http://127.0.0.1:") {
+            Some(rest) => rest.find('/').map_or_else(|| src.to_string(), |i| rest[i..].to_string()),
+            None => src.to_string(),
+        }
+    }
 
     /// RGBA → BGRA, the capture's layout.
     fn bgra(img: &image::RgbaImage) -> Vec<u8> {
@@ -325,6 +436,11 @@ fn main() {
         }
         let thumb = fit(360, 240);
         overlay(&mut small, &thumb, 1300, 300);
-        vec![("photo", img.clone()), ("page", large), ("thumb", small)]
+        // A phone's screen share (1170 x 2532, dark), the image across its width as in a feed or a full-screen
+        // video, scored on iOS's crops (`Layout::IosTiles`).
+        let mut phone = RgbaImage::from_pixel(1170, 2532, Rgba([0x10, 0x10, 0x10, 255]));
+        let wide = fit(1170, 2532);
+        overlay(&mut phone, &wide, (1170 - wide.width() as i64) / 2, (2532 - wide.height() as i64) / 2);
+        vec![("photo", img.clone()), ("page", large), ("thumb", small), ("phone", phone)]
     }
 }

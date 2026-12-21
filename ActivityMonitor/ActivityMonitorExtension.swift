@@ -19,6 +19,10 @@ final class ActivityMonitorExtension: DeviceActivityMonitor {
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
+        if activity == LockGrace.unlockCheck {
+            LockGrace.unlockCheckFired()
+            return
+        }
         if activity == ShareBackstop.activity {
             // Only the day's real end checks on the share; a stop from the app is ignored.
             if LockGrace.isNearIntervalEnd { ShareBackstop.fired(trigger: "interval-end") }

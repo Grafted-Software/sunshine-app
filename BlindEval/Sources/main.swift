@@ -84,9 +84,9 @@ if FileManager.default.fileExists(atPath: visionPackage.path) {
 }
 let hasVision = SoulairVisionModel.overrideURL != nil
 
-// Screen share and Safari, each at the app's defaults (Settings → Developer → Screen share and Safari), except that
-// the Safari layout is scored with Safari's closer look off (stage 1 only), though the app has it on by default since
-// 1.7.6 (`safari.closerLook`). Modelling the closer look and Freepik's neutral rule there is still to do.
+// Screen share and Safari, each at the app's defaults (Settings → Developer → Screen share and Safari). Safari's closer
+// look (Freepik, `safari.closerLook`, on by default since 1.7.6) and its neutral rule are modelled in `safariScore`
+// whenever Freepik is loaded, so not with `--safari-only`.
 let options = Detector.Options(
     fineGrid: CaptureDefaults.developerFineGrid,
     imageModels: mode != "freepik",
@@ -107,13 +107,20 @@ safariOptions.sensitive = CaptureDefaults.developerSafariSensitive
 safariOptions.sensitiveNeedsSupport = true
 safariOptions.soulairVision = hasVision && CaptureDefaults.developerSoulairVisionSafari
 safariOptions.explicit = CaptureDefaults.developerSafariExplicit
+/// Safari's closer look: Freepik, when it's loaded and the closer look is on (`safariScore`).
+let safariFreepik: Stage2Classifier? = CaptureDefaults.developerSafariCloserLook
+    ? classifiers.first(where: { $0.kind.id == Stage2Model.freepik.id })
+    : nil
+let safariStage2 = safariFreepik == nil ? "no stage 2" : "closer look"
 print("screen: sv=\(options.soulairVision ? 1 : 0) mq=\(options.explicit.rawValue)"
     + " nv=\(CaptureDefaults.neutralRuleState(on: CaptureDefaults.developerStage2NeutralOverrules && mode != "off", from: CaptureDefaults.developerStage2NeutralOverrulesFrom))"
     + " (Freepik only);"
     + " safari: tiles=\(safariOptions.imageModels ? 1 : 0) lovoo=\(safariOptions.nsfwModel ? 1 : 0)"
     + " sv=\(safariOptions.soulairVision ? 1 : 0) mq=\(safariOptions.explicit.rawValue)"
     + " lw=\(CaptureDefaults.developerSafariLabelSupportWhole ? 1 : 0)"
-    + " aw=\(CaptureDefaults.developerSafariAddOnWhole ? 1 : 0)")
+    + " aw=\(CaptureDefaults.developerSafariAddOnWhole ? 1 : 0)"
+    + " s2=\(safariFreepik == nil ? 0 : 1)"
+    + " nv=\(CaptureDefaults.neutralRuleState(on: CaptureDefaults.developerSafariNeutralOverrules, from: CaptureDefaults.developerSafariNeutralOverrulesFrom))")
 
 // MARK: - Images, in memory only
 
@@ -251,8 +258,11 @@ func levelName(_ level: SensitivityLevel) -> String {
 /// One frame with one stage 2 model: stage 2's verdict (nil when it didn't run), each level's tier and score, and the
 /// explicit score before the suggestive signal joins it.
 /// A still image stays on screen, so "urgent needs two captures" is met by the next capture and isn't modelled.
+/// `neutral`: per level, Freepik's P(neutral) on the crop the swimsuit label and the add-on peaked on, as its neutral
+/// rule judged them (-1 where it didn't look), so a different cut-off can be replayed offline. Empty without the rule.
 func score(_ frame: CGImage, _ result: DetectionResult, _ classifier: Stage2Classifier)
-    -> (verdict: Stage2Classifier.Verdict?, tiers: [String: String], scores: [String: Double], explicit: Double) {
+    -> (verdict: Stage2Classifier.Verdict?, tiers: [String: String], scores: [String: Double], explicit: Double,
+        neutral: [String: [Double]]) {
     CaptureDefaults.developerStage2Model = classifier.kind
     let signals = result.signals
     var sexual = result.sexual
@@ -298,6 +308,7 @@ func score(_ frame: CGImage, _ result: DetectionResult, _ classifier: Stage2Clas
     let labelPeak = NeutralOverrule.peak(cropSignals.map(\.swimwear))
     var tiers: [String: String] = [:]
     var scores: [String: Double] = [:]
+    var neutralSeen: [String: [Double]] = [:]
     for level in levels {
         CaptureDefaults.thresholds = level.thresholds
         // 1.7.6: Freepik's neutral on the crop the label or the add-on peaked on overrules it, as
@@ -321,6 +332,8 @@ func score(_ frame: CGImage, _ result: DetectionResult, _ classifier: Stage2Clas
             }
             overruled = judged.overruled
             seen = known
+            let peaks = [labelPeak.flatMap { cropSignals[$0].rect }, addOnPeak.flatMap { cropSignals[$0].rect }]
+            neutralSeen[levelName(level)] = peaks.map { crop in known.first(where: { $0.crop == crop })?.neutral ?? -1 }
         }
         // Stage 2's suggestive class only with `developerStage2LowCounts` (off from 1.7.9), as screen share.
         let suggestive = max(overruled[0] ? 0 : label, CaptureDefaults.developerStage2LowCounts ? (verdict?.low ?? 0) : 0)
@@ -335,7 +348,7 @@ func score(_ frame: CGImage, _ result: DetectionResult, _ classifier: Stage2Clas
         tiers[levelName(level)] = CaptureDefaults.effectiveThresholds.tier(for: value) ?? "none"
         scores[levelName(level)] = value
     }
-    return (verdict, tiers, scores, sexual)
+    return (verdict, tiers, scores, sexual, neutralSeen)
 }
 
 /// The add-on's outputs the swimsuit label takes its support from in Safari, as the handler's `classify` does: the
@@ -352,23 +365,92 @@ func safariAddOn(_ result: DetectionResult) -> [Double]? {
     CaptureDefaults.safariAddOn(result.signals, whole: safariAddOnWhole)
 }
 
-/// One image the way the Safari handler scored it (`classify`) with the closer look off: stage 1 only, with no stage 2,
-/// no closer look and so no neutral rule, at each level. Since 1.7.6 the handler has the closer look on by default, so
-/// this is not what users run; modelling the closer look here is still to do.
-func safariScore(_ result: DetectionResult) -> (tiers: [String: String], scores: [String: Double]) {
+/// One image the way the Safari handler scores it (`SafariWebExtensionHandler.classify` and `closerLook`), at each
+/// level. With `freepik` and Safari's closer look on (the default since 1.7.6), Freepik decides the explicit image
+/// score from the gate (Marqo's whole-image score by default, `safari.closerLookGateWhole`): P(medium) + P(high), at
+/// Urgent only with Marqo's best square at the concerning cut-off (`safari.urgentNeedsBoth`); under the gate it counts
+/// for nothing. A suggestive flag asks Freepik to look under the gate too, and its P(neutral) from
+/// `safari.neutralOverrulesFrom` overrules the swimsuit label and the add-on. Freepik looks once per image, on the
+/// image the detector saw, and its look serves every level. Without `freepik` (`--safari-only`, which fetches no
+/// stage 2 model) or with the closer look off: stage 1 only, as before.
+/// `explicit`: the explicit image score that counts at Medium before the Urgent cap (Freepik's, 0 under the gate, or
+/// the detector's own without the closer look).
+func safariScore(_ image: CGImage, _ result: DetectionResult, freepik: Stage2Classifier?)
+    -> (tiers: [String: String], scores: [String: Double], explicit: Double, verdict: Stage2Classifier.Verdict?) {
+    let signals = result.signals
+    let closerLook = freepik != nil && CaptureDefaults.developerSafariCloserLook
+    let neutralRule = CaptureDefaults.developerSafariNeutralOverrules
+    let gated = CaptureDefaults.developerSafariCloserLookGateWhole ? (signals.marqoWhole ?? signals.image) : signals.image
+    let decides = closerLook && gated >= CaptureDefaults.developerSafariCloserLookGate
+    var looked = false
+    var verdict: Stage2Classifier.Verdict?
+    func look() -> Stage2Classifier.Verdict? {
+        if !looked, let freepik {
+            looked = true
+            CaptureDefaults.developerStage2Model = freepik.kind
+            verdict = freepik.classify(image)
+        }
+        return verdict
+    }
     var tiers: [String: String] = [:]
     var scores: [String: Double] = [:]
+    var explicitAtMedium = result.sexual
     for level in levels {
         CaptureDefaults.thresholds = level.thresholds
-        let value = max(
-            result.sexual,
-            CaptureDefaults.suggestiveScore(CaptureDefaults.swimsuitLabel(result.signals.swimwear, vision: safariLabelSupport(result))),
+        let thresholds = CaptureDefaults.effectiveThresholds
+        let suggestive = max(
+            CaptureDefaults.suggestiveScore(CaptureDefaults.swimsuitLabel(signals.swimwear, vision: safariLabelSupport(result))),
             CaptureDefaults.visionScore(safariAddOn(result))
         )
-        tiers[levelName(level)] = CaptureDefaults.effectiveThresholds.tier(for: value) ?? "none"
+        var sexual = result.sexual
+        var neutral: Double?
+        if closerLook {
+            var explicit = 0.0
+            var fallback = false
+            if decides {
+                if let seen = look() {
+                    explicit = seen.medium + seen.high
+                    neutral = seen.neutral
+                    if level == .medium {
+                        explicitAtMedium = explicit
+                    }
+                    if CaptureDefaults.developerSafariUrgentNeedsBoth, explicit >= thresholds.urgent,
+                       (signals.marqo ?? signals.image) < thresholds.digest {
+                        explicit = min(explicit, max(thresholds.digest, thresholds.urgent - 0.01))
+                    }
+                } else {
+                    // The prediction failed: the handler's fallback, the detector's own score capped under Urgent.
+                    explicit = min(signals.image, max(0, thresholds.urgent - 0.01))
+                    fallback = true
+                }
+            } else {
+                if level == .medium {
+                    explicitAtMedium = 0
+                }
+                if neutralRule, suggestive > 0 {
+                    neutral = look()?.neutral
+                }
+            }
+            var counted = signals
+            counted.image = explicit
+            counted.sensitive = Detector.sensitiveCounts && counted.sensitiveFound
+                && explicit >= Detector.sensitiveSupportScore
+            if !fallback {
+                counted.keyword = counted.keywordCounts(imageScore: explicit)
+            }
+            sexual = max(
+                explicit,
+                counted.keyword ? Detector.keywordScore : 0,
+                counted.sensitive ? Detector.sensitiveScore : 0
+            )
+        }
+        let overruled = neutralRule && suggestive > 0
+            && NeutralOverrule.overrules(neutral: neutral, from: CaptureDefaults.developerSafariNeutralOverrulesFrom)
+        let value = max(sexual, overruled ? 0 : suggestive)
+        tiers[levelName(level)] = thresholds.tier(for: value) ?? "none"
         scores[levelName(level)] = value
     }
-    return (tiers, scores)
+    return (tiers, scores, explicitAtMedium, verdict)
 }
 
 // MARK: - What each level should do (windows/src/core/evalset.rs `Class::wanted`)
@@ -490,6 +572,10 @@ func stage1Fields(_ signals: DetectionSignals) -> [String: Any] {
     if let marqo = signals.marqo {
         fields["mq"] = round4(marqo)
     }
+    // Marqo on the whole image alone: Safari's closer-look gate reads it (`safari.closerLookGateWhole`).
+    if let whole = signals.marqoWhole {
+        fields["mqw"] = round4(whole)
+    }
     return fields
 }
 
@@ -507,7 +593,7 @@ for entry in entries where !unknown.contains(entry.label) {
         for (variant, frame) in safariOnly ? [] : variants(image) {
             let result = detector.analyze(frame, testMode: false, options: options)
             for classifier in classifiers {
-                let (verdict, tiers, scores, explicit) = score(frame, result, classifier)
+                let (verdict, tiers, scores, explicit, neutralSeen) = score(frame, result, classifier)
                 var record = stage1Fields(result.signals)
                 record["id"] = id
                 record["label"] = entry.label
@@ -519,13 +605,17 @@ for entry in entries where !unknown.contains(entry.label) {
                 if let verdict {
                     record["s2"] = [verdict.neutral, verdict.low, verdict.medium, verdict.high].map(round4)
                 }
+                if !neutralSeen.isEmpty {
+                    // Freepik's P(neutral) on the label's and the add-on's peak crops, per level (-1: no look).
+                    record["ovn"] = neutralSeen.mapValues { $0.map(round4) }
+                }
                 keep(record, row: "\(entry.label) | \(variant) | \(classifier.kind.title)", label: entry.label, tiers: tiers)
             }
         }
-        // Safari: the image downsampled as its handler does, stage 1 only.
+        // Safari: the image downsampled as its handler does, then its closer look (`safariScore`).
         if let small = safariImage(data) {
             let result = detector.analyze(small, testMode: false, options: safariOptions)
-            let (tiers, scores) = safariScore(result)
+            let (tiers, scores, explicit, verdict) = safariScore(small, result, freepik: safariFreepik)
             var record = stage1Fields(result.signals)
             record["id"] = id
             record["label"] = entry.label
@@ -533,15 +623,18 @@ for entry in entries where !unknown.contains(entry.label) {
             record["model"] = "safari"
             record["tiers"] = tiers
             record["scores"] = scores.mapValues(round4)
-            record["explicit"] = round4(result.sexual)
-            keep(record, row: "\(entry.label) | safari | no stage 2", label: entry.label, tiers: tiers)
+            record["explicit"] = round4(explicit)
+            if let verdict {
+                record["s2"] = [verdict.neutral, verdict.low, verdict.medium, verdict.high].map(round4)
+            }
+            keep(record, row: "\(entry.label) | safari | \(safariStage2)", label: entry.label, tiers: tiers)
             // The same image with tiles off (the server's `safari.tiles: false`): every model sees the whole image
             // only. Its own variant, so one run shows what the tiles add on each class, the explicit tier included.
             if safariOptions.imageModels {
                 var wholeOptions = safariOptions
                 wholeOptions.imageModels = false
                 let whole = detector.analyze(small, testMode: false, options: wholeOptions)
-                let (wholeTiers, wholeScores) = safariScore(whole)
+                let (wholeTiers, wholeScores, wholeExplicit, wholeVerdict) = safariScore(small, whole, freepik: safariFreepik)
                 var wholeRecord = stage1Fields(whole.signals)
                 wholeRecord["id"] = id
                 wholeRecord["label"] = entry.label
@@ -549,8 +642,15 @@ for entry in entries where !unknown.contains(entry.label) {
                 wholeRecord["model"] = "safari"
                 wholeRecord["tiers"] = wholeTiers
                 wholeRecord["scores"] = wholeScores.mapValues(round4)
-                wholeRecord["explicit"] = round4(whole.sexual)
-                keep(wholeRecord, row: "\(entry.label) | safari, tiles off | no stage 2", label: entry.label, tiers: wholeTiers)
+                wholeRecord["explicit"] = round4(wholeExplicit)
+                if let wholeVerdict {
+                    wholeRecord["s2"] = [wholeVerdict.neutral, wholeVerdict.low, wholeVerdict.medium, wholeVerdict.high]
+                        .map(round4)
+                }
+                keep(
+                    wholeRecord, row: "\(entry.label) | safari, tiles off | \(safariStage2)", label: entry.label,
+                    tiers: wholeTiers
+                )
             }
         }
         done += 1

@@ -19,6 +19,16 @@ All dates are 2026. New entries go at the top.
   episode. Safari already reported the lower of its two looks. Files: `Core/Detection/CaptureConfirm.swift`,
   `windows/src/core/confirm.rs` and their tests.
 
+## Every client (next builds, Dec 21): Developer → Upload flagged captures
+The owner missed a false alarm's notification on iOS and had no screenshot to look at. New switch in Settings →
+Developer → Tools, off by default, on iOS, the Mac, Windows and Android: each capture that reaches Concerning (before
+the two-captures rule, so held ones too) is sent as a JPEG with its scores to `POST /v1/dev/captures`, at most one a
+channel every 10 seconds. Screen share and the Mac send the frame as scored (`FrameScorer`), Safari the picture or video
+frame it scored with its address (`SafariWebExtensionHandler.classify`), Windows and Android every screen of the
+flagged scan (`core::flagged`, `Scanner::keep_frames`, JPEG via the jpeg-encoder crate). The server stores them only
+for accounts in `DEVELOPER_EMAILS` and refuses everyone else's (403), so for users a screenshot still never leaves the
+device. Log lines `flagged-upload-ok|failed|skipped`. Not tuning: Reset tuning keeps it.
+
 ## Windows and Android (next build, Dec 18): Freepik's suggestive part can need support
 The eval loop (feature cache, Dec 18) found that Freepik's P(low), counted with neither stage-1 model's support, raised
 30 of 32 neutral reports and all men-in-swimwear reports at Medium; retraining the add-on can't move them. New tuning
@@ -26,6 +36,15 @@ field `stage2.lowNeedsSupport` (0 to 1, off by default): P(low) counts only when
 the same region reaches it (`Cuts::low_needs_support`, `Cuts::scored`). Replayed at 0.30 on the eval: neutral reports at
 Medium 32 to 15, swimwear held. Off until the live tuning sets it. iOS and Mac don't count P(low) on screen share or in
 Safari, so they need no change.
+
+## iOS (next build, Dec 20): unlocking into a blocked app shields it within 30 s
+The owner's test of 1.7.15 (91): locked with YouTube playing (the audio went on, as it should), unlocked straight into
+YouTube, and it played on unshielded for 2 minutes until Sunshine was opened. Root cause: Sunshine is frozen through a
+lock, and nothing woke it at the unlock; the backstop counts use of the open apps, and Screen Time never delivered its
+60 s event. Fix: a lock grace also arms an unlock check (`LockGrace.armUnlockCheck`), a Screen Time window that ends
+30 s later (it starts in the past, since Screen Time wants 15 minutes). Its end wakes the monitor extension
+(`unlockCheckFired`): still locked (the protected-file probe), it watches 30 s more; unlocked, it ends the grace and
+shields. Log lines `lock-unlock-check`. iOS only (no lock grace elsewhere).
 
 ## iOS (next build, Dec 18): a stop from outside Sunshine shields the apps again
 The owner's report and log (1.7.15): stopping the share from Control Center or the red pill left the blocked apps open,

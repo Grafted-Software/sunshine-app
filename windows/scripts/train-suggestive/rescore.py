@@ -11,8 +11,12 @@ decides which looks count).
 every region both have must agree within --tolerance (default 0.002; the GPU's and PyTorch's float sums differ), or
 it exits 1. That's the replica check: the shortcut must give what the app's own code gives.
 
+--columns START:END reads only those features of each region: a cache made with several backbones side by side
+(export.py --features-only --backbone a,b,c, whose .json beside the model gives each one's columns).
+
 Usage: python rescore.py --results <run.jsonl[.gz]> [--results ...] --features <run.features.ndjson[.gz]> [...]
-                         --head <head.pt> --out <rescored.jsonl> [--check <real.jsonl>] [--tolerance 0.002]
+                         --head <head.pt> --out <rescored.jsonl> [--columns START:END] [--check <real.jsonl>]
+                         [--tolerance 0.002]
 Prints counts and PASS or FAIL only.
 """
 import argparse
@@ -39,7 +43,7 @@ def key(r):
 
 def load_head(path):
     saved = torch.load(path, weights_only=False, map_location="cpu")
-    head = make(saved["kind"])
+    head = make(saved["kind"], saved.get("features", 192))
     head.load_state_dict(saved["state"])
     return head.eval()
 
@@ -63,14 +67,16 @@ def main():
     p.add_argument("--features", action="append", required=True)
     p.add_argument("--head", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--columns", help="START:END, the slice of each region's features the head reads")
     p.add_argument("--check")
     p.add_argument("--tolerance", type=float, default=0.002)
     a = p.parse_args()
 
+    start, end = (int(v) for v in a.columns.split(":")) if a.columns else (None, None)
     features = {}
     for path in a.features:
         for r in lines(path):
-            features[key(r)] = np.asarray(r["f"], dtype=np.float32)
+            features[key(r)] = np.asarray(r["f"][start:end], dtype=np.float32)
     outputs = apply(load_head(a.head), features)
 
     written = missing = 0

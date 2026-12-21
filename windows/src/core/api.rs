@@ -216,6 +216,11 @@ impl Api<'_> {
         }
     }
 
+    /// Settings → Developer → Upload flagged captures (`core::flagged`). 403 for any account but a developer's.
+    pub fn upload_flagged(&self, body: &[u8]) -> Result<(), ApiError> {
+        self.raw("POST", "v1/dev/captures", Some(body)).map(|_| ())
+    }
+
     pub fn delete_account(&self) -> Result<(), ApiError> {
         self.raw("DELETE", "v1/account", None).map(|_| ())
     }

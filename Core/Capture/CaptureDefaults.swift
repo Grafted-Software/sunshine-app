@@ -92,6 +92,7 @@ enum CaptureDefaults {
             CaptureDefaultsKeys.developerKeywordsNeedSupport, CaptureDefaultsKeys.developerStage2ExplicitNeedsMarqo,
             CaptureDefaultsKeys.developerStage2UrgentNeedsBoth, CaptureDefaultsKeys.developerStage2LowCounts,
             CaptureDefaultsKeys.developerStage2SkipUnderFloor, CaptureDefaultsKeys.developerStage1NeuralEngineOnly,
+            CaptureDefaultsKeys.developerUploadFlagged,
             CaptureDefaultsKeys.remoteTuningData, CaptureDefaultsKeys.remoteTuningETag,
             CaptureDefaultsKeys.remoteTuningSyncedAt,
         ]
@@ -721,6 +722,14 @@ enum CaptureDefaults {
     static var developerStage1NeuralEngineOnly: Bool {
         get { bool(CaptureDefaultsKeys.developerStage1NeuralEngineOnly) ?? remoteTuning.stage1?.neuralEngineOnly ?? false }
         set { setLogged(newValue, CaptureDefaultsKeys.developerStage1NeuralEngineOnly, "developer-stage1-ane") }
+    }
+
+    /// Settings → Developer → Upload flagged captures (Dec 21, 2026; off by default, not tuning):
+    /// each capture that reaches review level goes to the server with its scores (`FlaggedUpload`).
+    /// The server takes them only from a developer account. In the App Group, so Safari reads it.
+    static var developerUploadFlagged: Bool {
+        get { bool(CaptureDefaultsKeys.developerUploadFlagged) ?? false }
+        set { setLogged(newValue, CaptureDefaultsKeys.developerUploadFlagged, "developer-upload-flagged") }
     }
 
     /// Stage 2's explicit score (Freepik's medium + high) as it counts on screen share,
