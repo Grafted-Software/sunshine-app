@@ -153,7 +153,7 @@ impl Head {
         if body.len() != sizes.iter().sum::<usize>() * 4 {
             return bad("size");
         }
-        let mut values = body.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().expect("4 bytes")));
+        let mut values = body.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
         let mut take = |n: usize| values.by_ref().take(n).collect::<Vec<f32>>();
         let head = Head {
             version: h.version,
