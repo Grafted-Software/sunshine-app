@@ -31,10 +31,12 @@ use std::marker::PhantomData;
 use std::time::Instant;
 
 use serde::Serialize;
+use serde_json::{Map, Value, json};
 
 use crate::core::confirm::{self, Confirm};
 use crate::core::dhash::{UNCHANGED_DISTANCE, dhash_bgra, distance};
 use crate::core::episodes::EpisodeTracker;
+use crate::core::flagged;
 use crate::core::image::{model_level, ocr_level};
 use crate::core::model::{OutgoingEvent, Thresholds};
 use crate::core::score::{Context, Cuts, Scored, Stage1};
@@ -275,6 +277,11 @@ pub struct Scanner<P: Platform> {
     pub stats: Stats,
     /// What produced the last tick's `sexual` score ("image marqo=… freepik=…", "title keyword"), for the flag log.
     pub flag_why: String,
+    /// Settings → Developer → Upload flagged captures (`core::flagged`): keep each output's last readback, and hand
+    /// a flagged scan's to the platform in `Tick::shots`, one scan every `flagged::SPACING_MS` at most.
+    pub keep_frames: bool,
+    kept: Vec<Option<Frame>>,
+    shot_throttle: flagged::Throttle,
     platform: PhantomData<fn() -> P>,
 }
 
@@ -330,6 +337,9 @@ impl<P: Platform> Scanner<P> {
             episodes: EpisodeTracker::default(),
             stats,
             flag_why: String::new(),
+            keep_frames: false,
+            kept: Vec::new(),
+            shot_throttle: flagged::Throttle::default(),
             platform: PhantomData,
         }
     }
@@ -637,7 +647,46 @@ impl<P: Platform> Scanner<P> {
         } else {
             None
         };
-        Tick { events, warn, urgent_seen, raw: best.score, changed: changed && !lost, sexual, recheck: judged.recheck }
+        if !self.keep_frames {
+            self.kept.clear();
+        }
+        let mut shot_meta = Map::new();
+        let shots: Vec<Frame> = if self.keep_frames && best.score >= t.digest && self.shot_throttle.claim(now) {
+            for (k, v) in [
+                ("raw", json!(best.score)),
+                ("score", json!(sexual)),
+                ("digest", json!(t.digest)),
+                ("urgent", json!(t.urgent)),
+                ("held", json!(judged.recheck)),
+                ("event", json!(events.iter().any(|e| e.category == "sexual"))),
+                ("still", json!(!changed)),
+                (
+                    "trigger",
+                    json!(best.context.as_ref().map_or("-".into(), |c| match &c.detail {
+                        Some(d) => format!("{}/{d}", c.trigger),
+                        None => c.trigger.to_string(),
+                    })),
+                ),
+                ("summary", json!(self.flag_why.trim())),
+                ("pipeline", json!(self.stats.pipeline)),
+            ] {
+                shot_meta.insert(k.into(), v);
+            }
+            self.kept.iter().flatten().map(|f| Frame { data: f.data.clone(), ..*f }).collect()
+        } else {
+            Vec::new()
+        };
+        Tick {
+            events,
+            warn,
+            urgent_seen,
+            raw: best.score,
+            changed: changed && !lost,
+            sexual,
+            recheck: judged.recheck,
+            shots,
+            shot_meta,
+        }
     }
 
     fn analyze(
@@ -718,6 +767,12 @@ impl<P: Platform> Scanner<P> {
                     }
                 }
             }
+        }
+        if self.keep_frames {
+            if self.kept.len() <= i {
+                self.kept.resize_with(i + 1, || None);
+            }
+            self.kept[i] = Some(frame);
         }
         Some(found)
     }
@@ -1045,6 +1100,10 @@ pub struct Tick {
     pub sexual: f64,
     /// A capture was held for a second one: scan again in `confirm::RECHECK_MS`, not at the next interval.
     pub recheck: bool,
+    /// Upload flagged captures (`Scanner::keep_frames`): each output's last readback when the scan reached the review
+    /// level, with its scores. Empty otherwise.
+    pub shots: Vec<Frame>,
+    pub shot_meta: Map<String, Value>,
 }
 
 /// A domain on a line in the top fifth of the foreground window: the address bar of a browser.

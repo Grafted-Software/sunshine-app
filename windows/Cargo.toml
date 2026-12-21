@@ -16,6 +16,8 @@ getrandom = "0.4.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
+# Settings → Developer → Upload flagged captures: the scanned screen as a JPEG (core::flagged).
+jpeg-encoder = "0.7.1"
 
 [target."cfg(windows)".dependencies]
 iana-time-zone = "0.1.65"

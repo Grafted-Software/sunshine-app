@@ -17,6 +17,7 @@ struct DeveloperView: View {
     @State private var resetBusy = false
     @State private var reportSending = false
     @State private var reportResult: String?
+    @State private var uploadFlagged = CaptureDefaults.developerUploadFlagged
 
     private var large = LargeScreen()
 
@@ -47,6 +48,12 @@ struct DeveloperView: View {
 
     private var toolsCard: some View {
         DevCard(title: "Tools", systemImage: "wrench.and.screwdriver") {
+            DevSetting(note: "Sends each capture that reaches Concerning, from screen share or Safari, with its scores to your server's private store, for checking false alarms. At most one every 10 seconds. Only developer accounts.") {
+                Toggle("Upload flagged captures", isOn: $uploadFlagged)
+                    .onChange(of: uploadFlagged) { _, value in
+                        CaptureDefaults.developerUploadFlagged = value
+                    }
+            }
             DevSetting(note: reportResult ?? "Sends your partners the report now instead of at its time. Once every 10 minutes.") {
                 Button(reportSending ? "Sending…" : "Send report now", action: sendReportNow)
                     .buttonStyle(SunButtonStyle(prominent: false, compact: true))

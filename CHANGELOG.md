@@ -2,6 +2,16 @@
 
 All dates are 2026. New entries go at the top.
 
+## Every client (next builds, Dec 21): Developer → Upload flagged captures
+The owner missed a false alarm's notification on iOS and had no screenshot to look at. New switch in Settings →
+Developer → Tools, off by default, on iOS, the Mac, Windows and Android: each capture that reaches Concerning (before
+the two-captures rule, so held ones too) is sent as a JPEG with its scores to `POST /v1/dev/captures`, at most one a
+channel every 10 seconds. Screen share and the Mac send the frame as scored (`FrameScorer`), Safari the picture or video
+frame it scored with its address (`SafariWebExtensionHandler.classify`), Windows and Android every screen of the
+flagged scan (`core::flagged`, `Scanner::keep_frames`, JPEG via the jpeg-encoder crate). The server stores them only
+for accounts in `DEVELOPER_EMAILS` and refuses everyone else's (403), so for users a screenshot still never leaves the
+device. Log lines `flagged-upload-ok|failed|skipped`. Not tuning: Reset tuning keeps it.
+
 ## Windows and Android (next build, Dec 18): Freepik's suggestive part can need support
 The eval loop (feature cache, Dec 18) found that Freepik's P(low), counted with neither stage-1 model's support, raised
 30 of 32 neutral reports and all men-in-swimwear reports at Medium; retraining the add-on can't move them. New tuning
