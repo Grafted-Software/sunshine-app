@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::api::{Api, ApiError};
+use super::head;
+use super::kind::Kind;
 
 /// Larger than any model the client runs (Freepik int8 is ~102 MB); a manifest naming more is refused.
 pub const MAX_MODEL_BYTES: u64 = 400 * 1024 * 1024;
@@ -68,15 +70,18 @@ impl ModelInfo {
         plain(key, 120, &['-', '_', '.']).then_some(key)
     }
 
-    pub fn file_name(&self) -> String {
-        format!("{}-{}.onnx", self.name, self.version)
+    pub fn file_name(&self, slot: &str) -> String {
+        let extension = if slot == head::SLOT { "head" } else { "onnx" };
+        format!("{}-{}.{extension}", self.name, self.version)
     }
 }
 
 impl Api<'_> {
-    /// `GET /v1/model?slot=`; `Ok(None)` when the server has none (404).
+    /// `GET /v1/model?slot=`; `Ok(None)` when the server has none (404). For Freepik, `features=1` says this client can
+    /// run the version that also outputs its features (`core::head`); a server without one answers as before.
     pub fn model_info(&self, slot: &str) -> Result<Option<ModelInfo>, ApiError> {
-        match self.raw("GET", &format!("v1/model?slot={slot}"), None) {
+        let features = if slot == Kind::Freepik.slot() { "&features=1" } else { "" };
+        match self.raw("GET", &format!("v1/model?slot={slot}{features}"), None) {
             Ok(data) => serde_json::from_slice(&data).map(Some).map_err(|_| ApiError::Transport),
             Err(ApiError::Http { status: 404, .. }) => Ok(None),
             Err(e) => Err(e),
@@ -127,7 +132,7 @@ pub fn update(
         return Ok(Outcome::Deferred);
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let name = info.file_name();
+    let name = info.file_name(slot);
     let part = dir.join(format!("{name}.part"));
     let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
@@ -169,7 +174,7 @@ pub fn prune(dir: &Path, keep: &[&str]) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        if (name.ends_with(".onnx") || name.ends_with(".part")) && !keep.contains(&name.as_str()) {
+        if [".onnx", ".head", ".part"].iter().any(|e| name.ends_with(e)) && !keep.contains(&name.as_str()) {
             let _ = std::fs::remove_file(e.path());
         }
     }
@@ -241,6 +246,24 @@ mod tests {
         assert_eq!(resolve(Some(&i), &d, PathBuf::from("bundled")), d.join(&i.file));
         prune(&d, &[]);
         assert_eq!(resolve(Some(&i), &d, PathBuf::from("bundled")), PathBuf::from("bundled"));
+    }
+
+    #[test]
+    fn asks_for_freepik_with_features_and_keeps_the_head_apart() {
+        let body = b"head bytes".to_vec();
+        let fake = Fake { info: Some(info(&body, body.len())), body, asked: Mutex::default() };
+        let api = Api { base: "https://pc.example", token: Some("t"), transport: &fake };
+        let d = dir("head");
+        let Outcome::Installed(i) = update(&api, head::SLOT, None, &d, |_| true).unwrap() else { panic!() };
+        assert!(i.file.ends_with(".head"));
+        prune(&d, &[&i.file]);
+        assert!(d.join(&i.file).is_file());
+        prune(&d, &[]);
+        assert!(!d.join(&i.file).exists());
+        update(&api, "win-freepik", Some(&i), &d, |_| true).unwrap();
+        let asked = fake.asked.lock().unwrap();
+        assert!(asked[0].ends_with("/v1/model?slot=freepik-head"));
+        assert!(asked.last().unwrap().ends_with("/v1/model?slot=win-freepik&features=1"));
     }
 
     #[test]

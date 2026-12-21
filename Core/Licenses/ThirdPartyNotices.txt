@@ -52,7 +52,8 @@ https://huggingface.co/Freepik/nsfw_image_detector
 
 Copyright (c) 2025 Freepik Company S.L.
 A fine-tune of EVA-02 (timm/eva02_base_patch14_448.mim_in22k_ft_in22k_in1k, MIT License).
-Converted to Core ML and ONNX, with int8 weights.
+Converted to Core ML and ONNX, with int8 weights, in one version with its features as a second output, which
+Sunshine's own head reads.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

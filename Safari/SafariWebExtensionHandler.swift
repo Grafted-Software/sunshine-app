@@ -128,6 +128,8 @@ actor SafariChecker {
     private var detector: Detector?
     /// Freepik's closer look (Settings → Developer → Safari), made on first use.
     private var stage2: SafariStage2?
+    /// The head's state as last logged (`CaptureDefaults.headStatus`).
+    private var loggedHeadStatus = ""
     private lazy var keywords = Detector.loadKeywords()
     /// SHA-256 of the image URL → when it was checked.
     private var checked: [String: Date] = [:]
@@ -461,7 +463,34 @@ actor SafariChecker {
         // Without Freepik's verdict on this image the suggestive signals count as before.
         let overruled = neutralRule && suggestive > 0
             && NeutralOverrule.overrules(neutral: closer?.neutral, from: neutralFrom)
-        let sexual = max(imageSexual, overruled ? 0 : suggestive)
+        var sexual = max(imageSexual, overruled ? 0 : suggestive)
+        // Dec 21, 2026: the head on Freepik's features (`FreepikHead`), judging the picture's part of the score; a
+        // listed word isn't its business. Logged always; with the veto on, a flag it would drop counts for nothing
+        // and what's left is the word, if it counts without the picture's support.
+        let headStatus = CaptureDefaults.headStatus(safari: true)
+        if headStatus != loggedHeadStatus {
+            loggedHeadStatus = headStatus
+            CaptureLog.line("head safari \(headStatus)")
+        }
+        var head: FreepikHead.Verdict?
+        var headDropped: Double?
+        if let look = closer?.look, let rungs = look.rungs, let rule = CaptureDefaults.headRule(safari: true) {
+            let picture = max(
+                counted.image, counted.sensitive ? Detector.sensitiveScore : 0, overruled ? 0 : suggestive
+            )
+            let cuts = CaptureDefaults.effectiveThresholds
+            let verdict = rule.judge(
+                rungs, score: picture, marqo: result.signals.marqo ?? 0, digest: cuts.digest, urgent: cuts.urgent
+            )
+            head = verdict
+            if verdict.outcome == .drop, CaptureDefaults.headVeto(safari: true) {
+                headDropped = picture
+                counted.image = 0
+                counted.sensitive = false
+                counted.keyword = counted.keywordCounts(imageScore: 0)
+                sexual = counted.keyword ? Detector.keywordScore : 0
+            }
+        }
         // This handler's memory, and what iOS still allows it before ending it, so
         // the add-on's and the closer look's cost here can be read in Diagnostics without a Mac.
         let available = SafariStage2.availableMB()
@@ -477,6 +506,12 @@ actor SafariChecker {
         if overruled {
             summary += " overruled=\(DetectionSignals.format(suggestive))"
         }
+        if let head {
+            summary += head.logDescription
+        }
+        if let headDropped {
+            summary += " dropped=\(DetectionSignals.format(headDropped))"
+        }
         summary += " \(image.width)x\(image.height) ms=\(elapsed)"
             + " mem=\(Int(ProcessStats.sample().footprintMB))MB avail=\(available)MB"
             + " cfg=tiles:\(options.imageModels ? 1 : 0),lovoo:\(options.nsfwModel ? 1 : 0),sca:\(options.sensitive ? 1 : 0)"
@@ -489,22 +524,29 @@ actor SafariChecker {
         CaptureDefaults.noteScore(channel: "safari", summary)
         let context = Self.deciding(
             counted, labelSupport: labelSupport, addOn: addOn, options: options, kind: kind,
-            twoModels: closer?.decided == true, overruled: overruled
+            twoModels: closer?.decided == true, overruled: overruled || headDropped != nil
         )
         // Settings → Developer → Upload flagged captures (off by default; developer accounts only): the picture as
-        // it was scored, before the second look, with its scores and where it came from.
+        // it was scored, before the second look, with its scores and where it came from. One the head dropped goes
+        // too: otherwise a wrong drop would never be seen.
         let digest = CaptureDefaults.effectiveThresholds.digest
         let channel = "safari-" + kind
-        if sexual.isFinite, sexual >= digest, FlaggedUpload.claim(channel: channel) {
+        if sexual.isFinite, max(sexual, headDropped ?? 0) >= digest, FlaggedUpload.claim(channel: channel) {
             var trigger = context?.trigger ?? "-"
             if let detail = context?.detail {
                 trigger += "/" + detail
             }
-            FlaggedUpload.send(image, channel: channel, meta: [
+            var meta: [String: FlaggedUploadValue] = [
                 "raw": .number(sexual), "digest": .number(digest),
                 "urgent": .number(CaptureDefaults.effectiveThresholds.urgent),
                 "trigger": .string(trigger), "summary": .string(summary), "source": .string(String(source.prefix(2000))),
-            ])
+                "head": .string(headStatus),
+            ]
+            if let headDropped {
+                meta["head_dropped"] = .number(headDropped)
+            }
+            meta.merge(FreepikLook.meta(marqo: result.signals.marqo, look: closer?.look, verdict: head)) { $1 }
+            FlaggedUpload.send(image, channel: channel, meta: meta)
         }
         return Scores(sexual: sexual, test: result.test, context: context, support: counted.image)
     }
@@ -519,6 +561,8 @@ actor SafariChecker {
         let fallback: Bool
         /// Freepik's P(neutral) whenever it looked, above the gate or under it; nil when it didn't.
         let neutral: Double?
+        /// What it saw whenever it looked, with the head's numbers (`FreepikHead`).
+        var look: FreepikLook?
         /// `s2=n/l/m/h s2score= s2ms=`, `s2=below-gate` (with `s2under=… s2underscore=…`
         /// and `s2asked=1` when it looked), `s2=missing` or `s2=failed`.
         let log: String
@@ -565,6 +609,7 @@ actor SafariChecker {
             }
             var log = "s2=below-gate"
             var neutral: Double?
+            var look: FreepikLook?
             let logUnder = CaptureDefaults.developerSafariCloserLookLogUnder
                 && gated >= CaptureDefaults.safariCloserLookUnderGateFrom
             if logUnder || asked {
@@ -575,6 +620,7 @@ actor SafariChecker {
                     log += " s2under=n\(f(verdict.neutral))/l\(f(verdict.low))/m\(f(verdict.medium))/h\(f(verdict.high))"
                         + " s2underscore=\(f(verdict.explicit))"
                     neutral = verdict.neutral
+                    look = Self.look(verdict)
                 } else {
                     log += " s2under=failed"
                 }
@@ -582,7 +628,7 @@ actor SafariChecker {
                     log += " s2asked=1"
                 }
             }
-            return CloserLook(explicit: 0, decided: false, fallback: false, neutral: neutral, log: log)
+            return CloserLook(explicit: 0, decided: false, fallback: false, neutral: neutral, look: look, log: log)
         }
         let outcome = stage2.look(at: image, units: units, release: release)
         switch outcome {
@@ -594,12 +640,18 @@ actor SafariChecker {
                 explicit = min(explicit, max(thresholds.digest, thresholds.urgent - 0.01))
                 log += " s2urgent=capped"
             }
-            return CloserLook(explicit: explicit, decided: true, fallback: false, neutral: verdict.neutral, log: log)
+            return CloserLook(
+                explicit: explicit, decided: true, fallback: false, neutral: verdict.neutral, look: Self.look(verdict), log: log
+            )
         case .missing:
             return CloserLook(explicit: capped, decided: false, fallback: true, neutral: nil, log: "s2=missing")
         case .failed:
             return CloserLook(explicit: capped, decided: false, fallback: true, neutral: nil, log: "s2=failed")
         }
+    }
+
+    private static func look(_ verdict: SafariStage2.Verdict) -> FreepikLook {
+        FreepikLook(crop: nil, scale: [verdict.neutral, verdict.low, verdict.medium, verdict.high], rungs: verdict.rungs)
     }
 
     /// An image or frame's scores, and what decided the sexual one (for the reports).

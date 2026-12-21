@@ -92,16 +92,17 @@ else
 fi
 
 # 4. BlindEval, the Mac tool, with its own Stage2ModelStore.
-BLINDEVAL=($CORE "$ROOT/App/Detection/Stage2Classifier.swift" "$ROOT/BlindEval/Sources/Stage2ModelStore.swift"
+BLINDEVAL=($CORE "$ROOT/App/Detection/Stage2Classifier.swift" "$ROOT/BlindEval/Sources/Stage2ModelStore.swift" "$ROOT/BlindEval/Sources/FeatureRecorder.swift"
            "$ROOT/BlindEval/Sources/main.swift" "$OUT/CoreShims.swift")
 typecheck "BlindEval" blindeval BlindEval "${BLINDEVAL[@]}"
 optimised "BlindEval" blindeval-opt BlindEval "${BLINDEVAL[@]}"
 
 # 5. Tests that run: Foundation-only Core files with their checks (tests/<name>/main.swift), built and run here.
 #    KeywordSupport: the 1.7.7 keyword rule (which word counts, and Safari's page support).
+#    FreepikHead: the head's file and its rule, with the numbers Windows expects.
 #    ReportedImages: 1.7.10, an image Safari reported isn't reported again.
 #    CaptureConfirm: 1.7.11, screen share's "a report needs two captures" (the next capture confirms).
-for test in KeywordSupport Stage2Rules ReportedImages CaptureConfirm; do
+for test in KeywordSupport Stage2Rules FreepikHead ReportedImages CaptureConfirm; do
   if "$SWIFTC" -swift-version 5 "$ROOT/Core/Detection/$test.swift" "$HERE/tests/$test/main.swift" \
        -o "$OUT/test-$test" > "$OUT/test-$test.txt" 2>&1 && "$OUT/test-$test" >> "$OUT/test-$test.txt" 2>&1; then
     echo "$(tail -1 "$OUT/test-$test.txt")"

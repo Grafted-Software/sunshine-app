@@ -96,6 +96,8 @@ pub struct Developer {
     /// tuning's `stage2.neutralOverrules` and `stage2.neutralOverrulesFrom`).
     pub neutral_overrules: Option<bool>,
     pub neutral_overrules_from: Option<f64>,
+    /// The head's verdict drops flags (`core::head`; the tuning's `stage2.headVeto`); off, it's only logged.
+    pub head_veto: Option<bool>,
     /// Upload flagged captures (`core::flagged`, Dec 21, 2026; off by default): not tuning, so Reset tuning keeps it.
     pub upload_flagged: bool,
 }

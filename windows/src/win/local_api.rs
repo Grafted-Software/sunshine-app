@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use crate::core::api::{Api, ApiError, proxy_allowed, query_param};
 use crate::core::crypto::{pkce_challenge, pkce_verifier};
+use crate::core::head;
 use crate::core::model::ServerSettings;
 use crate::core::state::{Developer, MANAGED_URL, ServerConfig, ServerMode, State, normalize_server_url};
 use crate::core::time::iso;
@@ -94,7 +95,7 @@ pub fn handle(req: Request) -> Response {
             Response::ok(json!({}))
         }
         ("POST", "/local/models/delete") if dev_build() => match str_field(&req.body, "slot") {
-            Some(slot) if Kind::ALL.iter().any(|k| k.slot() == slot) => {
+            Some(slot) if slot == head::SLOT || Kind::ALL.iter().any(|k| k.slot() == slot) => {
                 Response::ok(json!({ "deleted": agent().delete_model(slot) }))
             }
             _ => Response::error(400, "invalid"),
@@ -204,6 +205,7 @@ fn status(with_log: bool, dev: bool) -> Response {
             // Freepik's neutral rule (beta.11) under its overrides' names; with MobileNet it's off whatever is set.
             "neutralOverrules": effective.cuts.neutral_overrules.is_some(),
             "neutralOverrulesFrom": effective.cuts.neutral_overrules,
+            "headVeto": effective.head.veto,
         });
         body["minute"] = a.minute_stats.lock().unwrap().clone().unwrap_or(Value::Null);
         body["tuning"] = json!({
@@ -215,18 +217,20 @@ fn status(with_log: bool, dev: bool) -> Response {
         body["models"] = json!(
             Kind::ALL
                 .iter()
-                .map(|k| {
-                    let installed = st.models.get(k.slot());
+                .map(|k| (k.slot(), k.title()))
+                .chain([(head::SLOT, "Head (on Freepik)")])
+                .map(|(slot, title)| {
+                    let installed = st.models.get(slot);
                     json!({
-                        "slot": k.slot(),
-                        "title": k.title(),
+                        "slot": slot,
+                        "title": title,
                         "version": installed.map(|i| i.version.clone()),
                         "source": match installed {
                             Some(i) if !i.file.is_empty() => "server",
                             Some(_) => "installer",
                             None => "not checked",
                         },
-                        "note": notes.get(k.slot()),
+                        "note": notes.get(slot),
                     })
                 })
                 .collect::<Vec<_>>()

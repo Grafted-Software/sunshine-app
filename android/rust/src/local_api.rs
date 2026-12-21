@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 
 use crate::core::api::{Api, ApiError, proxy_allowed, query_param};
 use crate::core::crypto::{pkce_challenge, pkce_verifier};
+use crate::core::head;
 use crate::core::kind::Kind;
 use crate::core::model::ServerSettings;
 use crate::core::state::{Developer, MANAGED_URL, ServerConfig, ServerMode, State, normalize_server_url};
@@ -99,7 +100,7 @@ pub fn handle(method: &str, full_path: &str, body: Option<Value>) -> Response {
             Response::ok(json!({}))
         }
         ("POST", "/local/models/delete") if dev_build() => match str_field(&body, "slot") {
-            Some(slot) if Kind::ALL.iter().any(|k| k.slot() == slot) => {
+            Some(slot) if slot == head::SLOT || Kind::ALL.iter().any(|k| k.slot() == slot) => {
                 Response::ok(json!({ "deleted": a.delete_model(slot) }))
             }
             _ => Response::error(400, "invalid"),
@@ -186,6 +187,7 @@ fn status(a: &Agent, with_log: bool, dev: bool) -> Response {
             "nextCaptureConfirms": p.confirm.next,
             "neutralOverrules": effective.cuts.neutral_overrules.is_some(),
             "neutralOverrulesFrom": effective.cuts.neutral_overrules,
+            "headVeto": effective.head.veto,
         });
         body["minute"] = a.minute_stats.lock().unwrap().clone().unwrap_or(Value::Null);
         body["tuning"] = json!({
@@ -198,14 +200,16 @@ fn status(a: &Agent, with_log: bool, dev: bool) -> Response {
         body["models"] = json!(
             Kind::ALL
                 .iter()
-                .map(|k| {
-                    let installed = st.models.get(k.slot());
+                .map(|k| (k.slot(), k.title()))
+                .chain([(head::SLOT, "Head (on Freepik)")])
+                .map(|(slot, title)| {
+                    let installed = st.models.get(slot);
                     json!({
-                        "slot": k.slot(),
-                        "title": k.title(),
+                        "slot": slot,
+                        "title": title,
                         "version": installed.map(|i| i.version.clone()),
                         "source": if installed.is_some() { "server" } else { "not checked" },
-                        "note": notes.get(k.slot()),
+                        "note": notes.get(slot),
                     })
                 })
                 .collect::<Vec<_>>()

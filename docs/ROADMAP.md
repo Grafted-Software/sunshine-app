@@ -4,6 +4,12 @@
 
 See the issues on GitHub.
 
+## The head's next steps (Dec 21)
+- Read its logged verdicts against flagged captures, then decide on `headVeto` per channel.
+- iOS and Mac: a lower Marqo floor for stage 2 (0.15) together with the veto, never the floor alone; `head-floor` lines first.
+- Offer the head and the Freepik with features to everyone: drop `developerOnly` from the server's manifest entries
+  (everyone then downloads Freepik once more, about 90 MB).
+
 ## Deferred bugs and polish
 - **Screen Time denied** never shows "Open Settings": `AppBlocker` only exposes `approved`.
 - **Every sign-in adds a "Safari monitoring turned on" digest line,** because the server's flag is per account.

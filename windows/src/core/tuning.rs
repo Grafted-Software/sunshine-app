@@ -9,8 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use super::confirm::Rules;
 use super::episodes::WINDOW_MS;
+use super::head;
 use super::model::Thresholds;
-use super::score::{self, Cuts, EXPLICIT_MARQO_FLOOR, NEUTRAL_OVERRULES_FROM, STAGE2_MARQO, STAGE2_SKIN, SensitivityLevel};
+use super::score::{
+    self, Cuts, EXPLICIT_MARQO_FLOOR, NEUTRAL_OVERRULES_FROM, STAGE2_MARQO, STAGE2_SKIN, SensitivityLevel,
+};
 use super::state::Developer;
 use super::text::KeywordLists;
 
@@ -122,6 +125,12 @@ pub struct Stage2 {
     /// region reaches this, 0 to 1 (off by default, and at 0; Dec 18, 2026 eval). Windows and Android: iOS and Mac
     /// don't count P(low) on screen share.
     pub low_needs_support: Option<f64>,
+    /// The head's verdict drops flags (`core::head`; off by default, when it's only logged), and its cuts on Medium
+    /// and High, 0 to 1, in place of the ones in the head's file. Clear the cuts when a new head is published: they
+    /// belong to one head. iOS and Mac read the same names here for screen share, and in `safari` for Safari.
+    pub head_veto: Option<bool>,
+    pub head_medium: Option<f64>,
+    pub head_high: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -215,6 +224,9 @@ impl Tuning {
             neutral_overrules_from: unit(s.neutral_overrules_from),
             explicit_marqo_floor: unit(s.explicit_marqo_floor),
             low_needs_support: unit(s.low_needs_support),
+            head_veto: s.head_veto,
+            head_medium: unit(s.head_medium),
+            head_high: unit(s.head_high),
         });
         self.ocr = self.ocr.map(|o| Ocr {
             interval_seconds: range(o.interval_seconds, 5.0..=300.0),
@@ -497,6 +509,7 @@ pub struct Effective {
     pub shield_window_ms: i64,
     pub interval_ms: i64,
     pub pipeline: Pipeline,
+    pub head: head::Settings,
 }
 
 impl Effective {
@@ -520,7 +533,23 @@ impl Effective {
                 .sample_interval_seconds
                 .map_or_else(|| t.sample_interval_ms(), |s| (s * 1000.0) as i64),
             pipeline,
+            head: head_settings(t, server, developer),
         }
+    }
+}
+
+/// The head's switch, and the cut for the level in force: the user's, unless Developer's cut-offs replace it.
+fn head_settings(t: &Tuning, server: Thresholds, d: &Developer) -> head::Settings {
+    let level = if d.thresholds.is_some() { None } else { SensitivityLevel::of(server) };
+    let s = t.stage2.as_ref();
+    head::Settings {
+        veto: d.head_veto.or(s.and_then(|s| s.head_veto)).unwrap_or(false),
+        level,
+        cut: match level {
+            Some(SensitivityLevel::Medium) => s.and_then(|s| s.head_medium),
+            Some(SensitivityLevel::High) => s.and_then(|s| s.head_high),
+            _ => None,
+        },
     }
 }
 
@@ -657,7 +686,9 @@ mod tests {
         assert_eq!(t.cuts(high).revealing, Some((0.8, 0.95)));
         // Medium never counts revealing, whatever the tuning says.
         assert_eq!(t.cuts(MEDIUM).revealing, None);
-        let bad = Tuning::parse(br#"{"levels":{"high":{"soulairVisionRevealingDigest":0.9,"soulairVisionRevealingUrgent":0.9}}}"#);
+        let bad = Tuning::parse(
+            br#"{"levels":{"high":{"soulairVisionRevealingDigest":0.9,"soulairVisionRevealingUrgent":0.9}}}"#,
+        );
         assert_eq!(bad.unwrap().cuts(high).revealing, Some((0.75, 0.90)));
     }
 
@@ -690,6 +721,7 @@ mod tests {
                 shield_window_ms: crate::core::shield::WINDOW_MS,
                 interval_ms: 10_000,
                 pipeline: Pipeline::default(),
+                head: head::Settings::default(),
             }
         );
         let bad = Developer { thresholds: Some(Thresholds { digest: 0.9, urgent: 0.5 }), ..dev }.validated();
@@ -720,6 +752,24 @@ mod tests {
     }
 
     #[test]
+    fn the_head_only_logs_until_it_is_switched_on() {
+        let head = |t: Option<&Tuning>, server, d: &Developer| Effective::new(t, server, d).head;
+        let none = Developer::default();
+        let level = Some(SensitivityLevel::Medium);
+        assert_eq!(head(None, MEDIUM, &none), head::Settings { veto: false, level, cut: None });
+        let t = Tuning::parse(br#"{"stage2":{"headVeto":true,"headMedium":0.3,"headHigh":1.5}}"#).unwrap();
+        assert_eq!(head(Some(&t), MEDIUM, &none), head::Settings { veto: true, level, cut: Some(0.3) });
+        // Out of range keeps the file's cut; Low has none.
+        assert_eq!(head(Some(&t), SensitivityLevel::High.thresholds(), &none).cut, None);
+        assert_eq!(head(Some(&t), SensitivityLevel::Low.thresholds(), &none).cut, None);
+        // Developer wins, and its own cut-offs have no level.
+        assert!(!head(Some(&t), MEDIUM, &Developer { head_veto: Some(false), ..none.clone() }).veto);
+        assert!(head(None, MEDIUM, &Developer { head_veto: Some(true), ..none.clone() }).veto);
+        let custom = Developer { thresholds: Some(Thresholds { digest: 0.5, urgent: 0.7 }), ..none };
+        assert_eq!(head(Some(&t), MEDIUM, &custom), head::Settings { veto: true, level: None, cut: None });
+    }
+
+    #[test]
     fn wrong_type_rejects_the_file() {
         assert!(Tuning::parse(br#"{"episodeWindowSeconds":"30"}"#).is_none());
         assert!(Tuning::parse(b"not json").is_none());
@@ -741,7 +791,10 @@ mod tests {
         assert_eq!(p.confirm, Rules { urgent: false, review: false, next: true });
         assert!(p.label().ends_with(" confirm=0/0"), "{}", p.label());
         let d = Developer { review_needs_two: Some(true), ..Developer::default() };
-        assert_eq!(Effective::new(Some(&t), MEDIUM, &d).pipeline.confirm, Rules { urgent: false, review: true, next: true });
+        assert_eq!(
+            Effective::new(Some(&t), MEDIUM, &d).pipeline.confirm,
+            Rules { urgent: false, review: true, next: true }
+        );
         let t = Tuning::parse(br#"{"nextCaptureConfirms":false}"#).unwrap();
         let p = Effective::new(Some(&t), MEDIUM, &Developer::default()).pipeline;
         assert!(!p.confirm.next && p.label().ends_with(" confirm=1/1 next=0"), "{}", p.label());

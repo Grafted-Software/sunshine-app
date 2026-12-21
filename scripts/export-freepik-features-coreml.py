@@ -1,10 +1,12 @@
-"""Eval-only Core ML export of Freepik/nsfw_image_detector that also outputs its 768 pooled features.
+"""Core ML export of Freepik/nsfw_image_detector that also outputs its 768 pooled features.
 
 Same weights, revision, wrapper and int8 weight quantisation as scripts/export-freepik-coreml.py (the shipped stage 2
 model), but not a classifier: two outputs, `probs` (the 4-way softmax, in the shipped model's order) and `features`
 (timm `forward_head(forward_features(x), pre_logits=True)`: the mean of the final block's patch tokens, then `fc_norm`;
 the input of Freepik's own classifier layer). BlindEval records the features for every crop its stage 2 scores
-(`--features`), so a small head trained elsewhere can be replayed on iOS's own crops. Never shipped in the app.
+(`--features`), so a small head trained elsewhere can be replayed on iOS's own crops. The apps download it from the
+server's `stage2-features` slot (packed with scripts/pack-model.py, named FreepikNSFW) for the head they run on those
+features (`Core/Detection/FreepikHead.swift`).
 
     uv run --no-project --python 3.12 --with torch --with timm --with coremltools --with safetensors \
       --with huggingface_hub --with pillow python scripts/export-freepik-features-coreml.py <out.mlpackage> \
@@ -155,9 +157,9 @@ def main():
         cfg = OptimizationConfig(global_config=OpLinearQuantizerConfig(
             mode="linear_symmetric", dtype="int8", granularity="per_channel"))
         small = linear_quantize_weights(mlmodel, cfg)
-        small.author = "Freepik (model, MIT); converted for Sunshine's eval only"
+        small.author = "Freepik (model, MIT); converted for Sunshine"
         small.license = "MIT"
-        small.short_description = f"Freepik nsfw_image_detector @ {REV[:10]}: probabilities and pooled features (eval only)"
+        small.short_description = f"Freepik nsfw_image_detector @ {REV[:10]}: probabilities and pooled features"
         small.version = REV[:10]
         small.save(a.out)
         print("saved", a.out, flush=True)
