@@ -54,6 +54,15 @@ struct Stage2Model: Hashable {
         note: "The Sunshine vision add-on (Marqo ViT-Tiny with Sunshine's trained head, 384 px): about 11 MB to download."
     )
 
+    /// The head on Freepik's features (`FreepikHead`, about 1.6 MB): not a Core ML model and not a stage 2 choice,
+    /// so it's in neither `builtIn` nor `allCases`. It shares stage 2's download, keys and Developer readout; its file
+    /// lives in the App Group (`FreepikHeadFile`), where the Safari handler reads it.
+    static let freepikHead = Stage2Model(
+        id: "freepik-head", modelName: "FreepikHead", serverSlot: "freepik-head", title: "Freepik head",
+        classes: [:], suggestiveWeight: nil,
+        note: "The head on Freepik's features: about 1.6 MB to download."
+    )
+
     static let builtIn = [freepik, mobilenet]
     static let scale: Set<String> = ["neutral", "low", "medium", "high"]
 

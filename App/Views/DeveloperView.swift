@@ -18,6 +18,8 @@ struct DeveloperView: View {
     @State private var reportSending = false
     @State private var reportResult: String?
     @State private var uploadFlagged = CaptureDefaults.developerUploadFlagged
+    @State private var headVeto = CaptureDefaults.developerHeadVeto
+    @State private var headUnderFloor = CaptureDefaults.developerHeadUnderFloor
 
     private var large = LargeScreen()
 
@@ -52,6 +54,22 @@ struct DeveloperView: View {
                 Toggle("Upload flagged captures", isOn: $uploadFlagged)
                     .onChange(of: uploadFlagged) { _, value in
                         CaptureDefaults.developerUploadFlagged = value
+                    }
+            }
+            DevSetting(note: "The head reads what Freepik saw and says whether it agrees with a flag. Off, it only writes its verdict in the log and the uploads; on, a flag it disagrees with isn't reported, from screen share or Safari (Medium and High). Head: \(CaptureDefaults.headStatus(safari: false)). Default: off.") {
+                Toggle("Head can drop flags", isOn: $headVeto)
+                    .onChange(of: headVeto) { _, value in
+                        if value != CaptureDefaults.developerHeadVeto {
+                            CaptureDefaults.developerHeadVeto = value
+                        }
+                    }
+            }
+            DevSetting(note: "Where Marqo is under its floor and the closer look is skipped, Freepik and the head look anyway from Marqo 0.15, only for the log and the uploads. Reports don't change. More battery. Default: off.") {
+                Toggle("Head under Marqo's floor", isOn: $headUnderFloor)
+                    .onChange(of: headUnderFloor) { _, value in
+                        if value != CaptureDefaults.developerHeadUnderFloor {
+                            CaptureDefaults.developerHeadUnderFloor = value
+                        }
                     }
             }
             DevSetting(note: reportResult ?? "Sends your partners the report now instead of at its time. Once every 10 minutes.") {
@@ -834,6 +852,24 @@ private struct ModelCard: View {
                         title: "\(Stage2Model.soulairVision.title) (stage 1)",
                         text: CaptureDefaults.stage2Status(.soulairVision) ?? "not downloaded"
                     )
+                    DevReadout(
+                        title: Stage2Model.freepikHead.title,
+                        text: CaptureDefaults.stage2Status(.freepikHead) ?? "not downloaded"
+                    )
+                    DevSetting(note: "The head on Freepik's features, from your server, checked against its SHA-256. A newer version downloads by itself when the app opens. Only developer accounts for now.") {
+                        HStack(spacing: 10) {
+                            Button("Download the head") {
+                                guard let api = auth.api else { return }
+                                Task { await Stage2ModelStore.shared.update(.freepikHead, using: api) }
+                            }
+                            .buttonStyle(SunButtonStyle(prominent: false, compact: true))
+                            .disabled(auth.api == nil)
+                            Button("Delete") {
+                                Stage2ModelStore.shared.delete(.freepikHead)
+                            }
+                            .buttonStyle(SunButtonStyle(prominent: false, compact: true))
+                        }
+                    }
                     DevSetting(note: "The Sunshine vision add-on's model, from your server, checked against its SHA-256. With the add-on on, a newer version downloads by itself when the app opens.") {
                         HStack(spacing: 10) {
                             Button("Download Sunshine vision") {

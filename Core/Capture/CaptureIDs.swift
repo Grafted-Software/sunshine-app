@@ -110,6 +110,8 @@ enum CaptureDefaultsKeys {
     static let developerStage2SkipUnderFloor = "developerStage2SkipUnderFloor"
     static let developerStage1NeuralEngineOnly = "developerStage1NeuralEngineOnly"
     static let developerUploadFlagged = "developerUploadFlagged"
+    static let developerHeadVeto = "developerHeadVeto"
+    static let developerHeadUnderFloor = "developerHeadUnderFloor"
     static let developerStillRecheck = "developerStillRecheck"
     static let remoteTuningData = "remoteTuningData"
     static let remoteTuningETag = "remoteTuningETag"

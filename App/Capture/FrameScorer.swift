@@ -57,6 +57,10 @@ final class FrameScorer {
     /// Empty in "flags" mode on a frame under stage 2's gate with Freepik loaded:
     /// `overrule` may then look for P(neutral) alone.
     private var stage2Neutral: [(crop: CGRect?, neutral: Double)]?
+    /// Every look Freepik took at this frame (stage 2's crops, and `overrule`'s), for the head's verdict.
+    private var freepikLooks: [FreepikLook] = []
+    /// The head's state as last logged (`CaptureDefaults.headStatus`).
+    private var headStatus = ""
     /// "A report needs two captures": the last captures at Urgent and at review level
     /// (`CaptureConfirm`, as Windows' `core::confirm`), per display (Dec 7, 2026: the Mac scores
     /// every display in turn, and one display's clean capture mustn't drop another's hold).
@@ -165,18 +169,46 @@ final class FrameScorer {
                 rule.label ? CaptureDefaults.suggestiveScore(label) : 0,
                 rule.addOn ? CaptureDefaults.visionScore(signals.soulairVision) : 0
             )
-            let context = Self.deciding(
+            var context = Self.deciding(
                 signals: signals, options: options, stage2Score: stage2Score,
                 label: countedLabel, addOn: addOn, suggestive: suggestive, stage2Suggestive: stage2Low
             )
+            // Dec 21, 2026: the head on Freepik's features (`FreepikHead`), judging the picture's part of the score;
+            // a listed word isn't its business. Logged always; with the veto on, a flag it would drop counts for
+            // nothing and what's left is the word, if it counts without the picture's support.
+            let picture = max(
+                stage2Score ?? signals.image, signals.sensitive ? Detector.sensitiveScore : 0,
+                CaptureDefaults.suggestiveScore(suggestive), CaptureDefaults.visionScore(addOn)
+            )
+            let head = judgeHead(result: result, label: countedLabel, addOn: addOn, picture: picture)
+            var headNote = head.verdict?.logDescription ?? ""
+            var headDropped: Double?
+            if let verdict = head.verdict, verdict.outcome == .drop, CaptureDefaults.headVeto(safari: false) {
+                headDropped = picture
+                // "Flags" mode past its cap carries stage 2's last score: a dropped one carries nothing.
+                if let lastStage2, lastStage2.at == date {
+                    self.lastStage2 = (0, date)
+                }
+                headNote += " dropped=\(DetectionSignals.format(picture))"
+                signals.keyword = signals.keywordCounts(imageScore: 0)
+                signals.sensitive = false
+                sexual = signals.keyword ? Detector.keywordScore : 0
+                context = Self.deciding(
+                    signals: signals, options: options, stage2Score: 0,
+                    label: 0, addOn: nil, suggestive: 0, stage2Suggestive: nil
+                )
+            }
             let elapsed = Int(Date().timeIntervalSince(started) * 1000)
             // Scores and listed words only: no screen text, no source, no pixels.
             let summary = "sexual=\(DetectionSignals.format(sexual))"
                 + " test=\(result.test.map(DetectionSignals.format) ?? "-")"
-                + " \(signals.logDescription)\(stage2Note)\(rule.note) sug=\(DetectionSignals.format(suggestive))"
+                + " \(signals.logDescription)\(stage2Note)\(rule.note)\(headNote) sug=\(DetectionSignals.format(suggestive))"
                 + "\(overruled > 0 ? " overruled=\(DetectionSignals.format(overruled))" : "")"
                 + "\(recheck ? " still=1" : "") ms=\(elapsed)"
             CaptureLog.line("frame-scored \(summary)")
+            if headDropped != nil {
+                CaptureLog.line("head-dropped screen\(headNote)")
+            }
             CaptureDefaults.noteScore(channel: "screen", summary)
             noteStats(milliseconds: elapsed, stage2Ran: stage2Ran, at: date)
             let thresholds = CaptureDefaults.effectiveThresholds
@@ -229,16 +261,23 @@ final class FrameScorer {
                 )
             }
             // Settings → Developer → Upload flagged captures (off by default; developer accounts only): this capture
-            // and its scores, held or not, so a false alarm can be looked at later (`FlaggedUpload`).
-            if rawSexual >= thresholds.digest, FlaggedUpload.claim(channel: "screen", at: date) {
+            // and its scores, held or not, so a false alarm can be looked at later (`FlaggedUpload`). One the head
+            // dropped goes too: otherwise a wrong drop would never be seen.
+            if max(rawSexual, headDropped ?? 0) >= thresholds.digest, FlaggedUpload.claim(channel: "screen", at: date) {
                 let trigger = (context?.trigger ?? "-") + (context?.detail.map { "/" + $0 } ?? "")
-                FlaggedUpload.send(image, channel: "screen", meta: [
+                var meta: [String: FlaggedUploadValue] = [
                     "raw": .number(rawSexual), "score": .number(sexual), "digest": .number(thresholds.digest),
                     "urgent": .number(thresholds.urgent), "held": .bool(judged.held != nil),
                     "event": .bool(sexualEvent != nil), "still": .bool(recheck), "display": .number(Double(display)),
                     "trigger": .string(trigger), "summary": .string(summary),
                     "switches": .string("\(Self.stage1Switches) \(Self.neutralRule) sv=\(Self.soulairVisionState)"),
-                ])
+                    "head": .string(headStatus),
+                ]
+                if let headDropped {
+                    meta["head_dropped"] = .number(headDropped)
+                }
+                meta.merge(FreepikLook.meta(marqo: signals.marqo, look: head.look, verdict: head.verdict)) { $1 }
+                FlaggedUpload.send(image, channel: "screen", meta: meta)
             }
             if testMode, let score = result.test, let event = episodes.observe(
                 category: "test",
@@ -299,6 +338,80 @@ final class FrameScorer {
         onFinished?()
     }
 
+    /// The head's verdict on this frame (`FreepikHead`), and the look it judged: of the crops Freepik looked at, the one
+    /// the head finds most explicit, so one crop it agrees with keeps the flag. No verdict, which never drops anything,
+    /// without a rule at this level, when a look came without the head's numbers, or when the swimsuit label or the
+    /// add-on counts from a crop Freepik didn't look at. `picture`: the score without listed words.
+    private func judgeHead(result: DetectionResult, label: Double, addOn: [Double]?, picture: Double)
+        -> (look: FreepikLook?, verdict: FreepikHead.Verdict?) {
+        let status = CaptureDefaults.headStatus(safari: false)
+        if status != headStatus {
+            headStatus = status
+            CaptureLog.line("head screen \(status)")
+        }
+        guard let first = freepikLooks.first else { return (nil, nil) }
+        guard let rule = CaptureDefaults.headRule(safari: false) else { return (first, nil) }
+        var peaks: [Int?] = []
+        if CaptureDefaults.suggestiveScore(label) > 0 {
+            peaks.append(NeutralOverrule.peak(result.crops.map(\.swimwear)))
+        }
+        if CaptureDefaults.visionScore(addOn) > 0 {
+            peaks.append(NeutralOverrule.peak(result.crops.map { CaptureDefaults.visionScore($0.soulairVision) }))
+        }
+        for peak in peaks {
+            guard let peak else { return (first, nil) }
+            let crop = result.crops[peak].rect
+            guard freepikLooks.contains(where: { $0.crop == crop }) else { return (first, nil) }
+        }
+        var best: (look: FreepikLook, rungs: [Double])?
+        for look in freepikLooks {
+            guard let rungs = look.rungs else { return (first, nil) }
+            if let current = best, rule.sum(current.rungs) >= rule.sum(rungs) { continue }
+            best = (look: look, rungs: rungs)
+        }
+        guard let best else { return (first, nil) }
+        let cuts = CaptureDefaults.effectiveThresholds
+        let verdict = rule.judge(
+            best.rungs, score: picture, marqo: result.signals.marqo ?? 0, digest: cuts.digest, urgent: cuts.urgent
+        )
+        return (best.look, verdict)
+    }
+
+    /// Settings → Developer → Head under Marqo's floor (off by default): what Freepik and the head would say about a
+    /// capture stage 2 skipped because Marqo stayed under its floor. It answers whether a lower floor with the head
+    /// would catch more without more false alarms. A `head-floor` log line, and an upload (channel `screen-floor`) of
+    /// what would be reported; the capture's own score is untouched.
+    private func lookUnderFloor(at image: CGImage, result: DetectionResult, marqo: Double, mode: String, date: Date) {
+        let floor = CaptureDefaults.defaultStage2ExplicitMarqoFloor
+        guard CaptureDefaults.developerHeadUnderFloor, !backoff, marqo >= floor, let classifier = stage2,
+              classifier.available, classifier.kind == .freepik, let rule = CaptureDefaults.headRule(safari: false),
+              let crop = stage2Crops(for: image, result: result, mode: mode).first else { return }
+        let picture = crop.flatMap { image.cropping(to: $0) } ?? image
+        guard let look = classifier.classify(picture) else { return }
+        statsStage2Runs += 1
+        let cuts = CaptureDefaults.effectiveThresholds
+        let judgedMarqo = result.marqo(on: [crop]) ?? marqo
+        let counted = Stage2Rules.explicit(
+            look.score, marqo: judgedMarqo, floor: floor, urgentNeedsBoth: CaptureDefaults.developerStage2UrgentNeedsBoth,
+            digest: cuts.digest, urgent: cuts.urgent
+        )
+        let verdict = look.rungs.map {
+            rule.judge($0, score: counted.score, marqo: judgedMarqo, digest: cuts.digest, urgent: cuts.urgent)
+        }
+        let line = "score=\(DetectionSignals.format(counted.score)) \(look.logDescription)"
+            + " s2mq=\(DetectionSignals.format(judgedMarqo))\(verdict?.logDescription ?? " head=none")"
+        CaptureLog.line("head-floor \(line)")
+        guard let verdict, verdict.outcome == .keep || verdict.outcome == .bypass,
+              FlaggedUpload.claim(channel: "screen-floor", at: date) else { return }
+        var meta: [String: FlaggedUploadValue] = [
+            "raw": .number(counted.score), "digest": .number(cuts.digest), "urgent": .number(cuts.urgent),
+            "summary": .string(line), "head": .string(CaptureDefaults.headStatus(safari: false)),
+        ]
+        let seen = FreepikLook(crop: crop, verdict: look)
+        meta.merge(FreepikLook.meta(marqo: judgedMarqo, look: seen, verdict: verdict)) { $1 }
+        FlaggedUpload.send(image, channel: "screen-floor", meta: meta)
+    }
+
     /// What decided a frame's score, for the reports: each part of the score
     /// (as `detect` combines them), labelled, and the highest wins. A screen
     /// frame is "screen": iOS can't tell an image from a video in it.
@@ -351,6 +464,7 @@ final class FrameScorer {
     ) -> (note: String, ran: Bool, score: Double?) {
         stage2Suggestive = nil
         stage2Neutral = nil
+        freepikLooks = []
         guard mode != "off" else { return ("", false, nil) }
         let signals = result.signals
         let stage1Image = max(signals.image, signals.swimwear)
@@ -385,6 +499,7 @@ final class FrameScorer {
                classifier.kind.id == Stage2Model.freepik.id {
                 stage2Neutral = []
             }
+            lookUnderFloor(at: image, result: result, marqo: marqo, mode: mode, date: date)
             sexual = fixed(0)
             return (" s2=skipped s2mq=\(DetectionSignals.format(marqo))", false, 0)
         }
@@ -443,6 +558,7 @@ final class FrameScorer {
             for (rect, verdict) in zip(rects, run.each) {
                 if let verdict {
                     neutral.append((crop: rect, neutral: verdict.neutral))
+                    freepikLooks.append(FreepikLook(crop: rect, verdict: verdict))
                 }
             }
             stage2Neutral = neutral
@@ -498,6 +614,7 @@ final class FrameScorer {
                 stage2Runs.append(date)
             }
             statsStage2Runs += 1
+            freepikLooks.append(FreepikLook(crop: crop, verdict: verdict))
             return (neutral: verdict.neutral, detail: verdict.detail)
         }
         let note = judged.looks.isEmpty ? "" : " s2sug=" + judged.looks.joined(separator: "+")
@@ -642,6 +759,12 @@ final class FrameScorer {
             self.statsMilliseconds = 0
             self.statsStage2Runs = 0
         }
+    }
+}
+
+private extension FreepikLook {
+    init(crop: CGRect?, verdict: Stage2Classifier.Verdict) {
+        self.init(crop: crop, scale: [verdict.neutral, verdict.low, verdict.medium, verdict.high], rungs: verdict.rungs)
     }
 }
 

@@ -1162,6 +1162,7 @@ function devStepper(label, key, { min, max, step, unit = "", format, fixed }) {
 }
 
 function pipelineCard() {
+  const s = ui.status;
   const mode = devValue("stage2Mode") || "flags";
   const model = devValue("stage2Model") || "freepik";
   const modeNote = {
@@ -1186,7 +1187,9 @@ function pipelineCard() {
       toggle("Freepik's neutral overrules", devValue("neutralOverrules") !== false, (on) => setDeveloper({ neutralOverrules: on }))) : null,
     mode !== "off" && model === "freepik" && devValue("neutralOverrules") !== false ? devSetting("Freepik's neutral score from which it overrules the add-on. Lower overrules more of its flags; higher, fewer. Default: 0.95.",
       devStepper("Overrules from", "neutralOverrulesFrom", { min: 0.5, max: 1, step: 0.01, fixed: 2 })) : null,
-    devSetting("Writes a log line for every newly scored photo: Marqo's score, the Sunshine vision add-on's three outputs, the skin share, the closer look's verdict when it ran, and the score that counted. Numbers only, never pixels or text; about one line per new photo on screen. Default: off.",
+    mode !== "off" && model === "freepik" ? devSetting(`The head reads what Freepik's closer look saw and says whether it agrees with a flag. Off, it only writes its verdict in the log and the uploads; on, a flag it disagrees with isn't reported (Medium and High). Head: ${s.stats.head || "none"}. Default: off.`,
+      toggle("Head can drop flags", devValue("headVeto") === true, (on) => setDeveloper({ headVeto: on }))) : null,
+    devSetting("Writes a log line for every newly scored photo: Marqo's score, the Sunshine vision add-on's three outputs, the skin share, the closer look's verdict and the head's when they ran, and the score that counted. Numbers only, never pixels or text; about one line per new photo on screen. Default: off.",
       toggle("Log every region", devValue("logRegions") === true, (on) => setDeveloper({ logRegions: on }))),
     mode === "flags" ? devSetting("Marqo's score that sends a photo for a closer look. Lower looks at more photos (more CPU); higher looks at fewer. Default: 0.15.",
       devStepper("Marqo gate", "marqoGate", { min: 0.05, max: 1, step: 0.05, fixed: 2 })) : null,

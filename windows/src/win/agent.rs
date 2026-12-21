@@ -25,6 +25,7 @@ use windows::core::{GUID, HSTRING, PCWSTR, w};
 use crate::core::api::{Api, ApiError};
 use crate::core::confirm;
 use crate::core::crypto::install_id;
+use crate::core::head;
 use crate::core::model::{DeviceInfo, Heartbeat, ServerSettings};
 use crate::core::modelsync::{self, Installed, Outcome};
 use crate::core::queue::{FlushOutcome, SyncQueue, flush};
@@ -301,6 +302,12 @@ impl Agent {
         self.sync_models(api);
     }
 
+    /// The head's file (`core::head`), once the server has given one.
+    pub fn head_path(&self) -> Option<PathBuf> {
+        let st = self.state.lock().unwrap();
+        st.models.get(head::SLOT).map(|i| models_dir().join(&i.file)).filter(|p| p.is_file())
+    }
+
     /// Brings each model up to date from its server slot (`core::modelsync`). The installer's copy is hashed once, so
     /// a server holding the same file costs no download. Skipped on a metered connection, as iOS waits for Wi-Fi.
     fn sync_models(&self, api: &Api) {
@@ -316,11 +323,11 @@ impl Agent {
             let st = self.state.lock().unwrap();
             Kind::stage2(Effective::new(st.tuning.as_ref(), st.thresholds, &st.developer).pipeline.model)
         };
-        for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Mobilenet || chosen == Kind::Mobilenet) {
-            let slot = kind.slot();
+        let kinds = Kind::ALL.into_iter().filter(|k| *k != Kind::Mobilenet || chosen == Kind::Mobilenet);
+        for (kind, slot) in kinds.map(|k| (Some(k), k.slot())).chain([(None, head::SLOT)]) {
             let mut current = self.state.lock().unwrap().models.get(slot).cloned();
             if current.is_none()
-                && let Some(sha256) = modelsync::file_sha256(&kind.bundled())
+                && let Some(sha256) = kind.and_then(|k| modelsync::file_sha256(&k.bundled()))
             {
                 current = Some(Installed { version: "installer".into(), sha256, file: String::new() });
             }
@@ -668,6 +675,7 @@ fn scanner_loop() {
         if models_gen != Some(generation) {
             models_gen = Some(generation);
             scanner.set_model_paths(Kind::ALL.map(|k| a.model_path(k)));
+            scanner.set_head(a.head_path());
         }
         if a.reset_episodes.swap(false, Ordering::Relaxed) {
             scanner.reset_episodes();

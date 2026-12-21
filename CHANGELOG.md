@@ -19,6 +19,28 @@ All dates are 2026. New entries go at the top.
   episode. Safari already reported the lower of its two looks. Files: `Core/Detection/CaptureConfirm.swift`,
   `windows/src/core/confirm.rs` and their tests.
 
+## Every client (next builds, Dec 21): the head, a second opinion on every flag, logged first
+A small network on Freepik's own 768 features (the head, `freepik-head` slot) says how likely a picture is to sit on each
+rung of the content ladder. In evals on stills, dropping the flags it disagrees with removed most false alarms on
+Windows and Android and few on iOS, so it goes out watching first.
+- **Always, where it's installed:** its verdict is logged on every picture Freepik looked at (`head=` the six
+  probabilities, `head-score=`, `head-cut=`, `head-says=keep|drop|bypass|quiet`) and goes with an uploaded flagged
+  capture (`head_rungs`, `head_score`, `head_cut`, `head_says`, and Freepik's and Marqo's own scores). Detection is as before.
+- **Developer → Head can drop flags** (off by default; the tuning's `stage2.headVeto`, `safari.headVeto`): a flag it
+  would drop isn't reported (`dropped=`, `head-dropped`), but is still uploaded when uploads are on. Medium and High only. Never a listed word, never
+  a picture both Freepik's score and Marqo put at Urgent, and never without a verdict (no head, no features, MobileNet,
+  a picture Freepik didn't look at, custom cut-offs).
+- **Developer → Head under Marqo's floor** (iOS and Mac, off by default): where `stage2.skipUnderFloor` skips Freepik,
+  Freepik and the head look anyway from Marqo 0.15 and log what they'd say (`head-floor`; what they'd report is uploaded
+  as channel `screen-floor`). Reports don't change. Windows and Android run Freepik from Marqo 0.15 already.
+- **No app update for a new head:** the file (`scripts/pack-head.py`) carries its version and cuts. The cuts can be moved
+  by the tuning (`stage2.headMedium`, `headHigh`, and the same under `safari`).
+- **Freepik with its features:** the same weights with a second output (`scripts/export-freepik-features-coreml.py`,
+  `windows/scripts/freepik-features-onnx.py`), asked for with `features=1`. The server offers it and the head to
+  developer accounts only for now, so nobody else downloads Freepik again.
+- Code: `Core/Detection/FreepikHead.swift`, `FreepikLook.swift`, `FrameScorer.judgeHead`, the Safari handler's
+  `classify`; `windows/src/core/head.rs`, `Scanner::judge` (Windows and Android). The same test head and numbers on both sides.
+
 ## Every client (next builds, Dec 21): Developer → Upload flagged captures
 The owner missed a false alarm's notification on iOS and had no screenshot to look at. New switch in Settings →
 Developer → Tools, off by default, on iOS, the Mac, Windows and Android: each capture that reaches Concerning (before

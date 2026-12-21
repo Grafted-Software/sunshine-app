@@ -123,6 +123,8 @@ struct DeveloperView: View {
     @State private var reportSending = false
     @State private var reportResult: String?
     @State private var uploadFlagged = CaptureDefaults.developerUploadFlagged
+    @State private var headVeto = CaptureDefaults.developerHeadVeto
+    @State private var headUnderFloor = CaptureDefaults.developerHeadUnderFloor
 
     var body: some View {
         ScrollView {
@@ -177,6 +179,20 @@ struct DeveloperView: View {
                     CaptureDefaults.developerUploadFlagged = value
                 }
             note("Sends each capture that reaches Concerning, from the screen or Safari, with its scores to your server's private store, for checking false alarms. At most one every 10 seconds. Only developer accounts.")
+            Toggle("Head can drop flags", isOn: $headVeto).tint(Theme.sage)
+                .onChange(of: headVeto) { _, value in
+                    if value != CaptureDefaults.developerHeadVeto {
+                        CaptureDefaults.developerHeadVeto = value
+                    }
+                }
+            note("The head reads what Freepik saw and says whether it agrees with a flag. Off, it only writes its verdict in the log and the uploads; on, a flag it disagrees with isn't reported, from the screen or Safari (Medium and High). Head: \(CaptureDefaults.headStatus(safari: false)). Default: off.")
+            Toggle("Head under Marqo's floor", isOn: $headUnderFloor).tint(Theme.sage)
+                .onChange(of: headUnderFloor) { _, value in
+                    if value != CaptureDefaults.developerHeadUnderFloor {
+                        CaptureDefaults.developerHeadUnderFloor = value
+                    }
+                }
+            note("Where Marqo is under its floor and the closer look is skipped, Freepik and the head look anyway from Marqo 0.15, only for the log and the uploads. Reports don't change. More battery. Default: off.")
             note("Puts Sunshine Shield up now as a test: it covers every screen and mutes the sound, and nothing goes on your report. Test mode's dog raises it the same way when Sunshine Shield is on.")
             Button("Raise Sunshine Shield now") {
                 CaptureLog.line("developer-shield-test")

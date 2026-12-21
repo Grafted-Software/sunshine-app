@@ -12,6 +12,7 @@ import Vision
 // shown but scores keyed by a hash of the image's bytes.
 //
 // Usage: BlindEval --list <list.tsv> --models <dir> --out <results.jsonl> [--table <table.md>] [--safari-only]
+//   [--features <file>] [--resume] [--feature-check <png>]  (README: Features, Resume)
 // <dir> holds what `scripts/blind-eval-ios.py fetch` wrote: tuning-ios.json and <name>.mlpackage per model.
 // `--safari-only` scores only the Safari layout (workflow `ios-blind-eval-safari`): no stage 2 models are needed.
 
@@ -83,6 +84,13 @@ if FileManager.default.fileExists(atPath: visionPackage.path) {
     print("soulair-vision: none in the models folder; scored without it")
 }
 let hasVision = SoulairVisionModel.overrideURL != nil
+// Eval only: Freepik's pooled features (`scripts/export-freepik-features-coreml.py`, same weights as the shipped model)
+// for every crop stage 2 scores, written as numbers to `--features` (never images). Without the model, none.
+let resuming = CommandLine.arguments.contains("--resume")
+let features = FeatureRecorder(modelsDirectory: modelsDirectory, outPath: argument("--features"), resume: resuming)
+if let features {
+    print("features: \(features.status)")
+}
 
 // Screen share and Safari, each at the app's defaults (Settings → Developer → Screen share and Safari). Safari's closer
 // look (Freepik, `safari.closerLook`, on by default since 1.7.6) and its neutral rule are modelled in `safariScore`
@@ -501,6 +509,14 @@ struct Cell {
 
 // MARK: - Run
 
+// `--feature-check <png>`: the picture's reference-path features as JSON on stdout, then exit (the export's check).
+if let checkPath = argument("--feature-check") {
+    guard let features, let data = FileManager.default.contents(atPath: checkPath), let image = decode(data),
+          let input = referenceInput(image), let values = features.features(input) else { fail("feature check: no model or picture") }
+    print("FEATURES " + values.map { String($0) }.joined(separator: ","))
+    exit(0)
+}
+
 guard let listText = try? String(contentsOfFile: listPath, encoding: .utf8) else { fail("can't read \(listPath)") }
 let entries: [(label: String, url: URL)] = listText.split(whereSeparator: \.isNewline).compactMap { line -> (label: String, url: URL)? in
     let parts = line.split(separator: "\t", maxSplits: 1)
@@ -515,8 +531,33 @@ for label in unknown.sorted() {
     print("skipping unknown class folder (\(label))")
 }
 
-FileManager.default.createFile(atPath: outPath, contents: nil)
+// `--resume` (a stopped run, started again with the same list): `<out>.progress` says how many list entries are done
+// and how long the results and features files were then; both are cut back to that and the run carries on after it.
+// The table then covers only the entries scored since the restart; the results file holds them all.
+struct Progress: Codable {
+    var entries: Int
+    var next: Int
+    var bytes: UInt64
+    var rows: Int
+    var done: Int
+    var missing: Int
+    var undecodable: Int
+}
+let progressPath = outPath + ".progress"
+var progress = Progress(entries: entries.count, next: 0, bytes: 0, rows: 0, done: 0, missing: 0, undecodable: 0)
+if resuming, let data = FileManager.default.contents(atPath: progressPath),
+   let saved = try? JSONDecoder().decode(Progress.self, from: data), saved.entries == entries.count,
+   FileManager.default.fileExists(atPath: outPath) {
+    progress = saved
+    print("resuming after \(saved.next) of \(entries.count) list entries")
+} else {
+    FileManager.default.createFile(atPath: outPath, contents: nil)
+    if resuming { print("nothing to resume: starting from the first entry") }
+}
 guard let out = FileHandle(forWritingAtPath: outPath) else { fail("can't write \(outPath)") }
+try? out.truncate(atOffset: progress.bytes)
+try? out.seekToEnd()
+features?.resume(rows: progress.rows)
 
 func round4(_ value: Double) -> Double {
     (value * 10_000).rounded() / 10_000
@@ -524,9 +565,9 @@ func round4(_ value: Double) -> Double {
 
 /// Row ("label | variant | model") → level → counts.
 var cells: [String: [String: Cell]] = [:]
-var done = 0
-var missing = 0
-var undecodable = 0
+var done = progress.done
+var missing = progress.missing
+var undecodable = progress.undecodable
 let started = Date()
 
 /// Writes one record and counts its tiers under `row`.
@@ -579,8 +620,19 @@ func stage1Fields(_ signals: DetectionSignals) -> [String: Any] {
     return fields
 }
 
-for entry in entries where !unknown.contains(entry.label) {
+for (index, entry) in entries.enumerated() where index >= progress.next && !unknown.contains(entry.label) {
     autoreleasepool {
+        defer {
+            progress.next = index + 1
+            progress.bytes = (try? out.offsetInFile) ?? progress.bytes
+            progress.rows = features?.count ?? 0
+            progress.done = done
+            progress.missing = missing
+            progress.undecodable = undecodable
+            if let data = try? JSONEncoder().encode(progress) {
+                try? data.write(to: URL(fileURLWithPath: progressPath), options: .atomic)
+            }
+        }
         guard let data = fetch(entry.url) else {
             missing += 1
             return
@@ -590,6 +642,8 @@ for entry in entries where !unknown.contains(entry.label) {
             undecodable += 1
             return
         }
+        // The picture's own features through the reference preprocessing (`FeatureRecorder.referenceInput`), once.
+        let picture = features.map { $0.record(referenceInput(image)) }
         for (variant, frame) in safariOnly ? [] : variants(image) {
             let result = detector.analyze(frame, testMode: false, options: options)
             for classifier in classifiers {
@@ -609,11 +663,22 @@ for entry in entries where !unknown.contains(entry.label) {
                     // Freepik's P(neutral) on the label's and the add-on's peak crops, per level (-1: no look).
                     record["ovn"] = neutralSeen.mapValues { $0.map(round4) }
                 }
+                if let features, classifier.kind.id == Stage2Model.freepik.id {
+                    // The crops stage 2 scored (`stage2Crops`), in order; the whole frame when it didn't run ("fxw").
+                    let rects = verdict == nil ? [nil] : stage2Crops(frame, result)
+                    record["fx"] = rects.map { rect in features.record(rect.flatMap { frame.cropping(to: $0) } ?? frame) }
+                    if verdict == nil {
+                        record["fxw"] = true
+                    }
+                    if let picture { record["pf"] = picture }
+                }
                 keep(record, row: "\(entry.label) | \(variant) | \(classifier.kind.title)", label: entry.label, tiers: tiers)
             }
         }
         // Safari: the image downsampled as its handler does, then its closer look (`safariScore`).
         if let small = safariImage(data) {
+            // The image Safari's closer look sees, whether or not it looked (`s2` says when it did).
+            let safariFeature = features.map { $0.record(small) }
             let result = detector.analyze(small, testMode: false, options: safariOptions)
             let (tiers, scores, explicit, verdict) = safariScore(small, result, freepik: safariFreepik)
             var record = stage1Fields(result.signals)
@@ -627,6 +692,8 @@ for entry in entries where !unknown.contains(entry.label) {
             if let verdict {
                 record["s2"] = [verdict.neutral, verdict.low, verdict.medium, verdict.high].map(round4)
             }
+            if let safariFeature { record["fx"] = [safariFeature] }
+            if let picture { record["pf"] = picture }
             keep(record, row: "\(entry.label) | safari | \(safariStage2)", label: entry.label, tiers: tiers)
             // The same image with tiles off (the server's `safari.tiles: false`): every model sees the whole image
             // only. Its own variant, so one run shows what the tiles add on each class, the explicit tier included.
@@ -647,6 +714,8 @@ for entry in entries where !unknown.contains(entry.label) {
                     wholeRecord["s2"] = [wholeVerdict.neutral, wholeVerdict.low, wholeVerdict.medium, wholeVerdict.high]
                         .map(round4)
                 }
+                if let safariFeature { wholeRecord["fx"] = [safariFeature] }
+                if let picture { wholeRecord["pf"] = picture }
                 keep(
                     wholeRecord, row: "\(entry.label) | safari, tiles off | \(safariStage2)", label: entry.label,
                     tiers: wholeTiers
@@ -660,6 +729,7 @@ for entry in entries where !unknown.contains(entry.label) {
     }
 }
 try? out.close()
+features?.close()
 print("done: \(done) images scored in \(Int(Date().timeIntervalSince(started))) s, \(missing) couldn't be fetched,"
     + " \(undecodable) couldn't be decoded")
 

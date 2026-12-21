@@ -33,7 +33,16 @@ public struct CGBitmapInfo: OptionSet {
 }
 public enum CGInterpolationQuality: Int32 { case `default`, none, low, medium, high }
 
+public enum CGColorRenderingIntent: Int32 { case defaultIntent }
+public final class CGDataProvider {
+    public init?(data: CFData) {}
+}
+
 public final class CGImage {
+    init() {}
+    public init?(width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, space: CGColorSpace,
+                 bitmapInfo: CGBitmapInfo, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?,
+                 shouldInterpolate: Bool, intent: CGColorRenderingIntent) {}
     public var width: Int { 0 }
     public var height: Int { 0 }
     public func cropping(to rect: CGRect) -> CGImage? { nil }

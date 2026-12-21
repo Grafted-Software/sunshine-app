@@ -417,8 +417,11 @@ final class SunshineAPI {
         _ = try await send("POST", "v1/dev/captures", body: try encode(capture))
     }
 
+    /// `features=1`: this app can run the Freepik that also outputs its features (`FreepikHead`). A server without
+    /// one answers as before.
     func model(_ model: Stage2Model) async throws -> ModelDescriptor {
-        try await call("GET", "v1/model?slot=\(model.serverSlot)")
+        let features = model == .freepik ? "&features=1" : ""
+        return try await call("GET", "v1/model?slot=\(model.serverSlot)\(features)")
     }
 
     /// A GET with the device token, for a download task on another session.

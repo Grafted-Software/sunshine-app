@@ -40,6 +40,8 @@ final class SafariStage2 {
         let medium: Double
         let high: Double
         let milliseconds: Int
+        /// The head's six probabilities (`FreepikHead`); nil without a head or its features.
+        let rungs: [Double]?
 
         /// The explicit score that replaces the image models' (the low class
         /// is logged only; `neutral` can overrule the suggestive signals, 1.7.6).
@@ -141,9 +143,10 @@ final class SafariStage2 {
         let milliseconds = Int(Date().timeIntervalSince(started) * 1000)
         let classes = FreepikModel.definition.classes
         var scale: [String: Double] = [:]
-        for observation in request.results?.compactMap({ $0 as? VNClassificationObservation }) ?? [] {
-            if let target = classes[observation.identifier] {
-                scale[target, default: 0] += Double(observation.confidence)
+        let output = Stage2Output.read(request.results ?? [])
+        for (label, probability) in output.probabilities {
+            if let target = classes[label] {
+                scale[target, default: 0] += probability
             }
         }
         guard !scale.isEmpty else {
@@ -153,7 +156,7 @@ final class SafariStage2 {
         return Verdict(
             neutral: scale["neutral"] ?? 0, low: scale["low"] ?? 0,
             medium: scale["medium"] ?? 0, high: scale["high"] ?? 0,
-            milliseconds: milliseconds
+            milliseconds: milliseconds, rungs: output.features.flatMap { FreepikHeadFile.current()?.rungs($0) }
         )
     }
 
