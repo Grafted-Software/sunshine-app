@@ -36,6 +36,17 @@ explicit score before the suggestive signal, the add-on's outputs, and each leve
 `ios-vision-compare.md`. The sets, the classes and what each level should do are in
 `windows/scripts/eval-sets/README.md`.
 
+**Features (eval only).** With `FreepikFeatures.mlpackage` in the models folder (`scripts/export-freepik-features-coreml.py`:
+the shipped Freepik model's weights, with its 768 pooled features as a second output) and `--features <file>`, BlindEval
+writes those features as float16 rows to the file (numbers only, never an image) for every crop screen share's stage 2
+scores (`fx` in the Freepik records: row numbers, in `stage2Crops` order), for the image Safari's closer look sees (`fx`
+in the Safari records, whether or not it looked) and for the whole picture through a reference preprocessing (`pf`:
+672 px, 2x2 averaging, a 384 squash, then 448; `referenceInput`). `--feature-check <png>` prints one picture's
+reference-path features and exits. The features change no score.
+
+**Resume.** `--resume` carries on a stopped run with the same list: `<out>.progress` records the list entries done and
+the results' and features' lengths then; both files are cut back to that and scoring goes on from the next entry.
+
 What it doesn't model:
 - "Urgent needs two captures" and "review needs two captures": a still image is captured again, so they're met.
 - Thermal backoff.
