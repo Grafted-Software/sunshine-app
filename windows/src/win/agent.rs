@@ -681,8 +681,12 @@ fn scanner_loop() {
             }
             test_was = Some(test_mode);
         }
-        let tick = scanner.tick(&effective, test_mode);
+        scanner.keep_frames = developer.upload_flagged;
+        let mut tick = scanner.tick(&effective, test_mode);
         let recheck = tick.recheck;
+        if !tick.shots.is_empty() {
+            upload_shots(std::mem::take(&mut tick.shots), std::mem::take(&mut tick.shot_meta));
+        }
         // Sunshine Shield goes up on the first sight at urgent, before the second look, unless it was closed within the
         // tuning's window (the owner, Dec 17).
         let now = now_ms();
@@ -763,6 +767,33 @@ fn scanner_loop() {
             WaitForMultipleObjects(&[timer, wake], false, wait);
         }
     }
+}
+
+/// Settings → Developer → Upload flagged captures (`core::flagged`): each screen of a flagged scan, as a JPEG with its
+/// scores, off the scan thread. The server takes them only from a developer account; a failure is logged and dropped.
+fn upload_shots(shots: Vec<crate::core::screen::Frame>, meta: serde_json::Map<String, serde_json::Value>) {
+    std::thread::spawn(move || {
+        let a = agent();
+        let Some((base, token)) = a.creds() else { return };
+        let api = Api { base: &base, token: Some(&token), transport: &a.http };
+        let version = a.state.lock().unwrap().tuning.as_ref().and_then(|t| t.version.clone());
+        for (i, frame) in shots.iter().enumerate() {
+            let Some(jpeg) = crate::core::flagged::jpeg(frame) else {
+                log::line("flagged-upload-skipped encode");
+                continue;
+            };
+            let mut m = meta.clone();
+            m.insert("taken_at".into(), iso(now_ms()).into());
+            m.insert("app_version".into(), env!("CARGO_PKG_VERSION").into());
+            m.insert("tuning".into(), version.clone().unwrap_or_else(|| "-".into()).into());
+            m.insert("display".into(), i.into());
+            let body = crate::core::flagged::body("windows", "screen", &jpeg, m);
+            match api.upload_flagged(&body) {
+                Ok(()) => log::line(format!("flagged-upload-ok bytes={}", jpeg.len())),
+                Err(e) => log::line(format!("flagged-upload-failed {e:?}")),
+            }
+        }
+    });
 }
 
 /// The scan thread's `stats` line, once a minute while scanning (as iOS logs one while frames are classified).

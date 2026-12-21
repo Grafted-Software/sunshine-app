@@ -224,7 +224,7 @@ actor SafariChecker {
                         warning = Self.stronger(warning, entry.warning)
                         continue
                     }
-                    guard let data = await fetch(url), let scores = await classify(data, kind: "image") else { continue }
+                    guard let data = await fetch(url), let scores = await classify(data, kind: "image", source: url.absoluteString) else { continue }
                     let judged = judge(scores, key: "u" + Self.key(url), url: url, host: message.host)
                     if let found = judged.warning {
                         rememberWarning(found, forKey: Self.key(url))
@@ -247,7 +247,7 @@ actor SafariChecker {
                 }
             }
         case "frame":
-            if let data = message.frame, let scores = await classify(data, kind: "frame") {
+            if let data = message.frame, let scores = await classify(data, kind: "frame", source: message.host) {
                 // Without an id (an older content.js), a frame can't get a second look.
                 let key = message.video.isEmpty ? nil : "v" + message.host + " " + message.video
                 let judged = judge(scores, key: key, url: nil, host: message.host)
@@ -376,8 +376,9 @@ actor SafariChecker {
     }
 
     /// One image's scores, logged with where it came from (`kind=image|frame`);
-    /// nil when it can't be decoded.
-    private func classify(_ data: Data, kind: String) async -> Scores? {
+    /// nil when it can't be decoded. `source`: the image's address or the video's host, sent
+    /// only with Settings → Developer → Upload flagged captures (`FlaggedUpload`), never logged.
+    private func classify(_ data: Data, kind: String, source: String) async -> Scores? {
         // Reserve the next free second before waiting, so concurrent messages queue up.
         let slot = max(Date(), nextSlot)
         nextSlot = slot.addingTimeInterval(Self.classificationSpacing)
@@ -490,6 +491,21 @@ actor SafariChecker {
             counted, labelSupport: labelSupport, addOn: addOn, options: options, kind: kind,
             twoModels: closer?.decided == true, overruled: overruled
         )
+        // Settings → Developer → Upload flagged captures (off by default; developer accounts only): the picture as
+        // it was scored, before the second look, with its scores and where it came from.
+        let digest = CaptureDefaults.effectiveThresholds.digest
+        let channel = "safari-" + kind
+        if sexual.isFinite, sexual >= digest, FlaggedUpload.claim(channel: channel) {
+            var trigger = context?.trigger ?? "-"
+            if let detail = context?.detail {
+                trigger += "/" + detail
+            }
+            FlaggedUpload.send(image, channel: channel, meta: [
+                "raw": .number(sexual), "digest": .number(digest),
+                "urgent": .number(CaptureDefaults.effectiveThresholds.urgent),
+                "trigger": .string(trigger), "summary": .string(summary), "source": .string(String(source.prefix(2000))),
+            ])
+        }
         return Scores(sexual: sexual, test: result.test, context: context, support: counted.image)
     }
 

@@ -412,6 +412,11 @@ final class SunshineAPI {
     /// 404 (`APIError.http(404, "no_model")`) when the server offers none.
     /// A server older than model slots ignores `slot` and answers with Freepik;
     /// `Stage2ModelStore` checks the name.
+    /// Settings → Developer → Upload flagged captures (`FlaggedUpload`). 403 for any account but a developer's.
+    func uploadFlagged(_ capture: FlaggedCapture) async throws {
+        _ = try await send("POST", "v1/dev/captures", body: try encode(capture))
+    }
+
     func model(_ model: Stage2Model) async throws -> ModelDescriptor {
         try await call("GET", "v1/model?slot=\(model.serverSlot)")
     }

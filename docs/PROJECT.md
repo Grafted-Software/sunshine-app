@@ -3,7 +3,9 @@
 Sunshine (Sunshine Accountability in full; called Soulair from Oct to Nov 16, 2026; the old domain and some identifiers keep that name) is a not-for-profit accountability app for Christian ministry use. It looks for sexual content on the phone. When it finds some, it tells the user's accountability partners by email.
 
 The priorities, in order:
-1. **Privacy.** Screenshots and page content never leave the phone. Only labels do.
+1. **Privacy.** Screenshots and page content never leave the phone. Only labels do. (The one exception is the owner's
+   own debugging: Settings → Developer → Upload flagged captures, off by default, which the server accepts only from
+   accounts in its `DEVELOPER_EMAILS`.)
 2. **Low friction.** One-tap start, and blocked apps enforce sharing.
 3. **Person-to-person accountability.** Partners get emails, a regular digest plus an immediate note for serious events. The product is not a dashboard.
 4. **Cheap to run.** A managed tier that's free to users, or self-hosting with Docker.

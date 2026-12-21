@@ -76,7 +76,11 @@ pub fn handle(method: &str, full_path: &str, body: Option<Value>) -> Response {
         ("PUT", "/local/developer") if dev_build() => set_developer(a, &body),
         ("POST", "/local/developer/reset-tuning") if dev_build() => {
             let mut st = a.state.lock().unwrap();
-            st.developer = Developer { metered_downloads: st.developer.metered_downloads, ..Default::default() };
+            st.developer = Developer {
+                metered_downloads: st.developer.metered_downloads,
+                upload_flagged: st.developer.upload_flagged,
+                ..Default::default()
+            };
             a.save_state(&st);
             log::line("developer-reset-tuning");
             Response::ok(json!({}))

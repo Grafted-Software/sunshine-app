@@ -228,6 +228,18 @@ final class FrameScorer {
                         + " \(thresholds.logDescription) event=\(sexualEvent == nil ? 0 : 1)\(urgentNote)"
                 )
             }
+            // Settings → Developer → Upload flagged captures (off by default; developer accounts only): this capture
+            // and its scores, held or not, so a false alarm can be looked at later (`FlaggedUpload`).
+            if rawSexual >= thresholds.digest, FlaggedUpload.claim(channel: "screen", at: date) {
+                let trigger = (context?.trigger ?? "-") + (context?.detail.map { "/" + $0 } ?? "")
+                FlaggedUpload.send(image, channel: "screen", meta: [
+                    "raw": .number(rawSexual), "score": .number(sexual), "digest": .number(thresholds.digest),
+                    "urgent": .number(thresholds.urgent), "held": .bool(judged.held != nil),
+                    "event": .bool(sexualEvent != nil), "still": .bool(recheck), "display": .number(Double(display)),
+                    "trigger": .string(trigger), "summary": .string(summary),
+                    "switches": .string("\(Self.stage1Switches) \(Self.neutralRule) sv=\(Self.soulairVisionState)"),
+                ])
+            }
             if testMode, let score = result.test, let event = episodes.observe(
                 category: "test",
                 score: score,
