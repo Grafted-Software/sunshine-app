@@ -92,7 +92,8 @@ enum CaptureDefaults {
             CaptureDefaultsKeys.developerKeywordsNeedSupport, CaptureDefaultsKeys.developerStage2ExplicitNeedsMarqo,
             CaptureDefaultsKeys.developerStage2UrgentNeedsBoth, CaptureDefaultsKeys.developerStage2LowCounts,
             CaptureDefaultsKeys.developerStage2SkipUnderFloor, CaptureDefaultsKeys.developerStage1NeuralEngineOnly,
-            CaptureDefaultsKeys.developerUploadFlagged,
+            CaptureDefaultsKeys.developerUploadFlagged, CaptureDefaultsKeys.developerHeadVeto,
+            CaptureDefaultsKeys.developerHeadUnderFloor,
             CaptureDefaultsKeys.remoteTuningData, CaptureDefaultsKeys.remoteTuningETag,
             CaptureDefaultsKeys.remoteTuningSyncedAt,
         ]
@@ -732,6 +733,50 @@ enum CaptureDefaults {
         set { setLogged(newValue, CaptureDefaultsKeys.developerUploadFlagged, "developer-upload-flagged") }
     }
 
+    /// Settings → Developer → Head can drop flags (Dec 21, 2026; off by default): the head's verdict
+    /// (`FreepikHead`) drops a flag it disagrees with, on screen share and in Safari. Off, it is only
+    /// logged. The tuning's `stage2.headVeto` and `safari.headVeto`; set here, it covers both.
+    static var developerHeadVeto: Bool {
+        get { headVeto(safari: false) }
+        set { setLogged(newValue, CaptureDefaultsKeys.developerHeadVeto, "developer-head-veto") }
+    }
+
+    static func headVeto(safari: Bool) -> Bool {
+        let tuned = safari ? remoteTuning.safari?.headVeto : remoteTuning.stage2?.headVeto
+        return bool(CaptureDefaultsKeys.developerHeadVeto) ?? tuned ?? false
+    }
+
+    /// Settings → Developer → Head under Marqo's floor (Dec 21, 2026; off by default, not tuning): on
+    /// captures where `developerStage2SkipUnderFloor` skips stage 2, Freepik and the head still look from
+    /// Marqo 0.15, only to log what they would say. Screen share on iOS and the Mac.
+    static var developerHeadUnderFloor: Bool {
+        get { bool(CaptureDefaultsKeys.developerHeadUnderFloor) ?? false }
+        set { setLogged(newValue, CaptureDefaultsKeys.developerHeadUnderFloor, "developer-head-under-floor") }
+    }
+
+    /// The installed head's rule at the level in force, with the tuning's cut over the file's. Nil
+    /// without a head, on Low, and on custom cut-offs, where the head has none.
+    static func headRule(safari: Bool) -> FreepikHead.LevelRule? {
+        guard developerThresholds == nil, let level = thresholds.level, level != .low,
+              let head = FreepikHeadFile.current() else { return nil }
+        let tuning = remoteTuning
+        let tuned = safari
+            ? (medium: tuning.safari?.headMedium, high: tuning.safari?.headHigh)
+            : (medium: tuning.stage2?.headMedium, high: tuning.stage2?.headHigh)
+        var rule = level == .medium ? head.medium : head.high
+        if let cut = level == .medium ? tuned.medium : tuned.high {
+            rule?.cut = cut
+        }
+        return rule
+    }
+
+    /// For the log and the uploads, as Windows writes it: `v2 cut=0.219 veto=0`, `none` without a head.
+    static func headStatus(safari: Bool) -> String {
+        guard let head = FreepikHeadFile.current() else { return "none" }
+        guard let rule = headRule(safari: safari) else { return "\(head.version) no rule at this level" }
+        return "\(head.version) cut=\(FreepikHead.format(rule.cut)) veto=\(headVeto(safari: safari) ? 1 : 0)"
+    }
+
     /// Stage 2's explicit score (Freepik's medium + high) as it counts on screen share,
     /// and a log note (`Stage2Rules.explicit`, with tests): nothing when Marqo on the crop
     /// it judged is under the floor (1.7.9, field testing: Freepik alone at 0.60–0.77 on a
@@ -900,6 +945,7 @@ enum CaptureDefaults {
             CaptureDefaultsKeys.developerKeywordsNeedSupport, CaptureDefaultsKeys.developerStage2ExplicitNeedsMarqo,
             CaptureDefaultsKeys.developerStage2UrgentNeedsBoth, CaptureDefaultsKeys.developerStage2LowCounts,
             CaptureDefaultsKeys.developerStage2SkipUnderFloor, CaptureDefaultsKeys.developerStage1NeuralEngineOnly,
+            CaptureDefaultsKeys.developerHeadVeto, CaptureDefaultsKeys.developerHeadUnderFloor,
         ]
         for key in keys {
             defaults.removeObject(forKey: key)

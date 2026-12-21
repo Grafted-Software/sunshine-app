@@ -40,7 +40,7 @@ final class Stage2ModelStore: NSObject, URLSessionDownloadDelegate {
     /// own folder.
     static func installedModelURL(_ model: Stage2Model) -> URL? {
         guard let version = CaptureDefaults.stage2ModelVersion(model) else { return nil }
-        let name = "\(model.modelName)-\(version).mlmodelc"
+        let name = model == .freepikHead ? FreepikHeadFile.name(version) : "\(model.modelName)-\(version).mlmodelc"
         for directory in modelsDirectories(for: model) {
             let url = directory.appendingPathComponent(name, isDirectory: true)
             if FileManager.default.fileExists(atPath: url.path) {
@@ -50,12 +50,12 @@ final class Stage2ModelStore: NSObject, URLSessionDownloadDelegate {
         return nil
     }
 
-    /// The soulair-vision add-on and, since Nov 10, Freepik go in the App
-    /// Group, where the Safari handler can read them (Freepik for Safari's
+    /// The soulair-vision add-on, since Nov 10 Freepik, and its head go in the
+    /// App Group, where the Safari handler can read them (Freepik for Safari's
     /// closer look, `FreepikModel`); the other stage 2 models stay in the
     /// app's own folder.
     private static func modelsDirectory(for model: Stage2Model) -> URL {
-        if model == .soulairVision || model == .freepik, let shared = SoulairVisionModel.directory() {
+        if model == .soulairVision || model == .freepik || model == .freepikHead, let shared = SoulairVisionModel.directory() {
             return shared
         }
         return modelsDirectory()
@@ -145,6 +145,10 @@ final class Stage2ModelStore: NSObject, URLSessionDownloadDelegate {
         if CaptureDefaults.developerSafariCloserLook, screenShare != FreepikModel.definition {
             Task { await update(FreepikModel.definition, using: api) }
         }
+        // The head reads what either one's Freepik sees.
+        if CaptureDefaults.developerSafariCloserLook || screenShare == .freepik {
+            Task { await update(.freepikHead, using: api) }
+        }
         guard let screenShare else { return }
         Task { await update(screenShare, using: api) }
     }
@@ -211,11 +215,14 @@ final class Stage2ModelStore: NSObject, URLSessionDownloadDelegate {
     }
 
     /// The model a download task is for; tasks from before there were two
-    /// models carry no description and are Freepik's. The add-on isn't a
-    /// stage 2 choice, so `Stage2Model(rawValue:)` doesn't know it.
+    /// models carry no description and are Freepik's. The add-on and the head
+    /// aren't stage 2 choices, so `Stage2Model(rawValue:)` doesn't know them.
     private static func model(of task: URLSessionTask) -> Stage2Model {
         if task.taskDescription == Stage2Model.soulairVision.id {
             return .soulairVision
+        }
+        if task.taskDescription == Stage2Model.freepikHead.id {
+            return .freepikHead
         }
         return task.taskDescription.flatMap(Stage2Model.init(rawValue:)) ?? .freepik
     }
@@ -284,6 +291,10 @@ final class Stage2ModelStore: NSObject, URLSessionDownloadDelegate {
             guard digest == descriptor.sha256.lowercased() else {
                 throw StoreError.checksum
             }
+            if model == .freepikHead {
+                try installHead(bundle, descriptor: descriptor)
+                return
+            }
             note("unpacking", model)
             let package = try Self.unpack(bundle: bundle, name: descriptor.name)
             defer { try? FileManager.default.removeItem(at: package) }
@@ -313,6 +324,20 @@ final class Stage2ModelStore: NSObject, URLSessionDownloadDelegate {
         } catch {
             note("failed: \(error.localizedDescription)", model)
         }
+    }
+
+    /// The head is a file of numbers, not a model bundle: read once to check it, then kept as it came.
+    private func installHead(_ file: URL, descriptor: ModelDescriptor) throws {
+        let model = Stage2Model.freepikHead
+        let data = try Data(contentsOf: file)
+        guard FreepikHead(data: data) != nil else { throw StoreError.format }
+        let destination = Self.modelsDirectory(for: model).appendingPathComponent(FreepikHeadFile.name(descriptor.version))
+        try data.write(to: destination, options: .atomic)
+        for item in Self.installedItems(of: model) where item.lastPathComponent != destination.lastPathComponent {
+            try? FileManager.default.removeItem(at: item)
+        }
+        CaptureDefaults.setStage2ModelVersion(descriptor.version, model)
+        note("ready \(descriptor.name) \(descriptor.version)", model)
     }
 
     private enum StoreError: Error {

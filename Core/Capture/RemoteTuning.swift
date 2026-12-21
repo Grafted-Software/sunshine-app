@@ -38,6 +38,12 @@ struct RemoteTuning: Codable, Equatable {
         /// for nothing there (`Stage2Rules.explicit`). On by default; iOS and Mac. A field of its
         /// own, not a new `mode`, because builds before it read an unknown mode as "flags".
         var skipUnderFloor: Bool?
+        /// Dec 21, 2026: the head's verdict (`FreepikHead`) drops screen share flags it disagrees with. Off by default;
+        /// its verdict is logged either way. Windows and Android read all three.
+        var headVeto: Bool?
+        /// 0 to 1: the head's cut at Medium and at High, in place of the head file's own.
+        var headMedium: Double?
+        var headHigh: Double?
     }
 
     struct Stage1: Codable, Equatable {
@@ -99,6 +105,10 @@ struct RemoteTuning: Codable, Equatable {
         var closerLookLogUnder: Bool?
         /// 1.7.10: days an image Safari reported isn't reported again (7; 0 off, at most 60).
         var reportedImageDays: Double?
+        /// Dec 21, 2026: the head on Safari's images, as `stage2.headVeto`, `headMedium` and `headHigh` for screen share.
+        var headVeto: Bool?
+        var headMedium: Double?
+        var headHigh: Double?
     }
 
     /// One sensitivity level's cut-offs. The user's level is still chosen by
@@ -214,6 +224,8 @@ struct RemoteTuning: Codable, Equatable {
             stage2.suggestiveWeight = unit(stage2.suggestiveWeight)
             stage2.neutralOverrulesFrom = unit(stage2.neutralOverrulesFrom)
             stage2.explicitMarqoFloor = unit(stage2.explicitMarqoFloor)
+            stage2.headMedium = unit(stage2.headMedium)
+            stage2.headHigh = unit(stage2.headHigh)
             tuning.stage2 = stage2
         }
         // Each nested value is copied out, fixed and put back: assigning through
@@ -229,6 +241,8 @@ struct RemoteTuning: Codable, Equatable {
             safari.explicit = safari.explicit.flatMap { ExplicitScore(rawValue: $0) == nil ? nil : $0 }
             safari.closerLookGate = unit(safari.closerLookGate)
             safari.neutralOverrulesFrom = unit(safari.neutralOverrulesFrom)
+            safari.headMedium = unit(safari.headMedium)
+            safari.headHigh = unit(safari.headHigh)
             safari.closerLookUnits = safari.closerLookUnits.flatMap { Self.closerLookUnits.contains($0) ? $0 : nil }
             safari.reportedImageDays = safari.reportedImageDays.flatMap { $0.isFinite && (0...60).contains($0) ? $0 : nil }
             tuning.safari = safari

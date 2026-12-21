@@ -10,6 +10,7 @@ pub mod dhash;
 pub mod episodes;
 pub mod evalset;
 pub mod flagged;
+pub mod head;
 pub mod image;
 pub mod kind;
 pub mod model;

@@ -32,6 +32,9 @@ final class Stage2Classifier {
         let milliseconds: Int
         /// `CaptureDefaults.developerSuggestiveWeight` at the time of the run.
         let suggestiveWeight: Double
+        /// The head's six probabilities on this crop (`FreepikHead`); nil without a head, or without the
+        /// features it reads (MobileNet, a Freepik that doesn't output them).
+        let rungs: [Double]?
         /// The model's own classes for the log: `n/l/m/h` for Freepik,
         /// `mn:n/d/s/p/he` for MobileNet.
         let detail: String
@@ -183,10 +186,9 @@ final class Stage2Classifier {
             return nil
         }
         let milliseconds = Int(Date().timeIntervalSince(started) * 1000)
-        var probabilities: [String: Double] = [:]
-        for observation in request.results?.compactMap({ $0 as? VNClassificationObservation }) ?? [] {
-            probabilities[observation.identifier] = Double(observation.confidence)
-        }
+        let output = Stage2Output.read(request.results ?? [])
+        let probabilities = output.probabilities
+        let rungs = kind == .freepik ? output.features.flatMap { FreepikHeadFile.current()?.rungs($0) } : nil
         // The model's labels onto Freepik's scale, as its definition maps them.
         var scale: [String: Double] = [:]
         for (label, probability) in probabilities {
@@ -210,7 +212,7 @@ final class Stage2Classifier {
             neutral: scale["neutral"] ?? 0, low: scale["low"] ?? 0,
             medium: scale["medium"] ?? 0, high: scale["high"] ?? 0,
             milliseconds: milliseconds, suggestiveWeight: CaptureDefaults.developerSuggestiveWeight,
-            detail: detail
+            rungs: rungs, detail: detail
         )
     }
 }

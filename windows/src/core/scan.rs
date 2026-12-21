@@ -37,6 +37,7 @@ use crate::core::confirm::{self, Confirm};
 use crate::core::dhash::{UNCHANGED_DISTANCE, dhash_bgra, distance};
 use crate::core::episodes::EpisodeTracker;
 use crate::core::flagged;
+use crate::core::head::{self, Head, LevelRule, Outcome, RUNGS, Verdict};
 use crate::core::image::{model_level, ocr_level};
 use crate::core::model::{OutgoingEvent, Thresholds};
 use crate::core::score::{Context, Cuts, Scored, Stage1};
@@ -117,6 +118,8 @@ pub struct Stats {
     pub stand_ins: u64,
     /// Freepik's neutral rule in force: `0.95`, or `off` (also when the closer look isn't Freepik).
     pub neutral_rule: String,
+    /// The head: its version and what its verdict does, or why there's none (`Scanner::head_status`).
+    pub head: String,
     /// Closer looks owed that didn't run (over budget, queue full, model missing): scored on Marqo alone.
     pub closer_skipped: u64,
     /// Regions found in the recent cache (scrolled past again), which cost no model run.
@@ -163,11 +166,39 @@ struct Pending {
 }
 
 /// The tick's highest `sexual` score and what produced it: for the log (`why`) and for the reports (`context`).
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Best {
     score: f64,
     why: String,
     context: Option<Context>,
+    /// The region that decided the score: what the models said, for the upload.
+    looked: Option<Looked>,
+    /// The highest flag the head dropped this tick (the veto is on): its score before, and what it was.
+    dropped: Option<(f64, String, Looked)>,
+}
+
+/// One region's model outputs, for the upload's fields.
+#[derive(Clone, Copy)]
+struct Looked {
+    stage1: Stage1,
+    closer: Option<[f32; 4]>,
+    verdict: Option<Verdict>,
+}
+
+/// A region's score once the head has had its say (`Scanner::judge`).
+struct Judged {
+    scored: Scored,
+    verdict: Option<Verdict>,
+    /// Its score before the head dropped it.
+    dropped: Option<f64>,
+}
+
+impl Judged {
+    /// For the log, after the models' numbers: the head's, and ` dropped=0.72` when it removed the flag.
+    fn label(&self) -> String {
+        let dropped = self.dropped.map_or(String::new(), |v| format!(" dropped={v:.2}"));
+        self.verdict.map_or(String::new(), |v| v.label()) + &dropped
+    }
 }
 
 impl Best {
@@ -176,8 +207,38 @@ impl Best {
             self.score = score;
             self.why = why();
             self.context = Some(context);
+            self.looked = None;
         }
     }
+
+    /// `raise` for a region with a closer look, keeping what the models said about it.
+    fn raise_looked(&mut self, j: Judged, looked: Looked, why: String) {
+        if let Some(score) = j.dropped {
+            if self.dropped.as_ref().is_none_or(|d| score > d.0) {
+                self.dropped = Some((score, why, looked));
+            }
+        } else if j.scored.score > self.score {
+            self.raise(j.scored.score, || why, j.scored.context);
+            self.looked = Some(looked);
+        }
+    }
+}
+
+/// The upload's fields for a region: Marqo, the closer look's four scores, and the head's verdict.
+fn looked_meta(l: &Looked) -> Vec<(&'static str, Value)> {
+    let mut out = vec![("marqo", json!(l.stage1.marqo))];
+    if let Some(q) = l.closer {
+        out.push(("stage2", json!(q.map(|p| format!("{p:.3}")).join("/"))));
+    }
+    if let Some(v) = l.verdict {
+        out.extend([
+            ("head_rungs", json!(v.rungs_label())),
+            ("head_score", json!(v.score)),
+            ("head_cut", json!(v.cut)),
+            ("head_says", json!(v.outcome.key())),
+        ]);
+    }
+    out
 }
 
 /// `image marqo=0.14 soulair-vision=0.81/0.02/0.10 freepik=0.93/0.05/0.01/0.01` (the soulair-vision add-on's three
@@ -246,6 +307,10 @@ pub struct Scanner<P: Platform> {
     /// Why a model couldn't load (missing file, no onnxruntime.dll); not retried until the file or model changes.
     marqo_failed: Option<String>,
     stage2_failed: Option<String>,
+    /// The head on Freepik's features (`core::head`), its rule at the level in force, and what was asked of it.
+    head: Option<Head>,
+    head_rule: Option<LevelRule>,
+    head_settings: head::Settings,
     last_marqo_use: i64,
     last_stage2_use: i64,
     stage2_times: Vec<i64>,
@@ -270,7 +335,7 @@ pub struct Scanner<P: Platform> {
     /// The image score (and why) of the last tick a monitor changed. Nothing changed since means it's still on screen,
     /// so it counts again: the warning keeps going up while explicit content stays, as iOS's still-screen recheck
     /// does. (With several monitors, a tick where only one changed rescans that one only, as before.)
-    still: Option<(f64, String, Option<Context>)>,
+    still: Option<Best>,
     /// "A report needs two captures": what the last flagged captures were (`core::confirm`).
     confirm: Confirm,
     episodes: EpisodeTracker,
@@ -317,6 +382,9 @@ impl<P: Platform> Scanner<P> {
             model_paths: Kind::ALL.map(P::bundled),
             marqo_failed: None,
             stage2_failed: None,
+            head: None,
+            head_rule: None,
+            head_settings: head::Settings::default(),
             last_marqo_use: 0,
             last_stage2_use: 0,
             stage2_times: Vec::new(),
@@ -363,6 +431,47 @@ impl<P: Platform> Scanner<P> {
             (self.marqo, self.stage2) = (None, None);
             (self.marqo_failed, self.stage2_failed) = (None, None);
         }
+    }
+
+    /// The installed head's file, or none. A file that isn't one is logged, and there's no verdict.
+    pub fn set_head(&mut self, path: Option<std::path::PathBuf>) {
+        let head = path.and_then(|p| Head::load(&p).map_err(|e| P::log(format!("head-load-failed {e}"))).ok());
+        if head.as_ref().map(|h| &h.version) != self.head.as_ref().map(|h| &h.version) {
+            // The cached views are the old head's.
+            self.seen.clear();
+        }
+        self.head = head;
+        self.apply_head(self.head_settings);
+    }
+
+    fn apply_head(&mut self, settings: head::Settings) {
+        self.head_settings = settings;
+        self.head_rule = self.head.as_ref().and_then(|h| h.rule(settings));
+        let status = self.head_status();
+        if status != self.stats.head {
+            P::log(format!("head {status}"));
+            self.stats.head = status;
+        }
+    }
+
+    /// `v2 cut=0.219 veto=0`; `none` without a head, `v2 no rule` on Low or with custom cut-offs.
+    fn head_status(&self) -> String {
+        match (&self.head, self.head_rule) {
+            (None, _) => "none".into(),
+            (Some(h), None) => format!("{} no rule at this level", h.version),
+            (Some(h), Some(r)) => format!("{} cut={:.3} veto={}", h.version, r.cut, self.head_settings.veto as u8),
+        }
+    }
+
+    /// A region's score with the head's view of it. With the veto on, a flag it would drop counts 0.
+    fn judge(&self, stage1: Stage1, rungs: Option<[f32; RUNGS]>, mut scored: Scored) -> Judged {
+        let t = self.cuts.thresholds;
+        let verdict = rungs
+            .zip(self.head_rule)
+            .map(|(p, rule)| rule.judge(p, scored.score, stage1.marqo as f64, t.digest, t.urgent));
+        let drop = self.head_settings.veto && verdict.is_some_and(|v| v.outcome == Outcome::Drop);
+        let dropped = drop.then(|| std::mem::replace(&mut scored.score, 0.0));
+        Judged { scored, verdict, dropped }
     }
 
     /// Settings → Developer → Reset episodes: the next flag sends an event.
@@ -509,6 +618,9 @@ impl<P: Platform> Scanner<P> {
         self.seen.expire(now);
         self.slots.expire(now);
         self.cuts = cuts;
+        if effective.head != self.head_settings {
+            self.apply_head(effective.head);
+        }
         self.stats.neutral_rule = cuts.neutral_overrules.map_or("off".into(), |n| format!("{n:.2}"));
         self.stage2_times.retain(|&t| now - t < 60_000);
         self.stage2_this_tick = 0;
@@ -552,16 +664,17 @@ impl<P: Platform> Scanner<P> {
         self.work_pending(now, &mut best);
         if changed {
             self.stats.changed_ticks += 1;
-            self.still = (best.score > 0.0).then(|| (best.score, best.why.clone(), best.context.clone()));
+            self.still = (best.score > 0.0).then(|| Best { dropped: None, ..best.clone() });
         } else if lost || n == 0 {
             self.still = None;
         } else {
             // A closer look that finished this tick can raise what's carried.
-            if let Some((score, why, context)) = &self.still {
-                best.raise(*score, || format!("{why} still=1"), context.clone().unwrap_or_default());
+            if let Some(still) = self.still.as_ref().filter(|s| s.score > best.score) {
+                let why = format!("{} still=1", still.why);
+                best = Best { why, dropped: best.dropped, ..still.clone() };
             }
-            if best.score > self.still.as_ref().map_or(0.0, |s| s.0) {
-                self.still = Some((best.score, best.why.clone(), best.context.clone()));
+            if best.score > self.still.as_ref().map_or(0.0, |s| s.score) {
+                self.still = Some(Best { dropped: None, ..best.clone() });
             }
         }
         let image = best.score;
@@ -651,7 +764,10 @@ impl<P: Platform> Scanner<P> {
             self.kept.clear();
         }
         let mut shot_meta = Map::new();
-        let shots: Vec<Frame> = if self.keep_frames && best.score >= t.digest && self.shot_throttle.claim(now) {
+        // With the veto on, a scan the head cleared goes too: otherwise a wrong drop would never be seen.
+        let dropped = best.dropped.as_ref().filter(|_| best.score < t.digest);
+        let flagged = best.score >= t.digest || dropped.is_some();
+        let shots: Vec<Frame> = if self.keep_frames && flagged && self.shot_throttle.claim(now) {
             for (k, v) in [
                 ("raw", json!(best.score)),
                 ("score", json!(sexual)),
@@ -669,7 +785,15 @@ impl<P: Platform> Scanner<P> {
                 ),
                 ("summary", json!(self.flag_why.trim())),
                 ("pipeline", json!(self.stats.pipeline)),
+                ("head", json!(self.stats.head)),
             ] {
+                shot_meta.insert(k.into(), v);
+            }
+            if let Some((score, why, _)) = dropped {
+                shot_meta.insert("head_dropped".into(), json!(score));
+                shot_meta.insert("summary".into(), json!(why.trim()));
+            }
+            for (k, v) in dropped.map(|d| &d.2).or(best.looked.as_ref()).map(looked_meta).unwrap_or_default() {
                 shot_meta.insert(k.into(), v);
             }
             self.kept.iter().flatten().map(|f| Frame { data: f.data.clone(), ..*f }).collect()
@@ -818,14 +942,6 @@ impl<P: Platform> Scanner<P> {
             if !window && let Some(e) = self.seen.hit(hash, now) {
                 let e = *e;
                 let model = self.stage2_kind;
-                let count = |best: &mut Best, stage1: Stage1, closer: Option<[f32; 4]>, s: Scored| {
-                    let note = stand_in_note(s.overruled, closer);
-                    best.raise(
-                        s.score,
-                        || format!("{}{note}", image_why(stage1, closer, model, s.overruled)),
-                        s.context,
-                    );
-                };
                 let hit = seen::on_hit(&self.cuts, &e, live, available, fresh < STAGE1_PER_TICK);
                 // A re-ask runs Marqo again, so it counts as a scored region, not a hit.
                 self.stats.seen_hits += (hit != Hit::Reask) as u64;
@@ -833,7 +949,16 @@ impl<P: Platform> Scanner<P> {
                     // Not final: its closer look is queued.
                     Hit::Wait => continue,
                     Hit::Count(s) => {
-                        count(best, e.stage1, e.closer, s);
+                        let j = self.judge(e.stage1, e.rungs, s);
+                        let overruled = j.scored.overruled;
+                        let why = format!(
+                            "{}{}{}",
+                            image_why(e.stage1, e.closer, model, overruled),
+                            stand_in_note(overruled, e.closer),
+                            j.label()
+                        );
+                        let looked = Looked { stage1: e.stage1, closer: e.closer, verdict: j.verdict };
+                        best.raise_looked(j, looked, why);
                         continue;
                     }
                     // A final entry with no verdict whose add-on flags, with no stand-in where it is now: through the
@@ -999,7 +1124,7 @@ impl<P: Platform> Scanner<P> {
             self.stage2_times.push(now);
             let p = self.pending.remove(0);
             match self.closer_look(&p.input, p.edge) {
-                Some(q) => {
+                Some((q, rungs)) => {
                     self.stats.stage2_runs += 1;
                     match p.cue {
                         Cue::Marqo => self.stats.cue_marqo += 1,
@@ -1008,10 +1133,14 @@ impl<P: Platform> Scanner<P> {
                         Cue::Always => self.stats.cue_always += 1,
                         Cue::Vision => self.stats.cue_vision += 1,
                     }
-                    let s = self.cuts.scored(p.stage1, Some(q), false);
+                    let j = self.judge(p.stage1, rungs, self.cuts.scored(p.stage1, Some(q), false));
+                    let s = &j.scored;
                     self.stats.overruled += s.overruled.is_some() as u64;
                     if let Some(h) = p.hash {
                         self.seen.remember(&self.cuts, h, p.stage1, Some(q), true, now);
+                        if let Some(rungs) = rungs {
+                            self.seen.remember_rungs(h, q, rungs);
+                        }
                     }
                     self.slots.record(p.slot.0, p.slot.1, s.score, self.cuts.thresholds.urgent, now);
                     // With the add-on flagging, Freepik's verdict starts or ends the spot's 30 s stand-in; with it quiet
@@ -1020,9 +1149,14 @@ impl<P: Platform> Scanner<P> {
                     self.slots.verdict(p.slot.0, p.slot.1, flagging, self.cuts.overrules(Some(q)), now);
                     let model = self.stage2_kind;
                     if self.pipeline.log_regions {
-                        P::log(region_line(p.stage1, Some(q), model, p.skin, Some(p.cue), &s));
+                        P::log(region_line(p.stage1, Some(q), model, p.skin, Some(p.cue), s) + &j.label());
                     }
-                    best.raise(s.score, || image_why(p.stage1, Some(q), model, s.overruled), s.context);
+                    let why = image_why(p.stage1, Some(q), model, s.overruled) + &j.label();
+                    if j.dropped.is_some() {
+                        P::log(format!("head-dropped {why}"));
+                    }
+                    let looked = Looked { stage1: p.stage1, closer: Some(q), verdict: j.verdict };
+                    best.raise_looked(j, looked, why);
                 }
                 None => self.settle(&p, Skip::NoModel, now, best),
             }
@@ -1032,8 +1166,9 @@ impl<P: Platform> Scanner<P> {
         }
     }
 
-    /// Freepik's [neutral, low, medium, high] for a queued copy. `None` when it can't load or run.
-    fn closer_look(&mut self, input: &[u8], edge: u32) -> Option<[f32; 4]> {
+    /// Freepik's [neutral, low, medium, high] for a queued copy, and the head's six probabilities when there is a head
+    /// and this Freepik outputs its features (after the four). `None` when it can't load or run.
+    fn closer_look(&mut self, input: &[u8], edge: u32) -> Option<([f32; 4], Option<[f32; RUNGS]>)> {
         let kind = self.stage2_kind;
         // Load (or learn it can't load) before timing the run.
         self.model(kind)?;
@@ -1041,7 +1176,11 @@ impl<P: Platform> Scanner<P> {
         let out = self.model(kind)?.probs(input, edge as usize * 4, (0, 0, edge, edge));
         self.stats.stage2_ms += started.elapsed().as_secs_f64() * 1000.0;
         match out {
-            Ok(p) => kind.quad(&p),
+            Ok(p) => {
+                let head = self.head.as_ref().filter(|_| kind == Kind::Freepik);
+                let rungs = head.and_then(|h| h.rungs(p.get(4..)?));
+                Some((kind.quad(&p)?, rungs))
+            }
             Err(e) => {
                 P::log(format!("model-run-failed {} {}", kind.key(), e.chars().take(120).collect::<String>()));
                 None
@@ -1147,5 +1286,125 @@ mod tests {
             image_why(s, None, Kind::Freepik, Some(0.8)),
             "image marqo=0.14 soulair-vision=0.81/0.02/0.10 overruled=0.80"
         );
+    }
+
+    /// One screen that always shows the same photo, a Marqo at 0.70 and a Freepik at 0.85 that outputs two features.
+    struct Fake;
+    impl Screen for Fake {
+        fn len(&self) -> usize {
+            1
+        }
+        fn healthy(&self) -> usize {
+            1
+        }
+        fn grab(&mut self, _: usize) -> Grab {
+            Grab::Changed
+        }
+        fn size(&self, _: usize) -> Option<(u32, u32)> {
+            Some((480, 360))
+        }
+        fn levels(&self, _: usize) -> Option<u32> {
+            Some(1)
+        }
+        fn read(&mut self, _: usize, _: u32, _: bool) -> Result<Frame, String> {
+            let (w, h, mut seed) = (480u32, 360u32, 7u32);
+            let mut data = vec![255u8; (w * h * 4) as usize];
+            for (i, b) in data.iter_mut().enumerate().filter(|(i, _)| i % 4 != 3) {
+                let (x, y) = (i as u32 / 4 % w, i as u32 / 4 / w);
+                if (180..420).contains(&x) && (40..300).contains(&y) {
+                    seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                    *b = (seed >> 16) as u8;
+                }
+            }
+            let desktop = crate::core::screen::Bounds { left: 0, top: 0, right: w as i32, bottom: h as i32 };
+            Ok(Frame { width: w, height: h, data, desktop })
+        }
+        fn read_region(&mut self, i: usize, level: u32, r: Rect) -> Result<Frame, String> {
+            let f = self.read(i, level, false)?;
+            Ok(Frame { width: r.2, height: r.3, data: f.data[..(r.2 * r.3 * 4) as usize].to_vec(), desktop: f.desktop })
+        }
+        fn release_buffers(&mut self) {}
+    }
+    impl Reader for Fake {
+        fn max_dimension(&self) -> u32 {
+            1000
+        }
+        fn language(&self) -> String {
+            String::new()
+        }
+        fn lines(&self, _: &Frame) -> Result<Vec<Line>, String> {
+            Ok(Vec::new())
+        }
+    }
+    struct FakeModel(Kind);
+    impl Classifier for FakeModel {
+        fn probs(&mut self, _: &[u8], _: usize, _: Rect) -> Result<Vec<f32>, String> {
+            Ok(if self.0 == Kind::Marqo { vec![0.7, 0.3] } else { vec![0.1, 0.05, 0.35, 0.5, 1.5, 0.25] })
+        }
+    }
+    impl Platform for Fake {
+        type Screen = Fake;
+        type Reader = Fake;
+        type Model = FakeModel;
+        const NO_READER: &'static str = "off";
+        fn screen() -> Result<Fake, String> {
+            Ok(Fake)
+        }
+        fn reader() -> Option<Fake> {
+            None
+        }
+        fn foreground() -> Option<Foreground> {
+            None
+        }
+        fn load(kind: Kind, _: &std::path::Path) -> Result<FakeModel, String> {
+            Ok(FakeModel(kind))
+        }
+        fn bundled(kind: Kind) -> std::path::PathBuf {
+            kind.file().into()
+        }
+        fn log(_: impl AsRef<str>) {}
+    }
+
+    /// Two ticks (the second finds the photo in the cache), with the head at `cut` and its veto on or off.
+    fn run(cut: Option<f64>, veto: bool) -> (Scanner<Fake>, Tick, Tick) {
+        let mut s = Scanner::<Fake>::new();
+        s.keep_frames = true;
+        if let Some(cut) = cut {
+            let path = std::env::temp_dir().join(format!("sunshine-{}-{cut}-{veto}.head", std::process::id()));
+            std::fs::write(&path, crate::core::head::tests::sample(cut)).unwrap();
+            s.set_head(Some(path.clone()));
+            let _ = std::fs::remove_file(path);
+        }
+        let medium = Thresholds { digest: 0.60, urgent: 0.90 };
+        let developer = crate::core::state::Developer { head_veto: Some(veto), ..Default::default() };
+        let e = Effective::new(None, medium, &developer);
+        let first = s.tick(&e, false);
+        let second = s.tick(&e, false);
+        (s, first, second)
+    }
+
+    #[test]
+    fn the_head_logs_and_only_the_veto_drops() {
+        // No head: as before, and no head fields.
+        let (s, plain, again) = run(None, true);
+        assert!((plain.raw - 0.85).abs() < 1e-6 && again.raw == plain.raw);
+        assert_eq!(s.stats.head, "none");
+        assert!(!s.flag_why.contains("head=") && !plain.shot_meta.contains_key("head_says"));
+        // It disagrees, but only logs: the same score, with its verdict in the log line and the upload.
+        let (s, first, again) = run(Some(0.5), false);
+        assert_eq!((first.raw, again.raw), (plain.raw, plain.raw));
+        assert!(s.flag_why.contains(" head-says=drop") && !s.flag_why.contains("dropped="), "{}", s.flag_why);
+        assert_eq!(first.shot_meta["head_says"], "drop");
+        assert_eq!(first.shot_meta["stage2"], "0.100/0.050/0.350/0.500");
+        assert!((first.shot_meta["marqo"].as_f64().unwrap() - 0.7).abs() < 1e-6);
+        // The veto on: nothing to report, on the cached second look too, and the upload says what was dropped.
+        let (_, first, again) = run(Some(0.5), true);
+        assert_eq!((first.raw, first.sexual, again.raw), (0.0, 0.0, 0.0));
+        assert!(first.events.is_empty() && !first.recheck && !first.shots.is_empty());
+        assert!((first.shot_meta["head_dropped"].as_f64().unwrap() - 0.85).abs() < 1e-6);
+        // It agrees: the flag stays.
+        let (s, first, _) = run(Some(0.25), true);
+        assert_eq!(first.raw, plain.raw);
+        assert!(s.flag_why.contains(" head-says=keep"));
     }
 }

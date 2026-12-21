@@ -323,6 +323,7 @@ pub fn scan(shot: Shot) -> Value {
     if l.models_gen != Some(generation) {
         l.models_gen = Some(generation);
         l.scanner.set_model_paths(Kind::ALL.map(|k| a.model_path(k)));
+        l.scanner.set_head(a.head_path());
     }
     if a.reset_episodes.swap(false, Ordering::Relaxed) {
         l.scanner.reset_episodes();

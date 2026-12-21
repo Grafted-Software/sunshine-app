@@ -15,6 +15,7 @@ use crate::core::api::Api;
 use crate::core::crypto::install_id;
 use crate::core::kind::Kind;
 use crate::core::model::{DeviceInfo, Heartbeat, ServerSettings};
+use crate::core::head;
 use crate::core::modelsync::{self, Outcome};
 use crate::core::queue::{FlushOutcome, SyncQueue, flush};
 use crate::core::scan::Stats;
@@ -309,6 +310,12 @@ impl Agent {
         modelsync::resolve(st.models.get(kind.slot()), &self.models_dir(), self.models_dir().join(kind.file()))
     }
 
+    /// The head's file (`core::head`), once the server has given one.
+    pub fn head_path(&self) -> Option<PathBuf> {
+        let st = self.state.lock().unwrap();
+        st.models.get(head::SLOT).map(|i| self.models_dir().join(&i.file)).filter(|p| p.is_file())
+    }
+
     /// Brings each model up to date from its server slot (`core::modelsync`), the same files Windows runs. Skipped on
     /// a metered connection unless Developer allows it, as Windows and iOS wait for Wi-Fi.
     pub fn sync_models(&self, api: &Api) {
@@ -325,8 +332,8 @@ impl Agent {
             let st = self.state.lock().unwrap();
             Kind::stage2(Effective::new(st.tuning.as_ref(), st.thresholds, &st.developer).pipeline.model)
         };
-        for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Mobilenet || chosen == Kind::Mobilenet) {
-            let slot = kind.slot();
+        let kinds = Kind::ALL.into_iter().filter(|k| *k != Kind::Mobilenet || chosen == Kind::Mobilenet);
+        for slot in kinds.map(Kind::slot).chain([head::SLOT]) {
             let mut current = self.state.lock().unwrap().models.get(slot).cloned();
             let started = now_ms();
             let line = match modelsync::update(api, slot, current.as_ref(), &dir, |_| !metered) {

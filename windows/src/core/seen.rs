@@ -9,6 +9,7 @@
 //! about again when it's seen after the window (`on_hit`), once.
 
 use super::dhash::{UNCHANGED_DISTANCE, distance};
+use super::head::RUNGS;
 use super::score::{Cuts, Scored, Stage1};
 use super::slots::Slots;
 use super::vision::Rect;
@@ -25,6 +26,8 @@ pub struct Entry {
     pub stage1: Stage1,
     /// The closer look's [neutral, low, medium, high], from whichever model ran.
     pub closer: Option<[f32; 4]>,
+    /// The head's six probabilities for that look, when it ran (`core::head`).
+    pub rungs: Option<[f32; RUNGS]>,
     pub final_: bool,
     /// It has had its one re-ask (`on_hit`): if that look was dropped too, it counts as without one.
     pub reasked: bool,
@@ -128,7 +131,7 @@ impl Seen {
         final_: bool,
         now: i64,
     ) {
-        let new = Entry { hash, at: now, stage1, closer, final_, reasked: false };
+        let new = Entry { hash, at: now, stage1, closer, rungs: None, final_, reasked: false };
         match self.entries.iter_mut().find(|e| distance(e.hash, hash) <= UNCHANGED_DISTANCE) {
             Some(e) => {
                 let replace = match (final_, e.final_) {
@@ -149,6 +152,21 @@ impl Seen {
                 self.entries.push(new);
             }
         }
+    }
+
+    /// The head's view of the closer look just remembered for `hash`: kept with the entry when that look is the one it
+    /// holds, so a region seen again gets the same verdict.
+    pub fn remember_rungs(&mut self, hash: u64, closer: [f32; 4], rungs: [f32; RUNGS]) {
+        if let Some(e) = self.entries.iter_mut().find(|e| distance(e.hash, hash) <= UNCHANGED_DISTANCE)
+            && e.closer == Some(closer)
+        {
+            e.rungs = Some(rungs);
+        }
+    }
+
+    /// Forgets everything: another head was installed, so the cached views are the old one's.
+    pub fn clear(&mut self) {
+        self.entries.clear();
     }
 
     /// Drops regions not seen for `SEEN_TTL_MS`. Call once per tick.
