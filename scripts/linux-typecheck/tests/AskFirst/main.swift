@@ -36,7 +36,10 @@ func start(askFirst: Bool = true, at time: String = "2026-12-22T10:00:00Z") {
     Phone.lateness = { 0 }
     Phone.losesEnds = false
     Phone.countsAudio = false
+    Phone.countsBlockScreen = false
     Phone.countsOlderUse = false
+    Phone.shortEvents = .never
+    DeviceActivityCenter.refusesShortEvents = false
     AppBlocker.shared.reset()
     if Sunshine.sharing { Sunshine.endShare() }
     DeviceActivityCenter().stopMonitoring()
@@ -47,7 +50,7 @@ func start(askFirst: Bool = true, at time: String = "2026-12-22T10:00:00Z") {
     selection.webDomainTokens = [Phone.website]
     AppBlocker.shared.choose(selection)
     AskFirst.setOn(askFirst)
-    group.removeObject(forKey: "askFirstBlockMinutes")
+    group.set(15, forKey: "askFirstBlockMinutes") // what the cases below spell out
     AppBlocker.shared.apply(sharingActive: false)
 }
 
@@ -97,7 +100,9 @@ for minutes in AskFirst.blockChoices {
     expect(allOpen && AskFirst.isResting, "\(minutes) min: open 2 s after it")
 }
 AskFirst.blockMinutes = 7
-expect(AskFirst.blockMinutes == 15, "a length that isn't offered counts as the default")
+expect(AskFirst.blockMinutes == AskFirst.defaultBlockMinutes, "a length that isn't offered counts as the default")
+group.removeObject(forKey: "askFirstBlockMinutes")
+expect(AskFirst.blockMinutes == 5, "which is 5 minutes")
 
 // The block sat out on the block screen: the app opens with nobody asked, once, for a minute.
 start()
@@ -109,6 +114,31 @@ Phone.wait(12)
 expect(allBlocked && AskFirst.shortcutSeenAt == nil, "until a minute of it")
 Phone.wait(24 * 60 * minute)
 expect(allBlocked, "then blocked until it's asked about, however long it's sat out")
+
+// Whether Screen Time counts the time in front of the block screen: logged if it does, and nothing else. What it counted
+// there isn't held against the apps once they're open.
+for counts in [true, false] {
+    start()
+    Phone.countsBlockScreen = counts
+    Phone.shortEvents = .onTime
+    AskFirst.blockMinutes = 5
+    Phone.open(Phone.video)
+    Phone.wait(62)
+    expect(allBlocked && AskFirst.lastLine?.hasSuffix("block-use after=60s event=60s") == counts, "a minute in front of it (\(counts))")
+    Phone.wait(4 * minute + 10)
+    expect(allOpen && AskFirst.isResting, "12 s after the block (\(counts))")
+    Phone.wait(5)
+    expect(allBlocked && AskFirst.shortcutSeenAt == nil, "17 s after it (\(counts))")
+}
+
+// What the block screen's own extension leaves behind is in the line at the block's end.
+start()
+group.removeObject(forKey: "shieldShownAt")
+rest()
+expect(AskFirst.lastLine?.contains("shown=never rest") == true, "no block screen: said so")
+ShieldStart.shown()
+rest()
+expect(AskFirst.lastLine?.contains("shown=900s rest") == true, "a block screen as the block began")
 
 // Asked again and again, as when the shortcut opens the app after each skip: the windows of the blocks before, stopped
 // early, end too, one of them under the name that's in use again. That isn't the end of the block.
@@ -243,18 +273,37 @@ Phone.leave()
 Phone.wait(15 * minute + 2)
 expect(allOpen && AskFirst.isResting, "until the automation runs again")
 
+// The event for 15 s of it blocks sooner if iOS sends one on time. Sent too soon, never sent or refused, the minute's does.
+for (events, refused, seconds) in [(Phone.ShortEvents.onTime, false, 15), (.atOnce, false, 60), (.never, false, 60), (.onTime, true, 60)] {
+    start()
+    Phone.shortEvents = events
+    DeviceActivityCenter.refusesShortEvents = refused
+    rest()
+    Phone.automation = false
+    Phone.open(Phone.video)
+    Phone.wait(seconds - 2)
+    expect(allOpen, "short events \(events), refused \(refused): open for \(seconds - 2) s")
+    Phone.wait(3)
+    expect(allBlocked && AskFirst.shortcutSeenAt == nil, "short events \(events), refused \(refused): blocked after \(seconds) s")
+}
+
 // An app's own website counts as use of the app. Safari has its own monitoring, so that isn't a missing automation.
-start()
-rest()
-Phone.automation = false
-Phone.open(Phone.video)
-Phone.wait(50)
-group.set(Phone.now.addingTimeInterval(60), forKey: "safariActiveUntil")
-Phone.wait(12)
-expect(allOpen && Phone.isLive(AskFirst.watch), "used in Safari: watched on")
-group.removeObject(forKey: "safariActiveUntil")
-Phone.wait(62)
-expect(allBlocked, "used in the app: blocked")
+for events in Phone.ShortEvents.allCases {
+    start()
+    Phone.shortEvents = events
+    rest()
+    Phone.automation = false
+    group.set(Phone.now.addingTimeInterval(Double(10 * minute)), forKey: "safariActiveUntil")
+    let before = consoleLog().components(separatedBy: "use-reached").count
+    Phone.open(Phone.video)
+    Phone.wait(10 * minute - 10)
+    expect(allOpen && Phone.isLive(AskFirst.watch), "used in Safari: watched on (short events \(events))")
+    let wakes = consoleLog().components(separatedBy: "use-reached").count - before
+    expect(wakes <= 20, "and the extension isn't woken more than twice a minute (short events \(events): \(wakes) times)")
+    group.removeObject(forKey: "safariActiveUntil")
+    Phone.wait(62)
+    expect(allBlocked, "used in the app: blocked (short events \(events))")
+}
 
 // Signed out, nothing can ask: blocked all day.
 start()
@@ -369,8 +418,10 @@ for phone in 1...60 where failures == 0 {
     start()
     Phone.wakesWhileLocked = phone % 3 != 0
     Phone.countsAudio = phone % 7 == 0
+    Phone.countsBlockScreen = .random(using: &dice)
+    Phone.shortEvents = Phone.ShortEvents.allCases.randomElement(using: &dice)!
     let punctual = phone % 2 == 0
-    Phone.lateness = { punctual ? 0 : Int.random(in: 0...23, using: &dice) }
+    Phone.lateness = { punctual ? 0 : Int.random(in: 0...40, using: &dice) }
     // What a lock does with the apps (Developer): open, and on some phones blocked, or open but for one.
     LockGrace.mode = phone % 5 == 1 ? .off : phone % 5 == 2 ? .picked : .all
     var picked = FamilyActivitySelection()
@@ -382,7 +433,7 @@ for phone in 1...60 where failures == 0 {
         var what: String { "phone \(phone) after \(did.suffix(12).joined(separator: ", "))" }
         // Half a minute until the check after an unlock, twice, and a minute at rest. Each check can come late.
         mostUnasked = max(mostUnasked, Phone.unasked)
-        expect(Phone.unasked <= (punctual ? 120 : 166), "\(what): \(Phone.unasked) s of use nobody asked about")
+        expect(Phone.unasked <= (punctual ? 120 : 200), "\(what): \(Phone.unasked) s of use nobody asked about")
         guard AskFirst.isOn, !Sunshine.killed else { return }
         if Sunshine.sharing {
             expect(allOpen && !AskFirst.isResting && AskFirst.blockEndsAt == nil, "\(what): sharing, so ask first has nothing to do")
@@ -422,7 +473,7 @@ for phone in 1...60 where failures == 0 {
     let clock = Calendar.current.dateComponents([.hour, .minute], from: Phone.now)
     let byMidnight = clock.hour == 23 && clock.minute! >= 45 || clock.hour == 0 && clock.minute! < 16
     expect(blockFor <= (byMidnight ? 31 : AskFirst.blockMinutes) * minute, "phone \(phone): \(blockFor) s")
-    Phone.wait(blockFor + (punctual ? 2 : 25))
+    Phone.wait(blockFor + (punctual ? 2 : 42))
     expect(AskFirst.isResting && allOpen, "phone \(phone): back at rest after a skipped share")
     Phone.everyStep = {}
 }

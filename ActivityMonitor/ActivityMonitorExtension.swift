@@ -52,8 +52,8 @@ final class ActivityMonitorExtension: DeviceActivityMonitor {
             ShareBackstop.fired(trigger: "threshold")
             return
         }
-        if activity == AskFirst.watch, event == AskFirst.watchEvent {
-            AskFirst.useReached()
+        if activity == AskFirst.watch {
+            AskFirst.useReached(event)
             return
         }
         guard activity == LockGrace.activity, event == LockGrace.event else { return }

@@ -10,21 +10,24 @@ import ManagedSettings
 ///
 /// That's safe only while the automation runs, and nothing says when it's switched
 /// off. So the apps stay blocked all day until Start Sharing has run on this phone
-/// (`checkIn`), and again once Screen Time counts `watchSeconds` of their use at rest,
-/// which means nobody was asked (`useReached`). Fails closed: blocked unless `resting`.
+/// (`checkIn`), and again once Screen Time counts up to `watchSeconds` of their use at
+/// rest, which means nobody was asked (`useReached`). Fails closed: blocked unless `resting`.
 ///
 /// Compiled into the app and the activity monitor extension, as `LockGrace` is, which
 /// sets the shields and says here what it set (`shieldsSet`). State is in the App Group.
 enum AskFirst {
     /// How long the apps can stay blocked after a skipped or ended share (`blockMinutes`).
     static let blockChoices = [1, 2, 5, 10, 15]
-    static let defaultBlockMinutes = 15
+    static let defaultBlockMinutes = 5
     /// And after the next unlock, if that ran out while the phone was locked.
     static let blockAfterUnlockSeconds: TimeInterval = 2 * 60
-    /// Use of the apps at rest that means the automation didn't ask.
+    /// Use of the apps at rest that means the automation didn't ask. The minute's event
+    /// comes (field testing). Whether one this short does isn't known, so the short one
+    /// can only be sooner: in doubt it's left to the minute's (`useReached`).
     static let watchSeconds = 60
+    static let shortWatchSeconds = 15
     /// A block's end that comes this late waited for an unlock: the ends seen so far
-    /// came at most 23 s late (field testing).
+    /// came at most 38 s late (field testing).
     private static let lateSeconds: TimeInterval = 90
 
     /// A block ends with a Screen Time window, which wakes the extension even with
@@ -32,7 +35,8 @@ enum AskFirst {
     /// end never fires (Dec 20, `LockGrace.unlockChain`).
     private static let blockEnds = [DeviceActivityName("sunshine.askFirst.block.a"), DeviceActivityName("sunshine.askFirst.block.b")]
     static let watch = DeviceActivityName("sunshine.askFirst.use")
-    static let watchEvent = DeviceActivityEvent.Name("sunshine.askFirst.use")
+    private static let watchEvent = DeviceActivityEvent.Name("sunshine.askFirst.use")
+    private static let shortWatchEvent = DeviceActivityEvent.Name("sunshine.askFirst.use.short")
 
     static func isBlockEnd(_ activity: DeviceActivityName) -> Bool { blockEnds.contains(activity) }
 
@@ -142,13 +146,12 @@ enum AskFirst {
             clear()
         } else if isResting {
             startWatch()
+        } else if up && shortcutSeenAt != nil {
+            startBlockEnd()
+            startWatch() // only to log what it counts (`useReached`)
         } else {
+            stopBlockEnd() // open while locked, or blocked all day
             stopWatch()
-            if up && shortcutSeenAt != nil {
-                startBlockEnd()
-            } else {
-                stopBlockEnd() // open while locked, or blocked all day
-            }
         }
     }
 
@@ -217,7 +220,9 @@ enum AskFirst {
         guard LockGrace.blockingEnabled, !LockGrace.sharing, !LockGrace.isActive else { return }
         let locked = LockGrace.lockedState
         let late = Date().timeIntervalSince(end)
-        let about = "block-end late=\(Int(late))s locked=\(locked) after-unlock=\(afterUnlock ? 1 : 0)"
+        // `shown`: how long ago iOS last asked for a block screen, if that extension can say.
+        let shown = ShieldStart.shownAt.map { "\(Int(Date().timeIntervalSince($0)))s" } ?? "never"
+        let about = "block-end late=\(Int(late))s locked=\(locked) after-unlock=\(afterUnlock ? 1 : 0) shown=\(shown)"
         if !afterUnlock, locked == "1" || late > lateSeconds {
             afterUnlock = true
             if locked == "1", LockGrace.beginWhileLocked() {
@@ -230,7 +235,8 @@ enum AskFirst {
             return
         }
         // The watch before the shields come down: without it nothing would notice that
-        // the automation is gone.
+        // the automation is gone. Afresh, so nothing it counted in the block is in it.
+        stopWatch()
         guard startWatch() else {
             armBlockEnd()
             return
@@ -257,21 +263,26 @@ enum AskFirst {
             intervalEnd: DateComponents(hour: 23, minute: 59, second: 59),
             repeats: true
         )
-        let watched = DeviceActivityEvent(
-            applications: selection.applicationTokens,
-            categories: selection.categoryTokens,
-            threshold: DateComponents(minute: watchSeconds / 60, second: watchSeconds % 60),
-            includesPastActivity: false
-        )
-        do {
-            try center.startMonitoring(watch, during: schedule, events: [watchEvent: watched])
-            watchArmedAt = Date()
-            return true
-        } catch {
-            watchArmedAt = nil
-            log("watch arm-failed \(error)")
-            return false
+        // Without the short one, should iOS refuse it.
+        for lengths in [[watchEvent: watchSeconds, shortWatchEvent: shortWatchSeconds], [watchEvent: watchSeconds]] {
+            let events = lengths.mapValues { seconds in
+                DeviceActivityEvent(
+                    applications: selection.applicationTokens,
+                    categories: selection.categoryTokens,
+                    threshold: DateComponents(minute: seconds / 60, second: seconds % 60),
+                    includesPastActivity: false
+                )
+            }
+            do {
+                try center.startMonitoring(watch, during: schedule, events: events)
+                watchArmedAt = Date()
+                return true
+            } catch {
+                log("watch arm-failed events=\(events.count) \(error)")
+            }
         }
+        watchArmedAt = nil
+        return false
     }
 
     /// Also `AppBlocker`, when other apps are chosen: the next `shieldsSet` watches those.
@@ -281,20 +292,31 @@ enum AskFirst {
         DeviceActivityCenter().stopMonitoring([watch])
     }
 
-    /// The extension: the apps were used for `watchSeconds` at rest and nobody was asked,
-    /// so the automation is switched off or doesn't cover one of them. Blocked all day
-    /// until it runs again.
-    static func useReached() {
+    /// The extension: the apps were used for `watchSeconds` (or `shortWatchSeconds`) at
+    /// rest and nobody was asked, so the automation is switched off or doesn't cover one
+    /// of them. Blocked all day until it runs again.
+    static func useReached(_ event: DeviceActivityEvent.Name) {
         guard let armedAt = watchArmedAt else {
             DeviceActivityCenter().stopMonitoring([watch])
             return
         }
-        stopWatch()
-        guard isResting, LockGrace.blockingEnabled, !LockGrace.sharing else { return }
+        let seconds = event == shortWatchEvent ? shortWatchSeconds : watchSeconds
+        let after = Int(Date().timeIntervalSince(armedAt).rounded())
+        guard isResting, LockGrace.blockingEnabled, !LockGrace.sharing else {
+            // Blocked: does Screen Time count the time in front of a block screen? A block
+            // that nobody is in front of could end sooner, as every next opening asks.
+            log("block-use after=\(after)s event=\(seconds)s")
+            return
+        }
         // Apple counts an app's own website as use of the app. Safari has its own
         // monitoring (the extension, which pings while a page is on screen): watch on.
         let safari = (defaults?.object(forKey: Keys.safariActiveUntil) as? Date).map { $0 > Date() } ?? false
-        let about = "use-reached after=\(Int(Date().timeIntervalSince(armedAt)))s safari=\(safari ? 1 : 0)"
+        let about = "use-reached after=\(after)s event=\(seconds)s safari=\(safari ? 1 : 0)"
+        if seconds < watchSeconds, safari || after < seconds - 1 {
+            log("\(about) ignored") // the minute's is still to come
+            return
+        }
+        stopWatch()
         if safari && startWatch() {
             log("\(about) watching")
             return

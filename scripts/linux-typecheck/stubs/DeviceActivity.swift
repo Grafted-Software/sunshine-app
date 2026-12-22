@@ -51,8 +51,9 @@ public final class DeviceActivityCenter {
     public private(set) static var schedules: [DeviceActivityName: DeviceActivitySchedule] = [:]
     public static var didStart: ((DeviceActivityName, DeviceActivitySchedule, [DeviceActivityEvent.Name: DeviceActivityEvent]) -> Void)?
     public static var didStop: ((DeviceActivityName) -> Void)?
-    /// Activities the test wants refused.
+    /// Activities the test wants refused, and whether events shorter than a minute are.
     public static var refused: Set<DeviceActivityName> = []
+    public static var refusesShortEvents = false
 
     public init() {}
     public var activities: [DeviceActivityName] { Array(Self.schedules.keys) }
@@ -65,6 +66,7 @@ public final class DeviceActivityCenter {
         guard length >= 15 * 60 else { throw MonitoringError.intervalTooShort }
         stopMonitoring([activity])
         guard Self.schedules.count < 20, !Self.refused.contains(activity) else { throw MonitoringError.excessiveActivities }
+        if Self.refusesShortEvents, events.values.contains(where: { seconds($0.threshold) < 60 }) { throw MonitoringError.invalidDateComponents }
         Self.schedules[activity] = schedule
         Self.didStart?(activity, schedule, events)
     }

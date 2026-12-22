@@ -5,28 +5,25 @@ import UIKit
 /// The block screen for every shielded app, category and web domain, in
 /// Sunshine's cream and amber. Literal dynamic colors: the extension has no asset catalog.
 final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
-    // Dec 22: logged, never which app, to learn two things from the field: whether this
-    // extension can write the log at all (Apple sandboxes it), and whether iOS asks each
-    // time it shows a block screen. If both, a block nobody ran into could end sooner (`AskFirst`).
+    // Nothing this extension wrote to the log ever arrived (1.7.15's `shield-web` lines,
+    // Dec 22's `shield-shown`; Apple sandboxes it), so it leaves the time in the defaults.
     override func configuration(shielding application: Application) -> ShieldConfiguration {
-        ShieldStart.log("shield-shown category=0")
+        ShieldStart.shown()
         return Self.sunshine
     }
 
     override func configuration(shielding application: Application, in category: ActivityCategory) -> ShieldConfiguration {
-        ShieldStart.log("shield-shown category=1")
+        ShieldStart.shown()
         return Self.sunshine
     }
 
-    // 1.7.15: logged, because iOS is reported to shield an app's own website along with
-    // the app, which Sunshine can't turn off. The domain shows which website was shielded.
     override func configuration(shielding webDomain: WebDomain) -> ShieldConfiguration {
-        ShieldStart.log("shield-web category=0 domain=\(webDomain.domain ?? "?")")
+        ShieldStart.shown()
         return Self.sunshine
     }
 
     override func configuration(shielding webDomain: WebDomain, in category: ActivityCategory) -> ShieldConfiguration {
-        ShieldStart.log("shield-web category=1 domain=\(webDomain.domain ?? "?")")
+        ShieldStart.shown()
         return Self.sunshine
     }
 

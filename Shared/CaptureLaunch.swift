@@ -31,6 +31,7 @@ enum CaptureLaunch {
 /// to find as it comes forward.
 enum ShieldStart {
     private static let pressedKey = "shieldStartPressedAt"
+    private static let shownKey = "shieldShownAt"
     /// A press older than this didn't bring Sunshine forward: the user opened it themselves.
     private static let pressSeconds: TimeInterval = 20
     /// Mirrors `CaptureIDs.defaultsSuite` on iOS, which the extensions don't compile.
@@ -52,6 +53,16 @@ enum ShieldStart {
         let seconds = Date().timeIntervalSince(pressedAt)
         return seconds >= 0 && seconds < pressSeconds ? Int(seconds * 1000) : nil
     }
+
+    /// The ShieldConfiguration extension: iOS asked for a block screen. The lines it
+    /// logged never arrived (field testing: Apple's sandbox). A date in the App Group's
+    /// defaults may, so far only for `AskFirst` to log.
+    static func shown() {
+        groupDefaults?.set(Date(), forKey: shownKey)
+        groupDefaults?.synchronize() // as in `press`
+    }
+
+    static var shownAt: Date? { groupDefaults?.object(forKey: shownKey) as? Date }
 
     /// One line in the app's console log (Diagnostics), from the Screen Time
     /// extensions, which don't compile Core's `CaptureLog`. Same file, stamp

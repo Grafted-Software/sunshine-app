@@ -22,11 +22,13 @@ Shared/CaptureLaunch.swift, App/AppIntents/SunshineShortcuts.swift):
   lock-wake signal= state= can-resume= reshield-on-wake= app= locked=
   lock-signal protected-data-available|unavailable       lock-shortcut-check sharing= grace= state= resume= ...
   lock-setting ...              shortcut-is-screen-shared
-  shield-shown category=0|1     shield-start pressed      shield-start opened ms=        (the block screen, Dec 22)
+  shield-start pressed          shield-start opened ms=                                  (the block screen, Dec 22)
   shortcut-start-sharing OUTCOME sharing= state=          picker-closed after-start       developer-close-picker 0|1
   ask-first check-in from= was=rest|blocked|all-day|locked-open can-ask=0|1 ms=          (ask first, Dec 22)
-  ask-first blocked for=Ns      ask-first block-end late=Ns locked= after-unlock=0|1 rest|open-while-locked|blocked-again
-  ask-first use-reached after=Ns safari=0|1 blocked-all-day|watching      ask-first on|off | ... arm-failed
+  ask-first blocked for=Ns      ask-first block-end late=Ns locked= after-unlock=0|1 shown=Ns|never rest|open-while-locked|blocked-again
+                                (shown=: how long ago iOS last asked for a block screen, if its extension can say)
+  ask-first block-use after=Ns event=15s|60s             (blocked, and Screen Time counted that much use of the apps)
+  ask-first use-reached after=Ns event=15s|60s safari=0|1 blocked-all-day|watching|ignored      ask-first on|off | ... arm-failed
   resume-failed reason=error|watchdog|missing-filter launch=0|1 [show-picker | app=]   (1.7.2; launch= 1.7.4)
   resume-saved launch= state= back= app=    resume-for-launch adopted back=    quick-action share launch=cold|warm   (1.7.4)
   startCapture-ok [resumed launch=0|1]      startCapture-watchdog after=Ns resume=0|1   (1.7.4)

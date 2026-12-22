@@ -16,8 +16,8 @@ a notification, the app switcher, an unlock) and how reliably Screen Time's time
 - A setup screen: adds the shortcut, and draws the chosen apps (Sunshine can't name them) beside the step that picks them in Shortcuts.
 - Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app.
 - "Always block" stays, as a setting.
-- End a block within about a minute when no block screen came up during it, if `shield-shown` turns out to be logged: with nobody in front of one, every next opening asks. Only a block someone may be sitting out has to last.
-- Apple's share card: if closing it by code doesn't end the share, do it for everyone.
+- End a block within about a minute when nobody is in front of a block screen: every next opening asks, so only a block someone may be sitting out has to last, and that one could go on for as long as they sit there. It needs a sign that somebody is: Screen Time counting the time in front of a block screen (`block-use`), or the block screen's extension leaving a date (`block-end … shown=`). Both are only logged so far; its log lines never arrived.
+- Apple's share card: closing it by code doesn't end the share (field testing, 3 of 3), so do it for everyone.
 
 ## Deferred bugs and polish
 - **Screen Time denied** never shows "Open Settings": `AppBlocker` only exposes `approved`.
