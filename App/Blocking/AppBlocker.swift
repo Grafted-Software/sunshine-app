@@ -63,7 +63,8 @@ final class AppBlocker {
 
     /// Shields the selection unless sharing is active. Idempotent; runs on every
     /// broadcast transition and on foreground. A lock grace (Developer, 1.7.1)
-    /// leaves its apps open while it lasts (`LockGrace.applyShields`).
+    /// leaves its apps open while it lasts, and ask first (Developer) between its
+    /// blocks (`LockGrace.applyShields`).
     func apply(sharingActive: Bool) {
         self.sharingActive = sharingActive
         LockGrace.applyShields(to: store, selection: selection, on: enabled && !sharingActive)
@@ -99,6 +100,7 @@ final class AppBlocker {
         let previous = enabled ? count : nil
         selection = new
         ShareBackstop.disarm() // re-armed below with the new selection
+        AskFirst.stopWatch() // and so is this
         defaults?.set(try? JSONEncoder().encode(new), forKey: CaptureDefaultsKeys.blockedApps)
         save(enabled: true)
         onReport?("on", count, previous)
@@ -120,6 +122,7 @@ final class AppBlocker {
         selection = FamilyActivitySelection()
         defaults?.removeObject(forKey: CaptureDefaultsKeys.blockedApps)
         accessReported = false
+        AskFirst.setOn(false)
         save(enabled: false)
     }
 

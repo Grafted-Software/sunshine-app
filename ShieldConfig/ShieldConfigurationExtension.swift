@@ -5,12 +5,17 @@ import UIKit
 /// The block screen for every shielded app, category and web domain, in
 /// Sunshine's cream and amber. Literal dynamic colors: the extension has no asset catalog.
 final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
+    // Dec 22: logged, never which app, to learn two things from the field: whether this
+    // extension can write the log at all (Apple sandboxes it), and whether iOS asks each
+    // time it shows a block screen. If both, a block nobody ran into could end sooner (`AskFirst`).
     override func configuration(shielding application: Application) -> ShieldConfiguration {
-        Self.sunshine
+        ShieldStart.log("shield-shown category=0")
+        return Self.sunshine
     }
 
     override func configuration(shielding application: Application, in category: ActivityCategory) -> ShieldConfiguration {
-        Self.sunshine
+        ShieldStart.log("shield-shown category=1")
+        return Self.sunshine
     }
 
     // 1.7.15: logged, because iOS is reported to shield an app's own website along with
@@ -50,13 +55,7 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             backgroundColor: background,
             icon: UIImage(systemName: "sun.max")?.withTintColor(amber, renderingMode: .alwaysOriginal),
             title: ShieldConfiguration.Label(text: "Monitoring is off", color: title),
-            // Start needs a notification; without them, say where to start instead.
-            subtitle: ShieldConfiguration.Label(
-                text: ShieldStart.notificationsAllowed
-                    ? "Start monitoring to open this app."
-                    : "Open Sunshine and start monitoring to open this app.",
-                color: subtitle
-            ),
+            subtitle: ShieldConfiguration.Label(text: "Start monitoring to open this app.", color: subtitle),
             primaryButtonLabel: ShieldConfiguration.Label(text: "Start", color: ink),
             primaryButtonBackgroundColor: amber,
             secondaryButtonLabel: ShieldConfiguration.Label(text: "Close", color: title)

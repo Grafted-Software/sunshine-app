@@ -93,7 +93,7 @@ enum CaptureDefaults {
             CaptureDefaultsKeys.developerStage2UrgentNeedsBoth, CaptureDefaultsKeys.developerStage2LowCounts,
             CaptureDefaultsKeys.developerStage2SkipUnderFloor, CaptureDefaultsKeys.developerStage1NeuralEngineOnly,
             CaptureDefaultsKeys.developerUploadFlagged, CaptureDefaultsKeys.developerHeadVeto,
-            CaptureDefaultsKeys.developerHeadUnderFloor,
+            CaptureDefaultsKeys.developerHeadUnderFloor, CaptureDefaultsKeys.developerClosePicker,
             CaptureDefaultsKeys.remoteTuningData, CaptureDefaultsKeys.remoteTuningETag,
             CaptureDefaultsKeys.remoteTuningSyncedAt,
         ]
@@ -731,6 +731,13 @@ enum CaptureDefaults {
     static var developerUploadFlagged: Bool {
         get { bool(CaptureDefaultsKeys.developerUploadFlagged) ?? false }
         set { setLogged(newValue, CaptureDefaultsKeys.developerUploadFlagged, "developer-upload-flagged") }
+    }
+
+    /// Settings → Developer → Put Apple's share card away (Dec 22, 2026; iOS; off by default, not
+    /// tuning): the picker is made inactive once the share is on, so nothing has to be tapped away.
+    static var developerClosePicker: Bool {
+        get { bool(CaptureDefaultsKeys.developerClosePicker) ?? false }
+        set { setLogged(newValue, CaptureDefaultsKeys.developerClosePicker, "developer-close-picker") }
     }
 
     /// Settings → Developer → Head can drop flags (Dec 21, 2026; off by default): the head's verdict

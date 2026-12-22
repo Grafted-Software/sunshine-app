@@ -227,23 +227,28 @@ enum LockGrace {
     // MARK: - Shields
 
     /// The one place the shields are set (AppBlocker and the backstop). `on`:
-    /// blocking is on and the share isn't active. A grace leaves `open` unshielded.
+    /// blocking is on and the share isn't active. A grace leaves `open` unshielded,
+    /// and `AskFirst` at rest the apps, but not the websites picked one by one: the
+    /// automation that asks only covers apps.
     static func applyShields(to store: ManagedSettingsStore, selection: FamilyActivitySelection, on: Bool) {
         let apps = selection.applicationTokens, categories = selection.categoryTokens, domains = selection.webDomainTokens
         let open = on ? self.open : .none
         let shield = on && open != .all
+        let shieldApps = shield && !AskFirst.isResting
         var exempt: Set<ApplicationToken> = []
         if case .apps(let tokens) = open {
             exempt = tokens
         }
         let shieldedApps = apps.subtracting(exempt)
-        store.shield.applications = shield && !shieldedApps.isEmpty ? shieldedApps : nil
-        store.shield.applicationCategories = shield && !categories.isEmpty ? .specific(categories, except: exempt) : nil
+        store.shield.applications = shieldApps && !shieldedApps.isEmpty ? shieldedApps : nil
+        store.shield.applicationCategories = shieldApps && !categories.isEmpty ? .specific(categories, except: exempt) : nil
         store.shield.webDomains = shield && !domains.isEmpty ? domains : nil
         // 1.7.15: a chosen category no longer shields its websites. Safari has its own
         // monitoring (the extension), so with Social chosen x.com stayed blocked in Safari
         // whenever the share was off. Websites picked one by one still shield.
         store.shield.webDomainCategories = nil
+        // After the shields: frozen here, the apps are blocked with nothing to end it.
+        AskFirst.shieldsSet(on: on, up: shieldApps)
     }
 
     // MARK: - Begin and end (the app)
@@ -281,6 +286,23 @@ enum LockGrace {
             armUnlockCheck(name, in: offset)
         }
         log("lock-unlock-check armed count=\(unlockCheckEnds.count) last-in=\(Int(unlockCheckOffsets.last ?? 0))s")
+        return true
+    }
+
+    /// The extension (`AskFirst.blockEnded`): the apps open for as long as the phone
+    /// stays locked, with the same unlock check and backstop to shield them again. The
+    /// caller applies the shields next. The checks are chained from the first, and the
+    /// probe is there already (it can't be written while locked).
+    static func beginWhileLocked() -> Bool {
+        guard mode == .all else { return false }
+        defaults?.set(0, forKey: Keys.rearms)
+        guard armBackstop() else { return false }
+        guard armUnlockCheck(unlockChain[0], in: unlockChainSeconds) else {
+            stopBackstop()
+            return false
+        }
+        since = Date()
+        log("lock-grace start code=ask-first \(settingsLine) locked=\(lockedState)")
         return true
     }
 
@@ -423,8 +445,8 @@ enum LockGrace {
         set { defaults?.set(newValue, forKey: Keys.unlockCheckEnds) }
     }
 
-    @discardableResult
-    private static func armUnlockCheck(_ name: DeviceActivityName, in seconds: TimeInterval) -> Bool {
+    /// A window that ends `seconds` from now, to be woken then (`intervalDidEnd`).
+    static func window(endingIn seconds: TimeInterval) -> (schedule: DeviceActivitySchedule, end: Date) {
         let calendar = Calendar.current
         let end = Date().addingTimeInterval(seconds)
         var start = end.addingTimeInterval(-(15 * 60 + 30))
@@ -440,8 +462,14 @@ enum LockGrace {
             intervalEnd: calendar.dateComponents(parts, from: endAt),
             repeats: false
         )
+        return (schedule, endAt)
+    }
+
+    @discardableResult
+    private static func armUnlockCheck(_ name: DeviceActivityName, in seconds: TimeInterval) -> Bool {
+        let (schedule, end) = window(endingIn: seconds)
         // Set first: replacing a monitor can end its old window, which must not count.
-        unlockCheckEnds[name.rawValue] = endAt
+        unlockCheckEnds[name.rawValue] = end
         do {
             try DeviceActivityCenter().startMonitoring(name, during: schedule)
             return true
@@ -539,7 +567,7 @@ enum LockGrace {
         Int(Date().timeIntervalSince(date).rounded())
     }
 
-    private static func stamp() -> String {
+    static func stamp() -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
         return formatter.string(from: Date())

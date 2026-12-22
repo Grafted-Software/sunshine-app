@@ -3,7 +3,8 @@ import Foundation
 import ManagedSettings
 
 /// Also the share's backstop (1.7.12, `ShareBackstop`): shields again after a
-/// kill while sharing.
+/// kill while sharing. And ask first's timers (Dec 22, `AskFirst`, Developer only):
+/// the end of a block, and use of the apps that nobody was asked about.
 ///
 /// The lock grace's backstop (1.7.1, Developer only): Screen Time runs this
 /// even while Sunshine is suspended or killed. After the threshold's use of the
@@ -27,6 +28,10 @@ final class ActivityMonitorExtension: DeviceActivityMonitor {
             LockGrace.unlockCheckFired(activity)
             return
         }
+        if AskFirst.isBlockEnd(activity) {
+            AskFirst.blockEnded(activity)
+            return
+        }
         if activity == ShareBackstop.activity {
             // Only the day's real end checks on the share; a stop from the app is ignored.
             if LockGrace.isNearIntervalEnd { ShareBackstop.fired(trigger: "interval-end") }
@@ -45,6 +50,10 @@ final class ActivityMonitorExtension: DeviceActivityMonitor {
         super.eventDidReachThreshold(event, activity: activity)
         if activity == ShareBackstop.activity, event == ShareBackstop.event {
             ShareBackstop.fired(trigger: "threshold")
+            return
+        }
+        if activity == AskFirst.watch, event == AskFirst.watchEvent {
+            AskFirst.useReached()
             return
         }
         guard activity == LockGrace.activity, event == LockGrace.event else { return }

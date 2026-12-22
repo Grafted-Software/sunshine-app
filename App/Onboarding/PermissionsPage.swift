@@ -30,7 +30,7 @@ struct PermissionsPage: View {
                 PermissionRow(
                     icon: "bell",
                     title: "Notifications",
-                    detail: "Lets the block screen start monitoring with one tap.",
+                    detail: "Warns you when something concerning is on your screen.",
                     state: checks.notifications,
                     settingsHint: "In Settings, tap Notifications, then turn on Allow Notifications."
                 ) {

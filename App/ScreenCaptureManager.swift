@@ -332,7 +332,7 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
     }
 
     /// A launch asked for the share (`pendingShareConsent`: the block screen's
-    /// notification, the quick action, Share Screen): the share prompt. 1.7.4
+    /// Start, the quick action, Share Screen): the share prompt. 1.7.4
     /// first tried the saved share choice; iOS 27 refused it every time (-3802,
     /// field testing), so 1.7.5 goes straight to the prompt.
     @discardableResult
@@ -426,6 +426,13 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
                     CaptureLog.line("startCapture-ok")
                     self.shareStartedAt = Date()
                     self.transition(to: .active)
+                    if CaptureDefaults.developerClosePicker {
+                        // Developer (Dec 22): Apple's share card stays up after the tap that
+                        // starts the share. Whether this puts it away without ending the
+                        // share is the test: a `stream-stopped` right after says it doesn't.
+                        self.picker.isActive = false
+                        CaptureLog.line("picker-closed after-start")
+                    }
                     if CaptureLaunch.backToPreviousApp {
                         // Asked for over another app: stay put, so a bottom-bar swipe returns to it.
                         // Start Sharing's shortcut takes the user back itself: no hint over its cover.
@@ -857,6 +864,7 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
             resume = isCapturing ? "ok" : "failed"
         }
         if !isCapturing {
+            askFirstCheckIn(from: "check-monitoring")
             endLockGrace(reason: "shortcut")
             AppBlocker.shared.apply(sharingActive: false)
         }
@@ -892,7 +900,9 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
         } else if CaptureDefaults.serverConfig == nil || Keychain.token() == nil || !CaptureDefaults.onboardingComplete {
             // As the share link: before sign-in and onboarding there's nothing to start, and no flag is left behind.
             outcome = "not-ready"
+            askFirstCheckIn(from: "start-sharing", canAsk: false)
         } else {
+            askFirstCheckIn(from: "start-sharing")
             CaptureLaunch.backToPreviousApp = true
             CaptureLaunch.pendingShareConsent = true
             shortcutCover = true
@@ -959,6 +969,19 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
                 + (sharedAfter.map { " shared-ms=\($0)" } ?? "")
         )
         return isCapturing
+    }
+
+    /// Ask first (Developer, `AskFirst`): a shortcut's action ran with no share on.
+    /// The apps are blocked from here, before the prompt; a share opens them again.
+    private func askFirstCheckIn(from action: String, canAsk: Bool = true) {
+        let started = Date()
+        guard let before = AskFirst.checkIn(canAsk: canAsk) else { return }
+        LockGrace.end(reason: "shortcut")
+        AppBlocker.shared.apply(sharingActive: false)
+        AskFirst.log(
+            "check-in from=\(action) was=\(before) can-ask=\(canAsk ? 1 : 0)"
+                + " ms=\(Int(Date().timeIntervalSince(started) * 1000))"
+        )
     }
 
     /// Start Sharing's wait: 250 looks 0.1 s apart, 25 s, under the about 30 s

@@ -1,0 +1,299 @@
+import DeviceActivity
+import Foundation
+import ManagedSettings
+
+/// Ask first, block if skipped (Dec 22, 2026; Developer, off by default). Blocking the
+/// monitored apps all day is what hides them from Spotlight and silences their
+/// notifications. With this on nothing is blocked at rest: the user's Shortcuts
+/// automation runs Start Sharing when a monitored app opens, and the apps are blocked
+/// for `blockSeconds` once a share is skipped or ends.
+///
+/// That's safe only while the automation runs, and nothing says when it's switched
+/// off. So the apps stay blocked all day until Start Sharing has run on this phone
+/// (`checkIn`), and again once Screen Time counts `watchSeconds` of their use at rest,
+/// which means nobody was asked (`useReached`). Fails closed: blocked unless `resting`.
+///
+/// Compiled into the app and the activity monitor extension, as `LockGrace` is, which
+/// sets the shields and says here what it set (`shieldsSet`). State is in the App Group.
+enum AskFirst {
+    /// How long the apps stay blocked after a skipped or ended share.
+    static let blockSeconds: TimeInterval = 15 * 60
+    /// And after the next unlock, if that ran out while the phone was locked.
+    static let blockAfterUnlockSeconds: TimeInterval = 2 * 60
+    /// Use of the apps at rest that means the automation didn't ask.
+    static let watchSeconds = 60
+    /// A block's end that comes this late wasn't delivered on time because the phone
+    /// was locked: with it in use, ends came up to 50 s late (field testing).
+    private static let lateSeconds: TimeInterval = 90
+
+    /// A block ends with a Screen Time window, which wakes the extension even with
+    /// Sunshine frozen. Two names in turn: one armed again in the callback of its own
+    /// end never fires (Dec 20, `LockGrace.unlockChain`).
+    private static let blockEnds = [DeviceActivityName("sunshine.askFirst.block.a"), DeviceActivityName("sunshine.askFirst.block.b")]
+    static let watch = DeviceActivityName("sunshine.askFirst.use")
+    static let watchEvent = DeviceActivityEvent.Name("sunshine.askFirst.use")
+
+    static func isBlockEnd(_ activity: DeviceActivityName) -> Bool { blockEnds.contains(activity) }
+
+    private enum Keys {
+        static let on = "askFirstOn"
+        static let shortcutSeenAt = "askFirstShortcutSeenAt"
+        static let resting = "askFirstResting"
+        static let afterUnlock = "askFirstAfterUnlock"
+        static let blockName = "askFirstBlockName"
+        static let blockEndsAt = "askFirstBlockEndsAt"
+        static let watchArmedAt = "askFirstWatchArmedAt"
+        static let lastLine = "askFirstLastLine"
+        // Mirror of CaptureDefaultsKeys.
+        static let safariActiveUntil = "safariActiveUntil"
+    }
+
+    private static var defaults: UserDefaults? { UserDefaults(suiteName: "group.com.graftedsoftware.sunshine") }
+
+    // MARK: - State
+
+    static var isOn: Bool { defaults?.bool(forKey: Keys.on) ?? false }
+
+    /// When the automation last ran with no share on; nil until it has, and again once
+    /// it's found missing.
+    private(set) static var shortcutSeenAt: Date? {
+        get { defaults?.object(forKey: Keys.shortcutSeenAt) as? Date }
+        set { defaults?.set(newValue, forKey: Keys.shortcutSeenAt) }
+    }
+
+    /// The last block is over and nobody was asked since.
+    private static var resting: Bool {
+        get { defaults?.bool(forKey: Keys.resting) ?? false }
+        set { defaults?.set(newValue, forKey: Keys.resting) }
+    }
+
+    /// Nothing is blocked: the automation asks when a monitored app opens.
+    static var isResting: Bool { isOn && resting && shortcutSeenAt != nil }
+
+    /// The block's time ran out while the phone was locked, so it comes back once, for
+    /// `blockAfterUnlockSeconds` after the unlock (`blockEnded`).
+    private static var afterUnlock: Bool {
+        get { defaults?.bool(forKey: Keys.afterUnlock) ?? false }
+        set { defaults?.set(newValue, forKey: Keys.afterUnlock) }
+    }
+
+    /// The planned end of the current block; nil when none is timed.
+    private(set) static var blockEndsAt: Date? {
+        get { defaults?.object(forKey: Keys.blockEndsAt) as? Date }
+        set { defaults?.set(newValue, forKey: Keys.blockEndsAt) }
+    }
+
+    private static var watchArmedAt: Date? {
+        get { defaults?.object(forKey: Keys.watchArmedAt) as? Date }
+        set { defaults?.set(newValue, forKey: Keys.watchArmedAt) }
+    }
+
+    /// The last event, for Developer.
+    static var lastLine: String? { defaults?.string(forKey: Keys.lastLine) }
+
+    // MARK: - The app
+
+    /// Developer's switch. Starts from nothing either way; the caller applies the shields next.
+    static func setOn(_ on: Bool) {
+        guard on != isOn else { return }
+        clear()
+        shortcutSeenAt = nil
+        defaults?.set(on, forKey: Keys.on)
+        log(on ? "on" : "off")
+    }
+
+    /// Start Sharing or Check Monitoring ran with no share on, so the automation works on
+    /// this phone. The block starts here, before the prompt, so however the prompt is
+    /// skipped (cancelled, left, Sunshine killed) the apps are blocked. `canAsk` false:
+    /// signed out, so nothing will ask, and they're blocked all day. The caller applies
+    /// the shields next. Returns what was going on until now, for the log; nil when off.
+    static func checkIn(canAsk: Bool) -> String? {
+        guard isOn else { return nil }
+        let before = isResting ? "rest" : LockGrace.isActive ? "locked-open" : shortcutSeenAt != nil ? "blocked" : "all-day"
+        clear()
+        shortcutSeenAt = canAsk ? Date() : nil
+        LockGrace.writeProbe() // for `blockEnded`, which has to tell whether the phone is locked
+        return before
+    }
+
+    // MARK: - With the shields
+
+    /// `LockGrace.applyShields` has set the shields: starts and stops the timers to match.
+    /// `on`: blocking is on and there's no share. `up`: the apps are shielded. Idempotent.
+    static func shieldsSet(on: Bool, up: Bool) {
+        guard isOn else { return }
+        if !on {
+            clear()
+        } else if isResting {
+            startWatch()
+        } else {
+            stopWatch()
+            if up && shortcutSeenAt != nil {
+                startBlockEnd()
+            } else {
+                stopBlockEnd() // open while locked, or blocked all day
+            }
+        }
+    }
+
+    private static func clear() {
+        resting = false
+        afterUnlock = false
+        stopBlockEnd()
+        stopWatch()
+    }
+
+    /// The extension's own changes.
+    private static func applyShields() {
+        LockGrace.applyShields(
+            to: ManagedSettingsStore(named: LockGrace.storeName),
+            selection: LockGrace.blockedSelection,
+            on: LockGrace.blockingEnabled && !LockGrace.sharing
+        )
+    }
+
+    // MARK: - The block's end
+
+    private static func startBlockEnd() {
+        if let end = blockEndsAt {
+            guard Date() > end.addingTimeInterval(lateSeconds) else { return }
+            afterUnlock = true // it ran out and iOS hasn't said so: `blockEnded`'s late case
+        }
+        armBlockEnd()
+    }
+
+    private static func armBlockEnd() {
+        let name = defaults?.string(forKey: Keys.blockName) == blockEnds[0].rawValue ? blockEnds[1] : blockEnds[0]
+        let seconds = afterUnlock ? blockAfterUnlockSeconds : blockSeconds
+        let (schedule, end) = LockGrace.window(endingIn: seconds)
+        // Set first: replacing a monitor can end its old window, which must not count.
+        defaults?.set(name.rawValue, forKey: Keys.blockName)
+        blockEndsAt = end
+        do {
+            try DeviceActivityCenter().startMonitoring(name, during: schedule)
+            log("blocked for=\(Int(seconds))s")
+        } catch {
+            // Blocked until the automation or Sunshine runs again.
+            blockEndsAt = nil
+            log("block-end arm-failed \(error)")
+        }
+    }
+
+    private static func stopBlockEnd() {
+        guard blockEndsAt != nil else { return }
+        blockEndsAt = nil
+        DeviceActivityCenter().stopMonitoring(blockEnds)
+    }
+
+    /// The extension: a block's window ended. An end long before the planned one came
+    /// from a stop or a replaced window, and is ignored.
+    ///
+    /// Unlocked, the block is over. If its time ran out while the phone was locked, a
+    /// monitored app may have been left in front behind its block screen, and an unlock
+    /// straight into it doesn't always run the automation (field testing). So the apps
+    /// open only while the phone stays locked, which lets their notifications in, and are
+    /// blocked once more, for `blockAfterUnlockSeconds`, after the unlock (`LockGrace`'s
+    /// unlock check). That block's end is final, or short visits would never get to rest.
+    static func blockEnded(_ activity: DeviceActivityName) {
+        guard isOn, activity.rawValue == defaults?.string(forKey: Keys.blockName),
+              let end = blockEndsAt, Date() >= end.addingTimeInterval(-5) else { return }
+        blockEndsAt = nil
+        guard LockGrace.blockingEnabled, !LockGrace.sharing, !LockGrace.isActive else { return }
+        let locked = LockGrace.lockedState
+        let late = Date().timeIntervalSince(end)
+        let about = "block-end late=\(Int(late))s locked=\(locked) after-unlock=\(afterUnlock ? 1 : 0)"
+        if !afterUnlock, locked == "1" || late > lateSeconds {
+            afterUnlock = true
+            if locked == "1", LockGrace.beginWhileLocked() {
+                applyShields()
+                log("\(about) open-while-locked")
+            } else {
+                armBlockEnd()
+                log("\(about) blocked-again")
+            }
+            return
+        }
+        // The watch before the shields come down: without it nothing would notice that
+        // the automation is gone.
+        guard startWatch() else {
+            armBlockEnd()
+            return
+        }
+        afterUnlock = false
+        resting = true
+        applyShields()
+        log("\(about) rest")
+    }
+
+    // MARK: - The watch at rest
+
+    /// Watches the use of the chosen apps, every day until stopped, on the share's
+    /// backstop's schedule: its event always came 60 s or more after it was armed (162
+    /// times by Dec 22, field testing), where `LockGrace`'s from-now interval never fired.
+    @discardableResult
+    private static func startWatch() -> Bool {
+        let selection = LockGrace.blockedSelection
+        // Only websites chosen: they stay blocked, and an event with no app counts everything.
+        guard !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty else { return true }
+        let center = DeviceActivityCenter()
+        if watchArmedAt != nil, center.activities.contains(watch) { return true }
+        let schedule = DeviceActivitySchedule(
+            intervalStart: DateComponents(hour: 0, minute: 0, second: 0),
+            intervalEnd: DateComponents(hour: 23, minute: 59, second: 59),
+            repeats: true
+        )
+        let watched = DeviceActivityEvent(
+            applications: selection.applicationTokens,
+            categories: selection.categoryTokens,
+            threshold: DateComponents(minute: watchSeconds / 60, second: watchSeconds % 60),
+            includesPastActivity: false
+        )
+        do {
+            try center.startMonitoring(watch, during: schedule, events: [watchEvent: watched])
+            watchArmedAt = Date()
+            return true
+        } catch {
+            watchArmedAt = nil
+            log("watch arm-failed \(error)")
+            return false
+        }
+    }
+
+    /// Also `AppBlocker`, when other apps are chosen: the next `shieldsSet` watches those.
+    static func stopWatch() {
+        guard watchArmedAt != nil else { return }
+        watchArmedAt = nil
+        DeviceActivityCenter().stopMonitoring([watch])
+    }
+
+    /// The extension: the apps were used for `watchSeconds` at rest and nobody was asked,
+    /// so the automation is switched off or doesn't cover one of them. Blocked all day
+    /// until it runs again.
+    static func useReached() {
+        guard let armedAt = watchArmedAt else {
+            DeviceActivityCenter().stopMonitoring([watch])
+            return
+        }
+        stopWatch()
+        guard isResting, LockGrace.blockingEnabled, !LockGrace.sharing else { return }
+        // Apple counts an app's own website as use of the app. Safari has its own
+        // monitoring (the extension, which pings while a page is on screen): watch on.
+        let safari = (defaults?.object(forKey: Keys.safariActiveUntil) as? Date).map { $0 > Date() } ?? false
+        let about = "use-reached after=\(Int(Date().timeIntervalSince(armedAt)))s safari=\(safari ? 1 : 0)"
+        if safari && startWatch() {
+            log("\(about) watching")
+            return
+        }
+        resting = false
+        shortcutSeenAt = nil
+        applyShields()
+        log("\(about) blocked-all-day")
+    }
+
+    // MARK: - Helpers
+
+    static func log(_ line: String) {
+        defaults?.set("\(LockGrace.stamp()) \(line)", forKey: Keys.lastLine)
+        LockGrace.log("ask-first \(line)")
+    }
+}

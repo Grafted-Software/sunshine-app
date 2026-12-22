@@ -3,7 +3,7 @@ import UIKit
 /// The Home Screen quick action (1.7.4): long-press Sunshine's icon → Share Screen
 /// opens the share prompt at once (`UIApplicationShortcutItems` in project.yml).
 /// It goes through the same path as `sunshine://share`
-/// (`ShieldNotificationRouter.onURL`): the share prompt, and,
+/// (`NotificationRouter.onURL`): the share prompt, and,
 /// started from the Home Screen, goes back there once the share is on.
 ///
 /// SwiftUI has no quick-action hook, so the app delegate hands every scene a
@@ -40,7 +40,7 @@ final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
         CaptureLog.line("quick-action share launch=\(launch)")
         // onURL is set in the App's init, before any scene connects.
         DispatchQueue.main.async {
-            ShieldNotificationRouter.shared.onURL?(CaptureLaunch.shareURL)
+            NotificationRouter.shared.onURL?(CaptureLaunch.shareURL)
         }
         return true
     }

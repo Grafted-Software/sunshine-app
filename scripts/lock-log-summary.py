@@ -9,7 +9,8 @@ stop (its code, and whether it was a lock: -3817 stops are told apart by `stop-c
 the backstop, a hold, the share back), whether the backstop fired while the phone was locked, and whether the share
 came back without the consent prompt. --tz shows local times (the log is UTC); --all keeps every line in the timeline.
 
-Lines read (App/ScreenCaptureManager.swift, ScreenTime/LockGrace.swift, App/AppIntents/SunshineShortcuts.swift):
+Lines read (App/ScreenCaptureManager.swift, ScreenTime/LockGrace.swift, ScreenTime/AskFirst.swift,
+Shared/CaptureLaunch.swift, App/AppIntents/SunshineShortcuts.swift):
   stream-stopped code=          stop-or-lock waiting      stop-classified lock|user|resumed reason=   paused-for-lock code=      relock-check unlocked    resume-after-unlock
   startCapture-call | -ok | -error | -watchdog            resume-missing-filter    picker-present   stop-requested
   lock-grace start code= mode= hold= picked= backstop= reshield-on-wake= shortcut-resume= locked=
@@ -18,7 +19,12 @@ Lines read (App/ScreenCaptureManager.swift, ScreenTime/LockGrace.swift, App/AppI
   lock-backstop threshold|interval-end shielded= after= locked= sharing= | ... ignored grace=0
   lock-wake signal= state= can-resume= reshield-on-wake= app= locked=
   lock-signal protected-data-available|unavailable       lock-shortcut-check sharing= grace= state= resume= ...
-  lock-setting ...              shield-start pressed      shield-start tapped      shortcut-is-screen-shared
+  lock-setting ...              shortcut-is-screen-shared
+  shield-shown category=0|1     shield-start pressed      shield-start opened ms=        (the block screen, Dec 22)
+  shortcut-start-sharing OUTCOME sharing= state=          picker-closed after-start       developer-close-picker 0|1
+  ask-first check-in from= was=rest|blocked|all-day|locked-open can-ask=0|1 ms=          (ask first, Dec 22)
+  ask-first blocked for=Ns      ask-first block-end late=Ns locked= after-unlock=0|1 rest|open-while-locked|blocked-again
+  ask-first use-reached after=Ns safari=0|1 blocked-all-day|watching      ask-first on|off | ... arm-failed
   resume-failed reason=error|watchdog|missing-filter launch=0|1 [show-picker | app=]   (1.7.2; launch= 1.7.4)
   resume-saved launch= state= back= app=    resume-for-launch adopted back=    quick-action share launch=cold|warm   (1.7.4)
   startCapture-ok [resumed launch=0|1]      startCapture-watchdog after=Ns resume=0|1   (1.7.4)
@@ -32,7 +38,7 @@ import sys
 
 KEEP = re.compile(
     r"^(stream-stopped|stop-or-lock|stop-classified|paused-for-lock|relock-check|resume-|startCapture-|"
-    r"picker-|stop-requested|lock-|shield-start|shortcut-is-screen-shared|quick-action|fail )"
+    r"picker-|developer-close-picker|stop-requested|lock-|shield-|ask-first|shortcut-|quick-action|fail )"
 )
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) (.*)$")
 
