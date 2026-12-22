@@ -17,7 +17,7 @@ struct AskFirstCard: View {
                     .tint(Theme.sage)
             }
             if askFirst {
-                DevSetting(note: "How long the apps stay blocked after a skipped or ended share, from the next one on. Sharing opens them sooner. Default: 5 min.") {
+                DevSetting(note: "How long the apps stay blocked after a skipped or ended share, from the next one on. Sharing opens them sooner. Once this iPhone has counted time on a block screen, a block lasts while you're on one and ends 90 s after you leave it. Default: 5 min.") {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Blocked for")
                         Picker("Blocked for", selection: $blockMinutes) {
@@ -56,6 +56,7 @@ struct AskFirstCard: View {
                     title: "Start Sharing last asked",
                     text: AskFirst.shortcutSeenAt?.formatted(date: .abbreviated, time: .standard) ?? "not yet"
                 )
+                DevReadout(title: "Time on a block screen", text: AskFirst.countsBlockScreen ? "counted" : "not counted yet")
                 DevReadout(title: "Last event", text: AskFirst.lastLine ?? "none yet")
             }
         }
