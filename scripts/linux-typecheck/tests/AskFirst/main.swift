@@ -83,6 +83,16 @@ expect(Phone.websiteBlocked, "a website picked by itself stays blocked: the auto
 expect(Phone.isLive(AskFirst.watch), "and use is watched")
 Phone.leave()
 
+// Asked again and again, as when the shortcut opens the app after each skip: the windows of the blocks before, stopped
+// early, end too, one of them under the name that's in use again. That isn't the end of the block.
+Phone.shares = false
+for _ in 1...3 { Phone.open(Phone.video) }
+Phone.wait(14 * minute + 50)
+expect(allBlocked, "asked three times: still blocked at 14:50")
+Phone.wait(12)
+expect(allOpen && AskFirst.isResting, "and open at 15:02")
+Phone.leave()
+
 // At rest for days, then asked: blocked from before the prompt, open with the share, and nothing left running.
 Phone.wait(26 * 60 * minute)
 expect(allOpen, "at rest the next day too")
@@ -147,8 +157,10 @@ Phone.open(Phone.video)
 Phone.countsAudio = true
 Phone.countsOlderUse = true
 Phone.lock()
+Phone.wait(20)
+expect(allOpen, "older use counted right after the lock: open")
 Phone.wait(3 * 60 * minute)
-expect(allOpen, "older use counted: open for as long as it's locked")
+expect(allOpen, "for as long as it's locked")
 Phone.unlock()
 Phone.wait(35)
 expect(allBlocked, "and blocked after the unlock")
