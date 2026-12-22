@@ -95,12 +95,19 @@ enum Phone {
 
     static func leave() { front = nil }
 
-    /// The Screen Time check that tells a lock can't read the probe file while the phone is locked.
     static func lock() {
         guard !locked else { return }
         if Sunshine.sharing { Sunshine.endShare(lock: true) }
         locked = true
-        if FileManager.default.fileExists(atPath: probe.path) {
+        protectedIn = 10
+    }
+
+    /// The probe file, which tells the extension that the phone is locked, can still be read for about 10 s after a lock.
+    private static var protectedIn = 0
+    private static func protect(after seconds: Int) {
+        guard protectedIn > 0 else { return }
+        protectedIn -= seconds
+        if protectedIn <= 0, FileManager.default.fileExists(atPath: probe.path) {
             try! FileManager.default.removeItem(at: probe)
             try! FileManager.default.createDirectory(at: probe, withIntermediateDirectories: false)
         }
@@ -110,6 +117,7 @@ enum Phone {
     static func unlock() {
         guard locked else { return }
         locked = false
+        protectedIn = 0
         if FileManager.default.fileExists(atPath: probe.path) {
             try! FileManager.default.removeItem(at: probe)
             LockGrace.writeProbe()
@@ -124,9 +132,10 @@ enum Phone {
     static func wait(_ seconds: Int) {
         var left = seconds
         while left > 0 {
-            let step = strayEnds.isEmpty ? min(left, nextCall ?? left) : 1
+            let step = strayEnds.isEmpty ? [left, nextCall, protectedIn].compactMap { $0 }.filter { $0 > 0 }.min()! : 1
             now += Double(step)
             left -= step
+            protect(after: step)
             Sunshine.heartbeat()
             screenTime(after: step)
             everyStep()

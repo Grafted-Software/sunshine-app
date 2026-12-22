@@ -405,24 +405,24 @@ enum LockGrace {
             backstopArmed = false
             return
         }
-        // The threshold can't truly be reached sooner than its own length after the
-        // arm: Screen Time counted older use. Watch again from now, at most 3 times
-        // per grace, then shield as before (fail closed). But never with the phone
-        // locked: that would stop the audio the grace is for, and nobody is looking.
-        // The unlock checks shield.
+        // Two events that say nothing about an unlocked phone, where a shield would stop
+        // the audio the grace is for (Dec 11): one sooner than its own length after the
+        // arm (Screen Time counted older use), and one with the phone locked. Watch
+        // again, after an early one at most 3 times per grace, and leave the apps to the
+        // unlock checks. Without a check to come, shield (fail closed).
         if trigger == "threshold", let armedAt = defaults?.object(forKey: Keys.armedAt) as? Date {
             let elapsed = Int(Date().timeIntervalSince(armedAt).rounded())
             let early = elapsed < backstopSeconds - 1
-            let rearms = (defaults?.integer(forKey: Keys.rearms) ?? 0) + (early ? 1 : 0)
-            if locked == "1" || early && rearms <= 3 {
+            if early || locked == "1" {
+                let rearms = (defaults?.integer(forKey: Keys.rearms) ?? 0) + (early ? 1 : 0)
+                defaults?.set(rearms, forKey: Keys.rearms)
                 DeviceActivityCenter().stopMonitoring([activity])
                 backstopArmed = false
-                defaults?.set(rearms, forKey: Keys.rearms)
                 let line = "lock-backstop threshold-\(early ? "early" : "locked") after-arm=\(elapsed)s rearm=\(rearms) locked=\(locked)"
                 defaults?.set("\(stamp()) \(line)", forKey: Keys.firedLine)
                 log(line)
                 let watching = rearms <= 3 && armBackstop()
-                if watching || locked == "1" { return }
+                if watching || !unlockCheckEnds.isEmpty { return }
             }
         }
         since = nil
