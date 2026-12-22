@@ -10,11 +10,21 @@ See the issues on GitHub.
 - Offer the head and the Freepik with features to everyone: drop `developerOnly` from the server's manifest entries
   (everyone then downloads Freepik once more, about 90 MB).
 
+## Ask first's next steps (Dec 22, iOS only: no other client blocks apps)
+A Developer switch until a test on a phone says whether the automation asks every time a monitored app opens (Spotlight,
+a notification, the app switcher, an unlock) and how reliably Screen Time's timers come (`ask-first` log lines).
+- A setup screen: adds the shortcut, and draws the chosen apps (Sunshine can't name them) beside the step that picks them in Shortcuts.
+- Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app.
+- "Always block" stays, as a setting.
+- End the 2 minutes after an unlock sooner when nobody ran into the block screen, if `shield-shown` turns out to be logged.
+- Apple's share card: if closing it by code doesn't end the share, do it for everyone.
+
 ## Deferred bugs and polish
 - **Screen Time denied** never shows "Open Settings": `AppBlocker` only exposes `approved`.
 - **Every sign-in adds a "Safari monitoring turned on" digest line,** because the server's flag is per account.
-- **The cold-launch shield flow** needs device verification. Does showing the picker background the scene and clear `fromShield` early?
-- **A focus mode can hide the block-screen notification banner.** Consider time-sensitive notifications, which need an entitlement.
+- **The cold-launch shield flow** needs device verification. Does showing the picker background the scene and clear `backToPreviousApp` early?
+- ~~**A focus mode can hide the block-screen notification banner.**~~ No banner since Dec 22: Start opens Sunshine.
+- **The block screen's Start on an iPad with Sunshine already on screen** (Split View): no scene phase changes, so the press isn't noticed until Sunshine is next brought forward, and after 20 s it no longer counts.
 - ~~**The 'escort' keyword matches "Ford Escort"**~~ Fixed Oct 24: `escort*` is an ambiguous word now, counted only in the domain or with an image score of 0.30 or more. Dec 5: it still flagged a presidential escort with an image's support, so "escort" now counts only in a pair ("escort service", "female escort"; the lists take phrases).
 - ~~**Review the other keywords for everyday senses**~~ Done Dec 5: `sex*`, `nude`, `naked` and `xxx` are pairs too. Watch field testing for what the pairs now miss ("sexting", a `.xxx` domain alone).
 - **SCA still runs** when the score is already ≥ 0.95.
@@ -31,7 +41,7 @@ Audited Dec 6 for the first release; 1.7.13 fixed the code side (CHANGELOG). The
 - ~~**Developer in App Review:** it showed to every sandbox build, App Review's included.~~ 1.7.13: by account (`DEVELOPER_EMAILS`). **Parity gap:** Windows' Developer page and test mode don't read the flag (not on a store yet).
 - **Donations:** none in the app (guideline 3.2.2: only approved nonprofits collect in an app). The landing page carries the Donate link.
 - **Family Controls `.individual`:** review the guideline 2.5.x wording.
-- **Notification-based "Start"** from a shield: make sure the copy is clear.
+- ~~**Notification-based "Start"** from a shield: make sure the copy is clear.~~ No notification since Dec 22.
 - **Sign-in before Screen Time (5.1.1(v), raised Dec 12 on 1.7.13):** answered in the 1.7.14 reply (partner reporting is the account-based core). If Apple asks again, build account-less use: each device its own server user, a first name only when adding a partner, sign-in to sync (all clients).
 - ~~**Allow buttons, required notifications, price words in screenshots (Dec 12).**~~ 1.7.14 and the listing (CHANGELOG).
 - **Apple's nudity check feeds partner reports** (found Nov 9). Sensitive Content Analysis's documentation says it is "not ... a way for an app to report on someone's behavior" and not to "transmit any information off the person's device" about its verdict. Soulair scores its yes 0.95 and sends `nudity_check` (the server words it "possible nudity (Apple's check)"). Take it out of what is reported, keeping at most the on-device warning, or get Apple's answer in writing. **1.7.13: never counts** (`Detector.sensitiveCounts`), whatever the switches say. **Done in 1.7.12 (Dec 4):** off by default in the app as well as in the live tuning; on iOS 27 a yes counts only with `sexuallyExplicit`. The Developer toggles remain for tests. `safari.sensitive` and `stage1.sensitive` in the tuning file switch it off without a build. On iOS 27 its yes also covers gore and violence unless `detectedTypes` holds `sexuallyExplicit`, which `Detector` doesn't check.

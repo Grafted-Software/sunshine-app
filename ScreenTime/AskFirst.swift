@@ -22,8 +22,8 @@ enum AskFirst {
     static let blockAfterUnlockSeconds: TimeInterval = 2 * 60
     /// Use of the apps at rest that means the automation didn't ask.
     static let watchSeconds = 60
-    /// A block's end that comes this late wasn't delivered on time because the phone
-    /// was locked: with it in use, ends came up to 50 s late (field testing).
+    /// A block's end that comes this late waited for an unlock: the ends seen so far
+    /// came at most 23 s late (field testing).
     private static let lateSeconds: TimeInterval = 90
 
     /// A block ends with a Screen Time window, which wakes the extension even with
