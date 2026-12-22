@@ -14,6 +14,10 @@ away Apple's card, go back. And blocking the apps all day hides them from Spotli
   always run the automation. It fails closed: blocked all day until Start Sharing (or Check Monitoring) has run on the
   phone, and again once Screen Time counts 60 s of the apps' use at rest that nobody was asked about, as when the
   automation is switched off. Websites picked one by one stay blocked. Log lines `ask-first`.
+- **How long a block lasts is a choice in Developer** (**Blocked for**: 1, 2, 5, 10 or 15 minutes; 15 by default), from
+  the next block on. The length is what sitting a block out costs: an app left in front behind its block screen opens
+  with nobody asked when the block ends, for the minute Screen Time takes to count. Done over and over that's about 4
+  minutes an hour with 15 minute blocks, 10 with 5 and 20 with 2.
 - **The block screen's Start opens Sunshine** on the share prompt. Root cause: a shield extension couldn't open its app,
   so Start posted a notification to tap, which took about 3 s to show and needed notifications allowed. Fix: iOS 26.5's
   `ShieldActionResponse.openParentalControlsApp`; the press goes through the App Group (`ShieldStart.press`,
@@ -32,7 +36,8 @@ away Apple's card, go back. And blocking the apps all day hides them from Spotli
   blocking on a pretend phone (`scripts/linux-typecheck/tests/AskFirst`), whose timers come as late as field testing has
   seen: each case, then 60 phones doing anything in any order. The most use nobody was asked about was 138 s, over 660
   such phones. `lock-log-summary.py` reads the new lines.
-- iOS only: no other client blocks apps. Not yet tried on a phone.
+- iOS only: no other client blocks apps. First tried on a phone on Dec 22: one tap to share, and the block screen a few
+  seconds after the share was stopped.
 
 ## Unreleased
 - **The second look is 5 s after the first, on every client (Dec 18).** Root cause: iOS reported a shirtless man on

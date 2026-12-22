@@ -6,7 +6,7 @@ import ManagedSettings
 /// monitored apps all day is what hides them from Spotlight and silences their
 /// notifications. With this on nothing is blocked at rest: the user's Shortcuts
 /// automation runs Start Sharing when a monitored app opens, and the apps are blocked
-/// for `blockSeconds` once a share is skipped or ends.
+/// for `blockMinutes` once a share is skipped or ends.
 ///
 /// That's safe only while the automation runs, and nothing says when it's switched
 /// off. So the apps stay blocked all day until Start Sharing has run on this phone
@@ -16,8 +16,9 @@ import ManagedSettings
 /// Compiled into the app and the activity monitor extension, as `LockGrace` is, which
 /// sets the shields and says here what it set (`shieldsSet`). State is in the App Group.
 enum AskFirst {
-    /// How long the apps stay blocked after a skipped or ended share.
-    static let blockSeconds: TimeInterval = 15 * 60
+    /// How long the apps can stay blocked after a skipped or ended share (`blockMinutes`).
+    static let blockChoices = [1, 2, 5, 10, 15]
+    static let defaultBlockMinutes = 15
     /// And after the next unlock, if that ran out while the phone was locked.
     static let blockAfterUnlockSeconds: TimeInterval = 2 * 60
     /// Use of the apps at rest that means the automation didn't ask.
@@ -37,6 +38,7 @@ enum AskFirst {
 
     private enum Keys {
         static let on = "askFirstOn"
+        static let blockMinutes = "askFirstBlockMinutes"
         static let shortcutSeenAt = "askFirstShortcutSeenAt"
         static let resting = "askFirstResting"
         static let afterUnlock = "askFirstAfterUnlock"
@@ -53,6 +55,20 @@ enum AskFirst {
     // MARK: - State
 
     static var isOn: Bool { defaults?.bool(forKey: Keys.on) ?? false }
+
+    /// How long the next block lasts (Developer). An app left in front behind its block
+    /// screen opens with nobody asked when the block ends, until `useReached`: this is
+    /// what sitting that out costs. Asking again and sharing ends a block at any time.
+    static var blockMinutes: Int {
+        get {
+            let chosen = defaults?.object(forKey: Keys.blockMinutes) as? Int ?? defaultBlockMinutes
+            return blockChoices.contains(chosen) ? chosen : defaultBlockMinutes
+        }
+        set {
+            defaults?.set(newValue, forKey: Keys.blockMinutes)
+            log("block-minutes=\(newValue)")
+        }
+    }
 
     /// When the automation last ran with no share on; nil until it has, and again once
     /// it's found missing.
@@ -164,7 +180,7 @@ enum AskFirst {
 
     private static func armBlockEnd() {
         let name = defaults?.string(forKey: Keys.blockName) == blockEnds[0].rawValue ? blockEnds[1] : blockEnds[0]
-        let seconds = afterUnlock ? blockAfterUnlockSeconds : blockSeconds
+        let seconds = afterUnlock ? blockAfterUnlockSeconds : TimeInterval(blockMinutes * 60)
         let (schedule, end) = LockGrace.window(endingIn: seconds)
         // Set first: replacing a monitor can end its old window, which must not count.
         defaults?.set(name.rawValue, forKey: Keys.blockName)

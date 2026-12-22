@@ -47,6 +47,7 @@ func start(askFirst: Bool = true, at time: String = "2026-12-22T10:00:00Z") {
     selection.webDomainTokens = [Phone.website]
     AppBlocker.shared.choose(selection)
     AskFirst.setOn(askFirst)
+    group.removeObject(forKey: "askFirstBlockMinutes")
     AppBlocker.shared.apply(sharingActive: false)
 }
 
@@ -83,9 +84,35 @@ expect(Phone.websiteBlocked, "a website picked by itself stays blocked: the auto
 expect(Phone.isLive(AskFirst.watch), "and use is watched")
 Phone.leave()
 
+// Developer's other lengths, from the next block on.
+for minutes in AskFirst.blockChoices {
+    start()
+    AskFirst.blockMinutes = minutes
+    Phone.open(Phone.video)
+    Phone.leave()
+    AskFirst.blockMinutes = 15
+    Phone.wait(minutes * minute - 10)
+    expect(allBlocked, "\(minutes) min: blocked 10 s before the end")
+    Phone.wait(12)
+    expect(allOpen && AskFirst.isResting, "\(minutes) min: open 2 s after it")
+}
+AskFirst.blockMinutes = 7
+expect(AskFirst.blockMinutes == 15, "a length that isn't offered counts as the default")
+
+// The block sat out on the block screen: the app opens with nobody asked, once, for a minute.
+start()
+AskFirst.blockMinutes = 5
+Phone.open(Phone.video)
+Phone.wait(5 * minute + 50)
+expect(allOpen && Phone.unasked == 50, "sat out: open, and used with nobody asked")
+Phone.wait(12)
+expect(allBlocked && AskFirst.shortcutSeenAt == nil, "until a minute of it")
+Phone.wait(24 * 60 * minute)
+expect(allBlocked, "then blocked until it's asked about, however long it's sat out")
+
 // Asked again and again, as when the shortcut opens the app after each skip: the windows of the blocks before, stopped
 // early, end too, one of them under the name that's in use again. That isn't the end of the block.
-Phone.shares = false
+start()
 for _ in 1...3 { Phone.open(Phone.video) }
 Phone.wait(14 * minute + 50)
 expect(allBlocked, "asked three times: still blocked at 14:50")
@@ -349,6 +376,7 @@ for phone in 1...60 where failures == 0 {
     var picked = FamilyActivitySelection()
     picked.applicationTokens = [Phone.video]
     LockGrace.pickedApps = picked
+    AskFirst.blockMinutes = AskFirst.blockChoices[phone % AskFirst.blockChoices.count]
     Phone.everyStep = {
         guard failures == 0 else { return }
         var what: String { "phone \(phone) after \(did.suffix(12).joined(separator: ", "))" }
@@ -390,7 +418,10 @@ for phone in 1...60 where failures == 0 {
     Phone.open(Phone.video)
     Phone.leave()
     let blockFor = Int(AskFirst.blockEndsAt?.timeIntervalSince(Phone.now) ?? 1_000_000)
-    expect(blockFor <= (Calendar.current.component(.hour, from: Phone.now) == 23 ? 31 : 15) * minute, "phone \(phone): \(blockFor) s")
+    // A Screen Time window can't start the day before, so around midnight a block can last until 00:15:30.
+    let clock = Calendar.current.dateComponents([.hour, .minute], from: Phone.now)
+    let byMidnight = clock.hour == 23 && clock.minute! >= 45 || clock.hour == 0 && clock.minute! < 16
+    expect(blockFor <= (byMidnight ? 31 : AskFirst.blockMinutes) * minute, "phone \(phone): \(blockFor) s")
     Phone.wait(blockFor + (punctual ? 2 : 25))
     expect(AskFirst.isResting && allOpen, "phone \(phone): back at rest after a skipped share")
     Phone.everyStep = {}

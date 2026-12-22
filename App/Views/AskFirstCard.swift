@@ -7,15 +7,27 @@ struct AskFirstCard: View {
     @Environment(ScreenCaptureManager.self) private var manager
 
     @State private var askFirst = AskFirst.isOn
+    @State private var blockMinutes = AskFirst.blockMinutes
     @State private var closePicker = CaptureDefaults.developerClosePicker
 
     var body: some View {
         DevCard(title: "Fewer steps to share", systemImage: "hand.tap") {
-            DevSetting(note: "Your automation's Start Sharing asks when a monitored app opens, and the apps are blocked for 15 minutes only after a skipped or ended share. They stay blocked all day until Start Sharing has run once, and again after a minute of use it didn't ask about. Default: off.") {
+            DevSetting(note: "Your automation's Start Sharing asks when a monitored app opens, and the apps are blocked only after a skipped or ended share. They stay blocked all day until Start Sharing has run once, and again after a minute of use it didn't ask about. Default: off.") {
                 Toggle("Ask first, block if skipped", isOn: $askFirst)
                     .tint(Theme.sage)
             }
             if askFirst {
+                DevSetting(note: "How long the apps stay blocked after a skipped or ended share, from the next one on. Sharing opens them sooner. Default: 15 min.") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Blocked for")
+                        Picker("Blocked for", selection: $blockMinutes) {
+                            ForEach(AskFirst.blockChoices, id: \.self) { minutes in
+                                Text("\(minutes) min").tag(minutes)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                }
                 statusSection
             }
             Divider()
@@ -27,6 +39,9 @@ struct AskFirstCard: View {
         .onChange(of: askFirst) { _, on in
             AskFirst.setOn(on)
             AppBlocker.shared.apply(sharingActive: manager.isCapturing)
+        }
+        .onChange(of: blockMinutes) { _, minutes in
+            AskFirst.blockMinutes = minutes
         }
         .onChange(of: closePicker) { _, on in
             CaptureDefaults.developerClosePicker = on
