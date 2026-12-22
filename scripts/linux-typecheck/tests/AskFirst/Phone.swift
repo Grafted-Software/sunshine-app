@@ -20,6 +20,14 @@ enum Phone {
     /// Whether Screen Time's callbacks come while the phone is locked. Seen up to about 3 minutes after a lock; Apple
     /// says only with the device in use, so with this off they wait for the unlock.
     static var wakesWhileLocked = true
+    /// Seconds a window's end comes late: at most 23 so far.
+    static var lateness: () -> Int = { 0 }
+    /// Windows end and iOS doesn't say so.
+    static var losesEnds = false
+    /// Whether Screen Time counts an app's audio through a lock as its use. Not known.
+    static var countsAudio = false
+    /// A use event counts the day's earlier use too, and comes 2 s after it's armed (Dec 11, field testing).
+    static var countsOlderUse = false
     /// The user's automation is on, and what they answer when it asks.
     static var automation = true
     static var shares = false
@@ -30,6 +38,7 @@ enum Phone {
     static var everyStep: () -> Void = {}
 
     private struct Monitor {
+        /// When iOS says that the window ended.
         var end: Foundation.Date
         let repeats: Bool
         let events: [DeviceActivityEvent.Name: DeviceActivityEvent]
@@ -50,7 +59,10 @@ enum Phone {
             let seconds = (time.hour ?? 0) * 3600 + (time.minute ?? 0) * 60 + (time.second ?? 0)
             var end = Calendar.current.startOfDay(for: now).addingTimeInterval(Double(seconds))
             if end <= now { end += 24 * 3600 }
-            monitors[name] = Monitor(end: end, repeats: schedule.repeats, events: events, dead: name == ending)
+            end += Double(lateness())
+            // On a schedule that doesn't repeat, a use event never came (Dec 11 to 22, field testing).
+            monitors[name] = Monitor(end: end, repeats: schedule.repeats, events: schedule.repeats ? events : [:], dead: name == ending)
+            if countsOlderUse { monitors[name]?.used = events.mapValues { threshold($0) - 2 } }
         }
         DeviceActivityCenter.didStop = { name in
             if monitors.removeValue(forKey: name) != nil { strayEnds.append(name) }
@@ -129,20 +141,22 @@ enum Phone {
 
     /// The monitored app in use: in front, unlocked and not behind its block screen.
     private static var inUse: ApplicationToken? { locked ? nil : front.flatMap { isBlocked($0) ? nil : $0 } }
+    /// And what Screen Time counts as in use.
+    private static var counted: ApplicationToken? { locked && countsAudio ? front.flatMap { isBlocked($0) ? nil : $0 } : inUse }
 
     /// Seconds until Screen Time has something to say: an end, or a threshold of use.
     private static var nextCall: Int? {
         monitors.values.flatMap { monitor in
             let end = monitor.dead ? 0 : Int(monitor.end.timeIntervalSince(now).rounded(.up))
-            return [end] + monitor.events.filter { counts($0.value, inUse) }.map { threshold($0.value) - (monitor.used[$0.key] ?? 0) }
+            return [end] + monitor.events.filter { counts($0.value, counted) }.map { threshold($0.value) - (monitor.used[$0.key] ?? 0) }
         }.filter { $0 > 0 }.min()
     }
 
     private static func screenTime(after seconds: Int) {
-        let inUse = inUse
         if inUse != nil, !Sunshine.sharing { unasked += seconds }
+        let counted = counted
         for name in monitors.keys {
-            for (event, watched) in monitors[name]?.events ?? [:] where counts(watched, inUse) {
+            for (event, watched) in monitors[name]?.events ?? [:] where counts(watched, counted) {
                 guard let used = monitors[name].map({ ($0.used[event] ?? 0) + seconds }) else { continue }
                 monitors[name]?.used[event] = used
                 if used == threshold(watched) {
@@ -150,7 +164,7 @@ enum Phone {
                 }
             }
         }
-        guard !locked || wakesWhileLocked else { return }
+        guard !losesEnds, !locked || wakesWhileLocked else { return }
         let strays = strayEnds
         strayEnds = []
         for name in strays { end(name) }

@@ -21,9 +21,17 @@ away Apple's card, go back. And blocking the apps all day hides them from Spotli
   for. On an iPad with Sunshine already on screen in Split View the press isn't noticed (ROADMAP).
 - **Developer → Put Apple's share card away** (off by default): the picker is made inactive once the share is on, to
   save the tap that closes its card. Whether iOS keeps the share going is what the switch is there to test.
+- **After a long lock the apps are blocked about half a minute after the unlock, as after a short one** (every build, not
+  only with ask first on). Root cause: past the first 3 minutes the checks Sunshine arms at the lock are 1 to 5 minutes
+  apart, and the extension chained more only after the last, at 15 minutes. What should catch the rest, the backstop on
+  the apps' use, ran on a Screen Time schedule whose event never came (field testing, armed since Dec 11). Fix: the
+  extension chains a check every 30 s from the first on, and the backstop runs on the share's backstop's schedule, whose
+  event came 162 times. Reached while the phone is locked it never shields, which would stop the audio the grace is for
+  (`lock-backstop threshold-locked`). Files: `ScreenTime/LockGrace.swift`.
 - **Checks:** the Linux harness now compiles the Screen Time extensions as Xcode does and runs the whole of the apps'
-  blocking on a pretend phone (`scripts/linux-typecheck/tests/AskFirst`): each case, then 60 phones doing anything in
-  any order, which never had more than 2 minutes of use nobody asked about. `lock-log-summary.py` reads the new lines.
+  blocking on a pretend phone (`scripts/linux-typecheck/tests/AskFirst`), whose timers come as late as field testing has
+  seen: each case, then 60 phones doing anything in any order. The most use nobody was asked about was 138 s, over 660
+  such phones. `lock-log-summary.py` reads the new lines.
 - iOS only: no other client blocks apps. Not yet tried on a phone.
 
 ## Unreleased

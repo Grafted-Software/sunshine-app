@@ -33,6 +33,10 @@ func start(askFirst: Bool = true, at time: String = "2026-12-22T10:00:00Z") {
     Phone.automation = true
     Phone.shares = false
     Phone.wakesWhileLocked = true
+    Phone.lateness = { 0 }
+    Phone.losesEnds = false
+    Phone.countsAudio = false
+    Phone.countsOlderUse = false
     AppBlocker.shared.reset()
     if Sunshine.sharing { Sunshine.endShare() }
     DeviceActivityCenter().stopMonitoring()
@@ -107,6 +111,47 @@ Phone.wait(14 * minute + 30)
 expect(allBlocked, "for 15 minutes")
 Phone.wait(40)
 expect(allOpen && AskFirst.isResting, "then nothing is")
+
+// However long the lock was: the checks Sunshine sets at the lock are minutes apart after the first three.
+for minutes in [4, 7, 11, 14, 40] {
+    start()
+    Phone.shares = true
+    Phone.open(Phone.video)
+    Phone.lock()
+    Phone.wait(minutes * minute + 5)
+    Phone.unlock()
+    Phone.wait(35)
+    expect(allBlocked, "unlocked after \(minutes) minutes: blocked")
+}
+
+// No check comes: a minute of use does it. That's after the unlock; the audio through a lock, if Screen Time counts it,
+// plays on.
+for audio in [false, true] {
+    start()
+    Phone.countsAudio = audio
+    Phone.shares = true
+    Phone.open(Phone.video)
+    Phone.losesEnds = true
+    Phone.lock()
+    Phone.wait(3 * 60 * minute)
+    expect(allOpen, "locked for 3 hours: open (audio \(audio))")
+    Phone.unlock()
+    Phone.wait(62)
+    expect(allBlocked, "no check came: blocked after a minute of use (audio \(audio))")
+}
+
+// The audio plays on even if Screen Time counts it, and the day's earlier use with it, seconds after the lock.
+start()
+Phone.shares = true
+Phone.open(Phone.video)
+Phone.countsAudio = true
+Phone.countsOlderUse = true
+Phone.lock()
+Phone.wait(3 * 60 * minute)
+expect(allOpen, "older use counted: open for as long as it's locked")
+Phone.unlock()
+Phone.wait(35)
+expect(allBlocked, "and blocked after the unlock")
 
 // Screen Time only calls at the unlock: the same, from there.
 start()
@@ -284,6 +329,9 @@ for phone in 1...60 where failures == 0 {
     var did: [String] = []
     start()
     Phone.wakesWhileLocked = phone % 3 != 0
+    Phone.countsAudio = phone % 7 == 0
+    let punctual = phone % 2 == 0
+    Phone.lateness = { punctual ? 0 : Int.random(in: 0...23, using: &dice) }
     // What a lock does with the apps (Developer): open, and on some phones blocked, or open but for one.
     LockGrace.mode = phone % 5 == 1 ? .off : phone % 5 == 2 ? .picked : .all
     var picked = FamilyActivitySelection()
@@ -292,9 +340,9 @@ for phone in 1...60 where failures == 0 {
     Phone.everyStep = {
         guard failures == 0 else { return }
         var what: String { "phone \(phone) after \(did.suffix(12).joined(separator: ", "))" }
-        // Half a minute until the check after an unlock, twice, and a minute at rest, each with a little to spare.
+        // Half a minute until the check after an unlock, twice, and a minute at rest. Each check can come late.
         mostUnasked = max(mostUnasked, Phone.unasked)
-        expect(Phone.unasked <= 135, "\(what): \(Phone.unasked) s of use nobody asked about")
+        expect(Phone.unasked <= (punctual ? 120 : 166), "\(what): \(Phone.unasked) s of use nobody asked about")
         guard AskFirst.isOn, !Sunshine.killed else { return }
         if Sunshine.sharing {
             expect(allOpen && !AskFirst.isResting && AskFirst.blockEndsAt == nil, "\(what): sharing, so ask first has nothing to do")
@@ -331,7 +379,7 @@ for phone in 1...60 where failures == 0 {
     Phone.leave()
     let blockFor = Int(AskFirst.blockEndsAt?.timeIntervalSince(Phone.now) ?? 1_000_000)
     expect(blockFor <= (Calendar.current.component(.hour, from: Phone.now) == 23 ? 31 : 15) * minute, "phone \(phone): \(blockFor) s")
-    Phone.wait(blockFor + 2)
+    Phone.wait(blockFor + (punctual ? 2 : 25))
     expect(AskFirst.isResting && allOpen, "phone \(phone): back at rest after a skipped share")
     Phone.everyStep = {}
 }

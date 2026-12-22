@@ -227,9 +227,8 @@ enum AskFirst {
 
     // MARK: - The watch at rest
 
-    /// Watches the use of the chosen apps, every day until stopped, on the share's
-    /// backstop's schedule: its event always came 60 s or more after it was armed (162
-    /// times by Dec 22, field testing), where `LockGrace`'s from-now interval never fired.
+    /// Watches the use of the chosen apps, every day until stopped, on the schedule of
+    /// the share's and the lock grace's backstops, whose event comes (`LockGrace.armBackstop`).
     @discardableResult
     private static func startWatch() -> Bool {
         let selection = LockGrace.blockedSelection

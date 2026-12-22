@@ -17,6 +17,8 @@ Shared/CaptureLaunch.swift, App/AppIntents/SunshineShortcuts.swift):
   lock-grace end reason= after=Ns locked=                 lock-grace skipped blocking=0|picked=0
   lock-backstop armed threshold= | arm-failed | stopped | interval-start | interval-end-on-stop
   lock-backstop threshold|interval-end shielded= after= locked= sharing= | ... ignored grace=0
+  lock-backstop threshold-early|threshold-locked after-arm=Ns rearm= locked=              (watching again)
+  lock-unlock-check armed count= last-in=Ns | locked after=Ns pending= | shielded= after=Ns locked= sharing=
   lock-wake signal= state= can-resume= reshield-on-wake= app= locked=
   lock-signal protected-data-available|unavailable       lock-shortcut-check sharing= grace= state= resume= ...
   lock-setting ...              shortcut-is-screen-shared
@@ -106,6 +108,8 @@ def main():
             current["backstop"] = (message.split()[1], info.get("after", "?"), info.get("locked", "?"), info.get("shielded", "?"))
             if "ignored" not in message and current["end"] is None:
                 current["end"] = ("backstop-" + message.split()[1], info.get("after", "?"), info.get("locked", "?"))
+        elif message.startswith("lock-unlock-check shielded") and current["end"] is None:
+            current["end"] = ("unlock-check", info.get("after", "?"), info.get("locked", "?"))
         elif message.startswith("lock-wake"):
             current["wakes"].append(info.get("signal", "?"))
         elif message.startswith("lock-shortcut-check"):

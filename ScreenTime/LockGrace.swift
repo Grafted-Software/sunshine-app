@@ -34,13 +34,15 @@ enum LockGrace {
     static let event = DeviceActivityEvent.Name("sunshine.lockGrace.use")
     /// The unlock checks: Screen Time windows whose ends wake the extension, which
     /// shields if the phone is unlocked (`unlockCheckFired`). The app arms one per
-    /// offset at the grace's start; past the last, the extension chains windows,
+    /// offset at the grace's start, and from the first on the extension chains more,
     /// alternating two names (Dec 20: a window re-armed under the name that had just
     /// ended never fired, and the apps stayed open for 2 h 24 m).
     static let unlockCheckOffsets: [TimeInterval] = [30, 60, 90, 120, 150, 180, 240, 300, 360, 480, 600, 900]
     static let unlockChecks = unlockCheckOffsets.indices.map { DeviceActivityName("sunshine.lockGrace.unlockCheck.\($0)") }
     static let unlockChain = [DeviceActivityName("sunshine.lockGrace.unlockCheck.a"), DeviceActivityName("sunshine.lockGrace.unlockCheck.b")]
-    /// Seconds to the next chained check once the app's are used up.
+    /// Seconds from one chained check to the next. From the start since Dec 22: past
+    /// 3 minutes the app's own are 1 to 5 minutes apart, and are there in case the
+    /// chain breaks.
     static let unlockChainSeconds: TimeInterval = 30
 
     static func isUnlockCheck(_ activity: DeviceActivityName) -> Bool {
@@ -332,19 +334,18 @@ enum LockGrace {
     @discardableResult
     private static func armBackstop() -> Bool {
         let center = DeviceActivityCenter()
-        // Dec 11 (the owner's test): with the interval starting at midnight, Screen
-        // Time fired the event seconds after the lock, counting the day's earlier use
-        // despite `includesPastActivity: false`, and the shield stopped the audio of
-        // the app that was in front. The interval starts now when it can (Screen
-        // Time wants at least 15 minutes of it), and an early fire is caught below.
-        let calendar = Calendar.current
-        let now = Date()
-        let fromNow = calendar.dateComponents([.hour, .minute, .second], from: now)
-        let minutesLeft = (23 - (fromNow.hour ?? 0)) * 60 + (59 - (fromNow.minute ?? 0))
+        // The schedule of the share's backstop, whose event comes: 162 times by Dec 22,
+        // 60 s or more after it was armed and nearly always within 65 (field testing).
+        // From Dec 11 to 22 this one ran from now to midnight, once, and its event never
+        // came, not after 2 minutes of YouTube either (Dec 20). Before that it ran from
+        // midnight, once, and fired seconds after the lock, counting the day's earlier use
+        // despite `includesPastActivity: false`, and the shield stopped the audio of the
+        // app that was in front (Dec 11). Should that happen again, `backstopFired`
+        // watches again.
         let schedule = DeviceActivitySchedule(
-            intervalStart: minutesLeft >= 16 ? fromNow : DateComponents(hour: 0, minute: 0, second: 0),
+            intervalStart: DateComponents(hour: 0, minute: 0, second: 0),
             intervalEnd: DateComponents(hour: 23, minute: 59, second: 59),
-            repeats: false
+            repeats: true
         )
         let watched: DeviceActivityEvent
         let threshold = DateComponents(minute: backstopSeconds / 60, second: backstopSeconds % 60)
@@ -368,8 +369,8 @@ enum LockGrace {
         do {
             try center.startMonitoring(activity, during: schedule, events: [event: watched])
             backstopArmed = true
-            defaults?.set(now, forKey: Keys.armedAt)
-            log("lock-backstop armed threshold=\(backstopSeconds)s from-now=\(minutesLeft >= 16 ? 1 : 0)")
+            defaults?.set(Date(), forKey: Keys.armedAt)
+            log("lock-backstop armed threshold=\(backstopSeconds)s")
             return true
         } catch {
             backstopArmed = false
@@ -406,19 +407,22 @@ enum LockGrace {
         }
         // The threshold can't truly be reached sooner than its own length after the
         // arm: Screen Time counted older use. Watch again from now, at most 3 times
-        // per grace, then shield as before (fail closed).
+        // per grace, then shield as before (fail closed). But never with the phone
+        // locked: that would stop the audio the grace is for, and nobody is looking.
+        // The unlock checks shield.
         if trigger == "threshold", let armedAt = defaults?.object(forKey: Keys.armedAt) as? Date {
             let elapsed = Int(Date().timeIntervalSince(armedAt).rounded())
-            let rearms = defaults?.integer(forKey: Keys.rearms) ?? 0
-            if elapsed < backstopSeconds - 1, rearms < 3 {
+            let early = elapsed < backstopSeconds - 1
+            let rearms = (defaults?.integer(forKey: Keys.rearms) ?? 0) + (early ? 1 : 0)
+            if locked == "1" || early && rearms <= 3 {
                 DeviceActivityCenter().stopMonitoring([activity])
                 backstopArmed = false
-                defaults?.set(rearms + 1, forKey: Keys.rearms)
-                let line = "lock-backstop threshold-early after-arm=\(elapsed)s rearm=\(rearms + 1) locked=\(locked)"
+                defaults?.set(rearms, forKey: Keys.rearms)
+                let line = "lock-backstop threshold-\(early ? "early" : "locked") after-arm=\(elapsed)s rearm=\(rearms) locked=\(locked)"
                 defaults?.set("\(stamp()) \(line)", forKey: Keys.firedLine)
                 log(line)
-                armBackstop()
-                return
+                let watching = rearms <= 3 && armBackstop()
+                if watching || locked == "1" { return }
             }
         }
         since = nil
@@ -499,14 +503,14 @@ enum LockGrace {
         }
         let locked = lockedState
         if locked == "1" {
-            // Still locked. Past the app's last check, chain the next under the other
-            // name (re-arming the name that just ended never fired, Dec 20).
-            let pending = ends.values.filter { $0 > Date() }.count
-            if pending == 0 {
-                let next = activity == unlockChain[0] ? unlockChain[1] : unlockChain[0]
-                armUnlockCheck(next, in: unlockChainSeconds)
+            // Still locked. Chain the next check, under a name that isn't just ending
+            // (re-arming that one never fired, Dec 20).
+            let pending = ends.filter { $0.value > Date() }
+            if !unlockChain.contains(where: { pending[$0.rawValue] != nil }) {
+                let next = unlockChain.first { $0 != activity && ends[$0.rawValue] == nil }
+                armUnlockCheck(next ?? unlockChain[activity == unlockChain[0] ? 1 : 0], in: unlockChainSeconds)
             }
-            log("lock-unlock-check locked after=\(seconds(since: start))s pending=\(pending)")
+            log("lock-unlock-check locked after=\(seconds(since: start))s pending=\(pending.count)")
             return
         }
         // Unlocked, or no probe to tell: shield (fail closed), as the backstop does.
