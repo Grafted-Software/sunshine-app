@@ -511,6 +511,7 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
 
         let heartbeat = Date()
         publishHeartbeat(at: heartbeat, error: nil)
+        ShareBackstop.pushCheck()
 
         autoreleasepool {
             guard let image = encoder.encode(sampleBuffer) else {
