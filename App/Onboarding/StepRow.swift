@@ -83,8 +83,8 @@ struct StepBadge: View {
     }
 }
 
-/// A compact action button that keeps its size and shows a spinner, disabled,
-/// while its request is in flight (Screen Time's prompt takes a few seconds).
+/// A button that keeps its size and shows a spinner, disabled, while its
+/// request is in flight (Screen Time's prompt takes a few seconds).
 struct PendingButton: View {
     let title: String
     let pending: Bool
@@ -101,7 +101,7 @@ struct PendingButton: View {
                 }
             }
         }
-        .buttonStyle(SunButtonStyle(compact: true))
+        .buttonStyle(SunButtonStyle())
         .disabled(pending)
     }
 }

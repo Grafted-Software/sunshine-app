@@ -231,24 +231,6 @@ struct ErrorText: View {
     }
 }
 
-/// Shown in Settings while Sensitive Content Warning is off.
-/// The parent owns the flag via `tracksSensitiveAnalysis(_:)`.
-struct SensitiveContentCard: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Stronger detection", systemImage: "eye.slash")
-                .font(.headline)
-            Text("Open Settings, then turn on Sensitive Content Warning.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Open Settings", action: openAppSettings)
-                .buttonStyle(SunButtonStyle(prominent: false, compact: true))
-        }
-        .sunCard()
-    }
-}
-
 /// Lets a long address wrap at any '@' or '.' (zero-width spaces) as well as at
 /// any character, instead of truncating.
 extension String {
@@ -266,16 +248,19 @@ func openAppSettings() {
 }
 
 /// Home and Settings: Safari monitoring is always on, so this is status only:
-/// whether the extension has reported lately, when it last did, and the setup
-/// checklist in a sheet. Home offers Check setup only while it's not active;
-/// Settings (`alwaysShowsSetup`) always does.
+/// whether the extension is on and has reported lately, when it last did, and
+/// the setup checklist in a sheet. Home offers Check setup only while it's not
+/// active; Settings (`alwaysShowsSetup`) always does.
 struct SafariMonitoringCard: View {
     @Environment(OnboardingFlow.self) private var flow
     @Environment(AuthSession.self) private var auth
+    @Environment(\.scenePhase) private var scenePhase
     var alwaysShowsSetup = false
     @State private var showsChecklist = false
+    /// Safari's own answer; nil until it's in.
+    @State private var isOn: Bool?
 
-    /// The extension can't be asked whether it's on, so it counts as
+    /// On isn't enough: it may not be allowed on every website. So it counts as
     /// monitoring while it has run in the last day.
     private static let monitoringWindow: TimeInterval = 24 * 60 * 60
 
@@ -283,7 +268,8 @@ struct SafariMonitoringCard: View {
         VStack(alignment: .leading, spacing: 12) {
             TimelineView(.everyMinute) { context in
                 let seen = Self.lastSeen
-                let active = seen.map { context.date.timeIntervalSince($0) < Self.monitoringWindow } ?? false
+                let recent = seen.map { context.date.timeIntervalSince($0) < Self.monitoringWindow } ?? false
+                let active = recent && isOn != false
                 VStack(alignment: .leading, spacing: 12) {
                     ChipRow(chip: active
                         ? StatusChip(text: "Active", color: Theme.sage)
@@ -306,6 +292,9 @@ struct SafariMonitoringCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sunCard()
+        .task(id: scenePhase) {
+            isOn = await SafariExtension.isOn()
+        }
         .sheet(isPresented: $showsChecklist) {
             NavigationStack {
                 ScrollView {
@@ -340,30 +329,5 @@ struct SafariMonitoringCard: View {
         guard let seen else { return "Not seen yet" }
         let today = Calendar.current.isDateInToday(seen)
         return "Last active " + seen.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
-    }
-}
-
-/// Reads `Detector.sensitiveAnalysisEnabled` on appear and whenever the app
-/// comes back to the foreground (e.g. from Settings).
-private struct SensitiveAnalysisTracker: ViewModifier {
-    @Binding var enabled: Bool
-    @Environment(\.scenePhase) private var scenePhase
-
-    func body(content: Content) -> some View {
-        content
-            .task {
-                enabled = Detector.sensitiveAnalysisEnabled
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active {
-                    enabled = Detector.sensitiveAnalysisEnabled
-                }
-            }
-    }
-}
-
-extension View {
-    func tracksSensitiveAnalysis(_ enabled: Binding<Bool>) -> some View {
-        modifier(SensitiveAnalysisTracker(enabled: enabled))
     }
 }

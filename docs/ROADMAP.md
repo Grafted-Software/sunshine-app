@@ -13,7 +13,7 @@ See the issues on GitHub.
 ## Ask first's next steps (Dec 22, iOS only: no other client blocks apps)
 A Developer switch so far. In use on a phone for a day and an evening (field testing, Dec 22 and 23) the automation asked
 as the monitored apps opened, and every lock and every stopped share was followed by a block that ended by itself.
-- The setup screen (Settings → Share automation, Dec 23) as a step of onboarding, once ask first is for everyone. The shortcut's iCloud link is built into the app: should it ever stop working, only an app update replaces it, unless the tuning file can carry a new one.
+- The setup screen (Settings → Share automation, Dec 23) as a step of onboarding, once ask first is for everyone. The apps are chosen twice then, in App Monitoring and for the shortcut, because Screen Time never says which they are. The shortcut's iCloud link is built into the app: should it ever stop working, only an app update replaces it, unless the tuning file can carry a new one.
 - Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app. Only if Start Sharing doesn't run within a minute of it: iOS can count the day's earlier use just as an app opens.
 - Use counted at once is counted again after a second, up to 4 times (`too-soon`). See in the logs whether a second is enough: at rest the fifth in a row blocks the apps all day.
 - "Always block" stays, as a setting.
@@ -26,6 +26,7 @@ as the monitored apps opened, and every lock and every stopped share was followe
 ## Deferred bugs and polish
 - **Screen Time denied** never shows "Open Settings": `AppBlocker` only exposes `approved`.
 - **Every sign-in adds a "Safari monitoring turned on" digest line,** because the server's flag is per account.
+- **A Safari extension that was switched off reaches the reports after 3 days without a page.** Safari tells the app at once now (`SafariExtension.isOn`, `MacSafari.isEnabled`), so it could be reported like Blocked apps off.
 - **The cold-launch shield flow** needs device verification. Does showing the picker background the scene and clear `backToPreviousApp` early?
 - ~~**A focus mode can hide the block-screen notification banner.**~~ No banner since Dec 22: Start opens Sunshine.
 - **The block screen's Start on an iPad with Sunshine already on screen** (Split View): no scene phase changes, so the press isn't noticed until Sunshine is next brought forward, and after 20 s it no longer counts.

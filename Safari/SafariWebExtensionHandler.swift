@@ -9,6 +9,7 @@ import SafariServices
 /// script message here and gets back `{ok: Bool, warn?: "urgent" | "test"}`;
 /// `warn` makes content.js cover the page. Page text, images and
 /// frames are scored and dropped; only label-only events leave the device.
+/// The setup page's ping also gets `check`: "on", or "private-off".
 final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     func beginRequest(with context: NSExtensionContext) {
         let item = context.inputItems.first as? NSExtensionItem
@@ -39,8 +40,9 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 /// - `confirm` {host, urls, gone, videos}: the second look at what native held
 ///   (`SafariChecker.Hold`): held images still on screen (`urls`) and gone
 ///   (`gone`), and held videos with no next frame to take (`videos`).
-/// - `ping` {incognito, allSites}: Safari is in front, maybe in a Private tab.
-/// - `setup` {allSites}: the background script started, or a permission changed.
+/// - `ping` {incognito, allSites, privateTabs, check}: Safari is in front, maybe in a Private tab.
+///   `check` is the page's origin on a `/safari-check`, else missing.
+/// - `setup` {allSites, privateTabs}: the background script started, or a permission changed.
 struct SafariMessage: Sendable {
     static let maxTextCharacters = 8_000
     static let maxImages = 5
@@ -67,8 +69,12 @@ struct SafariMessage: Sendable {
     let search: String
     /// `permissions.contains(<all_urls>)`; nil when the script couldn't tell.
     let allSites: Bool?
-    /// The ping or setup check came from a Private tab.
+    /// The ping came from a Private tab.
     let incognito: Bool
+    /// `extension.isAllowedIncognitoAccess()`: Allow in Private Browsing; nil when the script couldn't tell.
+    let privateTabs: Bool?
+    /// `ping` on a `/safari-check`: the page's origin; empty on any other page.
+    let check: String
 
     init(_ raw: [String: Any]) {
         func string(_ key: String, _ limit: Int) -> String {
@@ -105,6 +111,8 @@ struct SafariMessage: Sendable {
             : nil
         allSites = raw["allSites"] as? Bool
         incognito = raw["incognito"] as? Bool ?? false
+        privateTabs = raw["privateTabs"] as? Bool
+        check = string("check", 300)
     }
 }
 
@@ -179,6 +187,9 @@ actor SafariChecker {
         if !outcome.heldURLs.isEmpty || !outcome.heldVideos.isEmpty {
             reply["hold"] = ["urls": outcome.heldURLs, "videos": outcome.heldVideos]
         }
+        if let check = outcome.check {
+            reply["check"] = check
+        }
         return reply
     }
 
@@ -187,6 +198,7 @@ actor SafariChecker {
         var warning: String?
         var heldURLs: [String] = []
         var heldVideos: [String] = []
+        var check: String?
     }
 
     /// `ok` is false when Safari monitoring is off or signed out (then nothing
@@ -208,6 +220,7 @@ actor SafariChecker {
             Self.recordSetup(message, at: Date())
         case "ping":
             Self.recordSetup(message, at: Date())
+            outcome.check = Self.checkAnswer(message)
             await ping()
         case "page":
             warning = scorePage(message)
@@ -288,20 +301,31 @@ actor SafariChecker {
 
     // MARK: - Activity
 
-    /// The Safari checklist's state: the extension runs (seen), All Websites
-    /// (allSites), and Private Browsing (a ping from a Private tab).
+    /// What the app's Safari step shows (`SafariSetup`): the extension runs (seen), it saw a page (a ping), All
+    /// Websites (allSites), and Private Browsing, as the extension says or a Private tab's own ping proves.
     static func recordSetup(_ message: SafariMessage, at now: Date) {
         CaptureDefaults.safariExtensionSeenAt = now
         if let allSites = message.allSites {
             CaptureDefaults.safariAllSitesGranted = allSites
         }
-        // The checklist's proof: a page in a regular tab and one in a Private tab.
-        if message.incognito {
-            CaptureDefaults.safariPrivateSeenAt = now
-            CaptureDefaults.safariPrivateCheckAt = now
-        } else {
-            CaptureDefaults.safariRegularCheckAt = now
+        if message.type == "ping" {
+            CaptureDefaults.safariPageSeenAt = now
         }
+        if message.incognito {
+            CaptureDefaults.safariPrivateAllowed = true
+        } else if let privateTabs = message.privateTabs {
+            CaptureDefaults.safariPrivateAllowed = privateTabs
+        }
+    }
+
+    /// What the signed-in server's setup page shows (`safari-check.ts` there), for that page alone: an answer tells
+    /// a page that Sunshine is here.
+    private static func checkAnswer(_ message: SafariMessage) -> String? {
+        guard !message.check.isEmpty, let server = CaptureDefaults.serverConfig?.baseURL,
+              SafariSetup.isCheckPage(origin: message.check, server: server) else { return nil }
+        func said(_ answer: Bool?) -> String { answer.map { $0 ? "1" : "0" } ?? "?" }
+        CaptureLog.line("safari-check incognito=\(said(message.incognito)) private=\(said(message.privateTabs)) all-sites=\(said(message.allSites))")
+        return CaptureDefaults.safariPrivateAllowed == false ? "private-off" : "on"
     }
 
     /// Marks Safari active, and sends `safari_seen_at` at most hourly.

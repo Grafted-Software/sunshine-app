@@ -112,8 +112,12 @@ typecheck "The block screen's buttons target" shieldaction SunshineShieldAction 
 #    FreepikHead: the head's file and its rule, with the numbers Windows expects.
 #    ReportedImages: 1.7.10, an image Safari reported isn't reported again.
 #    CaptureConfirm: 1.7.11, screen share's "a report needs two captures" (the next capture confirms).
-for test in KeywordSupport Stage2Rules FreepikHead ReportedImages CaptureConfirm; do
-  if "$SWIFTC" -swift-version 5 "$ROOT/Core/Detection/$test.swift" "$HERE/tests/$test/main.swift" \
+#    SafariSetup: Dec 23, what Safari's setup asks for next and when it's done, for the iPhone and the Mac.
+for test in Detection/KeywordSupport Detection/Stage2Rules Detection/FreepikHead Detection/ReportedImages \
+            Detection/CaptureConfirm Capture/SafariSetup; do
+  source=$ROOT/Core/$test.swift
+  test=${test#*/}
+  if "$SWIFTC" -swift-version 5 "$source" "$HERE/tests/$test/main.swift" \
        -o "$OUT/test-$test" > "$OUT/test-$test.txt" 2>&1 && "$OUT/test-$test" >> "$OUT/test-$test.txt" 2>&1; then
     echo "$(tail -1 "$OUT/test-$test.txt")"
   else

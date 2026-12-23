@@ -63,10 +63,10 @@ enum CaptureDefaults {
             CaptureDefaultsKeys.thresholds, CaptureDefaultsKeys.testUntil,
             CaptureDefaultsKeys.modelStatus, CaptureDefaultsKeys.energySeconds,
             CaptureDefaultsKeys.safariExtensionSeenAt, CaptureDefaultsKeys.safariAllSitesGranted,
-            CaptureDefaultsKeys.safariPrivateSeenAt, CaptureDefaultsKeys.safariActiveUntil,
+            CaptureDefaultsKeys.safariPageSeenAt, CaptureDefaultsKeys.safariPrivateAllowed,
+            CaptureDefaultsKeys.safariActiveUntil,
             CaptureDefaultsKeys.safariSeenSentAt, CaptureDefaultsKeys.safariEpisodes,
             CaptureDefaultsKeys.safariHolds, CaptureDefaultsKeys.safariReportedImages,
-            CaptureDefaultsKeys.safariRegularCheckAt, CaptureDefaultsKeys.safariPrivateCheckAt,
             CaptureDefaultsKeys.shortcutAskedAt,
             CaptureDefaultsKeys.safariSetupStartedAt, CaptureDefaultsKeys.developerThresholds,
             CaptureDefaultsKeys.developerEpisodeWindow, CaptureDefaultsKeys.lastScoreLine,
@@ -221,26 +221,20 @@ enum CaptureDefaults {
         set { defaults.set(newValue, forKey: CaptureDefaultsKeys.safariAllSitesGranted) }
     }
 
-    /// Last ping from a Private tab: Allow in Private Browsing is on.
-    static var safariPrivateSeenAt: Date? {
-        get { defaults.object(forKey: CaptureDefaultsKeys.safariPrivateSeenAt) as? Date }
-        set { defaults.set(newValue, forKey: CaptureDefaultsKeys.safariPrivateSeenAt) }
+    /// Last page the extension saw, in any tab: Allow Extension and All Websites are on.
+    static var safariPageSeenAt: Date? {
+        get { defaults.object(forKey: CaptureDefaultsKeys.safariPageSeenAt) as? Date }
+        set { defaults.set(newValue, forKey: CaptureDefaultsKeys.safariPageSeenAt) }
     }
 
-    /// Last time the content script ran on the server's `/safari-check` page in a regular tab.
-    static var safariRegularCheckAt: Date? {
-        get { defaults.object(forKey: CaptureDefaultsKeys.safariRegularCheckAt) as? Date }
-        set { defaults.set(newValue, forKey: CaptureDefaultsKeys.safariRegularCheckAt) }
-    }
-
-    /// The same, in a Private tab.
-    static var safariPrivateCheckAt: Date? {
-        get { defaults.object(forKey: CaptureDefaultsKeys.safariPrivateCheckAt) as? Date }
-        set { defaults.set(newValue, forKey: CaptureDefaultsKeys.safariPrivateCheckAt) }
+    /// Allow in Private Browsing, as the extension last said. Nil until it has.
+    static var safariPrivateAllowed: Bool? {
+        get { defaults.object(forKey: CaptureDefaultsKeys.safariPrivateAllowed) as? Bool }
+        set { defaults.set(newValue, forKey: CaptureDefaultsKeys.safariPrivateAllowed) }
     }
 
     /// When this onboarding run's Safari page first appeared (or Settings' check
-    /// sheet opened). Only check-page visits after it prove setup. Cleared at sign-in.
+    /// sheet opened). Only a page seen after it proves setup. Cleared at sign-in.
     static var safariSetupStartedAt: Date? {
         get { defaults.object(forKey: CaptureDefaultsKeys.safariSetupStartedAt) as? Date }
         set { defaults.set(newValue, forKey: CaptureDefaultsKeys.safariSetupStartedAt) }

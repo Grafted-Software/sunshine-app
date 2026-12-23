@@ -1,12 +1,19 @@
 import Observation
 import SwiftUI
+import UIKit
 import UserNotifications
 
 /// Gathers the inputs for `OnboardingChecks`. ContentView owns one; pages read
-/// `checks` and call `refresh()` after acting. Settings' Safari checklist uses it too.
+/// `checks` and call `refresh()` after acting. The Safari step has its own
+/// (`SafariSetup`), which Settings' "Check setup" sheet shares.
 @MainActor @Observable
 final class OnboardingFlow {
     private(set) var checks = OnboardingChecks()
+    private(set) var safari = SafariSetup()
+    /// Settings wouldn't open on Sunshine's page in Safari's settings, so the step says the way there.
+    private(set) var safariByHand = false
+    /// Developer → See onboarding again: ContentView shows the pages from the first, and nothing is undone.
+    var showsAgain = false
 
     init() {
         reload()
@@ -21,28 +28,62 @@ final class OnboardingFlow {
         reload()
     }
 
-    /// Re-reads the inputs that answer instantly. The Safari checklist calls
-    /// this every second while it's up.
+    /// Re-reads the inputs that answer instantly.
     func reload() {
         let blocker = AppBlocker.shared
         var next = checks
         next.screenTimeApproved = blocker.approved
         next.blockedCount = blocker.count
         next.blockingEnabled = blocker.enabled
-        next.scaEnabled = Detector.sensitiveAnalysisEnabled
-        next.safariRegularCheckAt = CaptureDefaults.safariRegularCheckAt
-        next.safariPrivateCheckAt = CaptureDefaults.safariPrivateCheckAt
-        next.safariSetupStartedAt = CaptureDefaults.safariSetupStartedAt
         update(next)
     }
 
-    /// The Safari page appeared. In onboarding only the first time counts (kept
+    // MARK: Safari (page 4)
+
+    /// The Safari step appeared. In onboarding only the first time counts (kept
     /// in the App Group, so Back and forth or a relaunch doesn't undo a proof);
     /// Settings' check sheet `restart`s, so setup is proven again from now.
-    func safariChecklistAppeared(restart: Bool) {
+    func safariStepAppeared(restart: Bool) {
         guard restart || CaptureDefaults.safariSetupStartedAt == nil else { return }
         CaptureDefaults.safariSetupStartedAt = Date()
-        reload()
+        safari = SafariSetup()
+    }
+
+    /// What Safari and the extension say; the step reads it every second while it's up.
+    func reloadSafari() async {
+        let isOn = await SafariExtension.isOn()
+        var next = safari
+        next.isOn = isOn
+        next.seenAt = CaptureDefaults.safariPageSeenAt
+        next.inPrivate = CaptureDefaults.safariPrivateAllowed
+        next.startedAt = CaptureDefaults.safariSetupStartedAt
+        if next != safari {
+            safari = next
+        }
+    }
+
+    /// Settings on Sunshine's page in Safari's settings. If iOS won't, the step says the way there, and from then on
+    /// this opens Sunshine's own page in Settings, where that way starts.
+    func openSafariSettings() async {
+        let now = Date()
+        if safariByHand {
+            openAppSettings()
+        } else {
+            do {
+                try await SafariExtension.openSettings()
+            } catch {
+                CaptureLog.line("safari-settings-failed \(error)")
+                safariByHand = true
+                return
+            }
+        }
+        safari.settingsAt = now
+    }
+
+    /// One page in Safari, which says at once whether Safari is monitored.
+    func openSafariCheck(_ config: ServerConfig?) {
+        safari.checkedAt = Date()
+        UIApplication.shared.open(SafariExtension.checkPage(config))
     }
 
     /// Assigns only on a change, so a 1 s poll doesn't redraw the page.

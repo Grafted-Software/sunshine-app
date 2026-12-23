@@ -63,6 +63,7 @@
                     if (!reply) return;
                     if (reply.warn) cover(reply.warn);
                     if (reply.hold) holdFor(reply.hold);
+                    if (reply.check) document.documentElement.dataset.sunshine = reply.check;
                 })
                 .catch(() => {});
         } catch (e) {}
@@ -824,8 +825,10 @@
         }
     };
 
-    // Every page pings; a regular and a Private tab's pings prove setup to the app.
-    const ping = () => { if (topFrame) send({ type: "ping", incognito: incognito() }); };
+    // Every page pings, which proves setup to the app. The app's setup page says which it is: native answers it
+    // (`check`), and only on the signed-in server, and its styles show the answer. Any other page learns nothing.
+    const check = location.pathname === "/safari-check" ? location.origin : undefined;
+    const ping = () => { if (topFrame) send({ type: "ping", incognito: incognito(), check }); };
 
     // The background script asks the page itself to cover the tab when an
     // embedded frame found something urgent.

@@ -13,11 +13,21 @@ const allSites = async () => {
     }
 };
 
-const reportSetup = async () => native({ type: "setup", allSites: await allSites() });
+// Whether Allow in Private Browsing is on; undefined when Safari can't tell.
+const privateTabs = async () => {
+    try {
+        return await ext.extension.isAllowedIncognitoAccess();
+    } catch (e) {
+        return undefined;
+    }
+};
+
+const setup = async (message) => native({ ...message, allSites: await allSites(), privateTabs: await privateTabs() });
+const reportSetup = () => setup({ type: "setup" });
 
 ext.runtime.onMessage.addListener((message, sender) => {
     if (message && message.type === "ping") {
-        return allSites().then((granted) => native({ ...message, allSites: granted }));
+        return setup(message);
     }
     return native(message).then((reply) => {
         // A frame can cover only itself: ask the page's own script to cover the tab.

@@ -70,6 +70,10 @@ struct ScreenshotRoot: View {
             HowItWorksPage(nav: Self.nav(0))
         case "partner":
             PartnerSetupView(nav: Self.nav(1))
+        case "permissions":
+            PermissionsPage(nav: Self.nav(2))
+        case "safari":
+            SafariSetupPage(nav: Self.nav(3))
         case "apps":
             BlockedAppsPage(nav: Self.nav(4))
         case "change":

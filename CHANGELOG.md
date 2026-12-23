@@ -2,6 +2,29 @@
 
 All dates are 2026. New entries go at the top.
 
+## iOS and Mac (next build, Dec 23): a simpler onboarding
+The owner's review: a bit cumbersome, unclear what was happening with the Safari setup, and checking both a normal and a
+private window more than it needs.
+- **The Safari step asks for one thing at a time, and one page in Safari confirms it.** Root cause: Open Settings landed
+  two pages away from the switches, nothing showed as done until all four steps were, and the proof was a page in a normal
+  tab and one in a Private tab, which no app can open. Now **Open Settings** opens Sunshine's page in Safari's settings
+  itself (iOS 26.2's `SFSafariSettings.openExtensionsSettings`), its three switches are the three steps, and each ticks
+  as it's known: the first on the way back, from Safari's own answer (`SFSafariExtensionManager.stateOfExtension`). Then
+  the button is **Check in Safari**, whose page says "Safari is monitored", or what's still off, and links back. The
+  extension says itself whether it may run in Private tabs (`isAllowedIncognitoAccess`). The Mac's step works the same way,
+  with Safari's Extensions settings. The rules are `Core/Capture/SafariSetup.swift`, with tests. The page needs the server's
+  `/safari-check?v=2` (live Dec 23); on an older self-hosted server the old page shows, and the check in Sunshine works all
+  the same. Files: `App/Onboarding/SafariSetupPage.swift`, `mac/Sources/Views/SafariViews.swift`,
+  `Safari/SafariWebExtensionHandler.swift`, `Safari/Resources/`.
+- **Permissions: one Continue asks for both** (Screen Time, then notifications) and goes on, whatever was chosen. Each had
+  its own button above the page's.
+- **Nothing asks for Sensitive Content Warning any more** (onboarding's third permission and a card in Settings). Root
+  cause: it sent people to the Settings app for Apple's nudity check, which hasn't counted since 1.7.13
+  (`Detector.sensitiveCounts`).
+- **Home and Settings show Safari monitoring as Not Active as soon as the extension is off** in Safari. It took a day
+  without a page before.
+- **Developer → See onboarding again** shows the pages without signing out or telling anyone.
+
 ## iOS (next build, Dec 23): a ready-made shortcut
 - **Settings → Share automation adds the shortcut that asks to share when a monitored app opens.** It was six steps by
   hand, once for each app, and Shortcuts on iOS 27 no longer looks as they said. Now that a shared shortcut brings its
@@ -11,6 +34,13 @@ All dates are 2026. New entries go at the top.
   when it last did: `shortcutAskedAt`, or ask first's own record while that's on, which is forgotten when the automation
   goes missing. Files: `App/Views/ShareAutomationView.swift`, `App/ScreenCaptureManager.swift` (`shortcutStartSharing`),
   `Core/Capture/CaptureDefaults.swift`.
+- **After a cancelled prompt the shortcut goes back to the app and its block screen.** Root cause: Start Sharing has to
+  bring Sunshine forward for Apple's prompt, and going back to the app is opening it, which runs the automation again: the
+  prompt came back after 2 s, so the shortcut opened Sunshine instead. Fix: Is Screen Shared also says yes for 5 s after a
+  skipped Start Sharing, so that run does nothing. Files: `Shared/CaptureLaunch.swift` (`shareJustSkipped`),
+  `App/AppIntents/SunshineShortcuts.swift`, `App/ScreenCaptureManager.swift`.
+- **Ask first watches the time on a block screen in a block all day too**, which only the automation ends. Without it a test
+  of whether Screen Time counts that time said nothing (field testing). File: `ScreenTime/AskFirst.swift`.
 
 ## iOS (next build, Dec 22): fewer steps to share. Ask first, block if skipped (a Developer switch)
 The owner's review of the start of a share: open a blocked app, open Sunshine, tap share, tap Share Entire Screen, tap

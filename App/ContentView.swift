@@ -39,6 +39,12 @@ struct ContentView: View {
                     .onTapGesture { manager.showSwipeBackHint = false }
             }
         }
+        .onChange(of: flow.showsAgain) { _, again in
+            if again {
+                flow.showsAgain = false
+                go(AppRoute.guided[0])
+            }
+        }
         .onChange(of: auth.isSignedIn) { _, signedIn in
             if !signedIn {
                 // Covers a 401 too; requestStop is idempotent.

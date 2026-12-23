@@ -3,8 +3,8 @@ import SafariServices
 import SwiftUI
 
 /// The Safari extension from the Mac app's side: whether Safari has it on, Safari's Extensions settings, and the
-/// server's setup page opened in Safari (not the default browser). The proof that setup is done is the iOS one: the
-/// extension ran in a regular and a private window since the checklist appeared (`CaptureDefaults`, App Group).
+/// server's check page opened in Safari (not the default browser). What setup asks for next, and what proves it, is
+/// iOS's (`SafariSetup`).
 enum MacSafari {
     static let extensionID = "com.graftedsoftware.sunshine.safari"
 
@@ -25,25 +25,18 @@ enum MacSafari {
         }
     }
 
-    /// The server's `/safari-check` page, with the Mac's steps (`on=mac`).
-    static func openSetupPage(_ config: ServerConfig?) {
+    /// The server's `/safari-check` page, which shows what the extension answers there.
+    static func openCheckPage(_ config: ServerConfig?) {
         let base = config?.baseURL ?? ServerConfig.managedURL
         var parts = URLComponents(url: base, resolvingAgainstBaseURL: false)
         parts?.path = "/safari-check"
-        parts?.query = "on=mac"
+        parts?.query = "on=mac&v=2" // an older self-hosted server shows the Mac's steps
         guard let url = parts?.url else { return }
         if let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
             NSWorkspace.shared.open([url], withApplicationAt: safari, configuration: NSWorkspace.OpenConfiguration())
         } else {
             NSWorkspace.shared.open(url)
         }
-    }
-
-    /// Both window types seen after `since`. Nil never proves anything.
-    static func proven(since start: Date?) -> Bool {
-        guard let start, let regular = CaptureDefaults.safariRegularCheckAt,
-              let inPrivate = CaptureDefaults.safariPrivateCheckAt else { return false }
-        return regular > start && inPrivate > start
     }
 
     /// The extension's latest page ping or setup message.
@@ -53,118 +46,136 @@ enum MacSafari {
     }
 }
 
-/// Four numbered steps, as iOS's `SafariChecklist`, in the Mac's words. Step 1 ticks on its own (Safari says
-/// whether the extension is on); the rest tick together once the extension has run in a regular and a private
-/// window. Re-reads every second while on screen. Setup and Home's "Check setup" sheet (`restart`) share it.
+/// The three switches in Safari's Extensions settings, as iOS's `SafariChecklist`, in the Mac's words, and one button at
+/// a time: Safari's settings, then the check page. Re-reads every second while on screen. Setup and Home's "Check
+/// setup" sheet (`restart`) share it.
 struct MacSafariChecklist: View {
     @Environment(AuthSession.self) private var auth
     /// Home: prove setup again from when the sheet opened.
     var restart = false
-    @Binding var proven: Bool
-    @State private var enabled: Bool?
-
-    private static let steps: [(title: String, detail: String)] = [
-        ("Turn on Sunshine in Safari",
-         "Click Open Safari Settings, then tick Sunshine in the list of extensions."),
-        ("Allow it in private windows",
-         "With Sunshine selected, tick Allow in Private Browsing."),
-        ("Allow it on every website",
-         "Click Edit Websites, then set Other Websites to Allow."),
-        ("Confirm in Safari",
-         "Click Open Safari to load the setup page. Then press Shift-Command-N and open any page in the private window."),
-    ]
+    @Binding var setup: SafariSetup
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
-                let done = proven || (index == 0 && enabled == true)
-                HStack(alignment: .top, spacing: 14) {
-                    ZStack {
-                        Circle()
-                            .fill(done ? Theme.sage : Theme.accent.opacity(0.2))
-                            .frame(width: 28, height: 28)
-                        if done {
-                            Image(systemName: "checkmark")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.white)
-                        } else {
-                            Text("\(index + 1)")
-                                .font(.callout.weight(.bold))
-                        }
-                    }
-                    .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(step.title)
-                            .font(.headline)
-                            .accessibilityValue(done ? "Done" : "Not done")
-                        Text(step.detail)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        action(index)
-                    }
-                    .padding(.top, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 16) {
+            if setup.next == .done {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(Theme.sage)
+                        .accessibilityHidden(true)
+                    Text("Safari is monitored")
+                        .font(.headline)
                 }
-                .padding(.bottom, index == Self.steps.count - 1 ? 0 : 16)
+            } else {
+                Text("In Safari's Extensions settings:")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            row(1, "Tick **Sunshine** in the list", setup.allowExtension)
+            row(2, "Tick **Allow in Private Browsing**", setup.allowInPrivate, off: "Private windows aren't monitored yet.")
+            row(3, "Click **Edit Websites**, then set **Other Websites** to **Allow**", setup.allWebsites, off: "Sunshine can't see web pages yet.")
+            if setup.next == .check {
+                HStack(spacing: 10) {
+                    Button("Check in Safari") {
+                        setup.checkedAt = Date()
+                        MacSafari.openCheckPage(auth.config)
+                    }
+                    .buttonStyle(SunButtonStyle(compact: true))
+                    settingsButton(prominent: false)
+                }
+            } else if setup.next == .turnOn {
+                settingsButton(prominent: true)
             }
         }
         .sunCard()
+        .animation(.smooth, value: setup)
         .task {
             if restart || CaptureDefaults.safariSetupStartedAt == nil {
                 CaptureDefaults.safariSetupStartedAt = Date()
+                setup = SafariSetup()
             }
             while !Task.isCancelled {
-                proven = MacSafari.proven(since: CaptureDefaults.safariSetupStartedAt)
-                enabled = await MacSafari.isEnabled()
+                let isOn = await MacSafari.isEnabled()
+                var next = setup
+                next.isOn = isOn
+                next.seenAt = CaptureDefaults.safariPageSeenAt
+                next.inPrivate = CaptureDefaults.safariPrivateAllowed
+                next.startedAt = CaptureDefaults.safariSetupStartedAt
+                if next != setup {
+                    setup = next
+                }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
     }
 
-    @ViewBuilder
-    private func action(_ index: Int) -> some View {
-        switch index {
-        case 0:
-            Button("Open Safari Settings", action: MacSafari.openSettings)
-                .buttonStyle(SunButtonStyle(compact: true))
-                .padding(.top, 4)
-        case 3:
-            Button("Open Safari") { MacSafari.openSetupPage(auth.config) }
-                .buttonStyle(SunButtonStyle(compact: true))
-                .padding(.top, 4)
-        default:
-            EmptyView()
+    private func settingsButton(prominent: Bool) -> some View {
+        Button("Open Safari Settings") {
+            setup.settingsAt = Date()
+            MacSafari.openSettings()
+        }
+        .buttonStyle(SunButtonStyle(prominent: prominent, compact: true))
+    }
+
+    private func row(_ number: Int, _ text: LocalizedStringKey, _ mark: SafariSetup.Mark, off: String? = nil) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(mark == .on ? Theme.sage : Theme.accent.opacity(0.2))
+                    .frame(width: 28, height: 28)
+                if mark == .on {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                } else {
+                    Text("\(number)")
+                        .font(.callout.weight(.bold))
+                }
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityValue(mark == .on ? "Done" : "Not done")
+                if mark == .off, let off {
+                    ErrorText(off)
+                }
+            }
+            .padding(.top, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
 
-/// Setup: Safari monitoring. Continue waits for the proof, as on iOS.
+/// Setup: Safari monitoring. Continue waits for the check.
 struct SafariSetupPage: View {
     let onContinue: () -> Void
-    @State private var proven = false
+    @State private var setup = SafariSetup()
 
     var body: some View {
-        SetupPage(title: "Safari monitoring", icon: "safari", canContinue: proven, onContinue: onContinue) {
-            MacSafariChecklist(proven: $proven)
+        SetupPage(title: "Safari monitoring", icon: "safari", canContinue: setup.next == .done, onContinue: onContinue) {
+            MacSafariChecklist(setup: $setup)
         }
     }
 }
 
 /// Home and Settings: Safari monitoring's state, as iOS's `SafariMonitoringCard`. The extension counts as
-/// monitoring while it has run in the last day.
+/// monitoring while it's on and has run in the last day.
 struct MacSafariCard: View {
     @Environment(AuthSession.self) private var auth
     var alwaysShowsSetup = false
     @State private var showsChecklist = false
-    @State private var proven = false
+    @State private var setup = SafariSetup()
+    /// Safari's own answer; nil until it's in.
+    @State private var isOn: Bool?
 
     private static let monitoringWindow: TimeInterval = 24 * 60 * 60
 
     var body: some View {
         TimelineView(.everyMinute) { context in
             let seen = MacSafari.lastSeen
-            let active = seen.map { context.date.timeIntervalSince($0) < Self.monitoringWindow } ?? false
+            let recent = seen.map { context.date.timeIntervalSince($0) < Self.monitoringWindow } ?? false
+            let active = recent && isOn != false
             VStack(alignment: .leading, spacing: 12) {
                 ChipRow(chip: active
                     ? StatusChip(text: "Active", color: Theme.sage)
@@ -183,12 +194,18 @@ struct MacSafariCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sunCard()
+        .task {
+            isOn = await MacSafari.isEnabled()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { isOn = await MacSafari.isEnabled() }
+        }
         .sheet(isPresented: $showsChecklist) {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Safari monitoring")
                     .font(.title2.bold())
                 ScrollView {
-                    MacSafariChecklist(restart: true, proven: $proven)
+                    MacSafariChecklist(restart: true, setup: $setup)
                         .environment(auth)
                 }
                 HStack {

@@ -11,7 +11,6 @@ struct SettingsView: View {
     @State private var reportsError: String?
     @State private var sensitivityError: String?
     @State private var presetSave: Task<Void, Never>?
-    @State private var scaEnabled = true
     @State private var showsSensitivityInfo = false
     /// A lower level the user picked, waiting on the "Lower sensitivity?" alert.
     @State private var pendingLower: Preset?
@@ -45,9 +44,6 @@ struct SettingsView: View {
                 }
                 SafariMonitoringCard(alwaysShowsSetup: true)
                 AppBlockingCard()
-                if !scaEnabled {
-                    SensitiveContentCard()
-                }
                 TestModeCard(serverUntil: settings?.testUntil)
                     .sunCard()
                 devicesCard
@@ -66,7 +62,6 @@ struct SettingsView: View {
             .readableColumn(680)
         }
         .sunScreen()
-        .tracksSensitiveAnalysis($scaEnabled)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
