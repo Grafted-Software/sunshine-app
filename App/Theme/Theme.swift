@@ -249,7 +249,7 @@ func openAppSettings() {
 
 /// Home and Settings: Safari monitoring is always on, so this is status only:
 /// whether the extension is on and has reported lately, when it last did, and
-/// the setup checklist in a sheet. Home offers Check setup only while it's not
+/// setup's two steps in a sheet. Home offers Check setup only while it's not
 /// active; Settings (`alwaysShowsSetup`) always does.
 struct SafariMonitoringCard: View {
     @Environment(OnboardingFlow.self) private var flow
@@ -298,7 +298,7 @@ struct SafariMonitoringCard: View {
         .sheet(isPresented: $showsChecklist) {
             NavigationStack {
                 ScrollView {
-                    SafariChecklist(restart: true)
+                    SafariSteps(restart: true)
                         .padding(24)
                         .environment(flow)
                         .environment(auth)

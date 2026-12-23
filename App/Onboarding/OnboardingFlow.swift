@@ -10,7 +10,7 @@ import UserNotifications
 final class OnboardingFlow {
     private(set) var checks = OnboardingChecks()
     private(set) var safari = SafariSetup()
-    /// Settings wouldn't open on Sunshine's page in Safari's settings, so the step says the way there.
+    /// Settings wouldn't open on Safari's extensions, so the step says the way there.
     private(set) var safariByHand = false
     /// Developer → See onboarding again: ContentView shows the pages from the first, and nothing is undone.
     var showsAgain = false
@@ -49,10 +49,18 @@ final class OnboardingFlow {
         safari = SafariSetup()
     }
 
-    /// What Safari and the extension say; the step reads it every second while it's up.
+    /// Off in Safari or its settings.
+    var isAwayInSafari: Bool {
+        safari.isAway(inFront: UIApplication.shared.applicationState == .active)
+    }
+
+    /// What Safari and the extension say; the step reads it every second while it's up, and stays as it is while the
+    /// user is away.
     func reloadSafari() async {
         let isOn = await SafariExtension.isOn()
+        guard !isAwayInSafari else { return }
         var next = safari
+        next.comeBack()
         next.isOn = isOn
         next.seenAt = CaptureDefaults.safariPageSeenAt
         next.inPrivate = CaptureDefaults.safariPrivateAllowed
@@ -62,27 +70,31 @@ final class OnboardingFlow {
         }
     }
 
-    /// Settings on Sunshine's page in Safari's settings. If iOS won't, the step says the way there, and from then on
-    /// this opens Sunshine's own page in Settings, where that way starts.
+    /// Safari's extensions in Settings. If iOS won't open them, the step says the way there, and from then on this opens
+    /// Sunshine's own page in Settings, where that way starts.
     func openSafariSettings() async {
-        let now = Date()
+        safari.trip = SafariSetup.Trip(step: .turnOn, at: Date())
         if safariByHand {
             openAppSettings()
-        } else {
-            do {
-                try await SafariExtension.openSettings()
-            } catch {
-                CaptureLog.line("safari-settings-failed \(error)")
-                safariByHand = true
-                return
-            }
+            return
         }
-        safari.settingsAt = now
+        do {
+            try await SafariExtension.openSettings()
+        } catch {
+            CaptureLog.line("safari-settings-failed \(error)")
+            // It can throw with Settings open. Only an app that stays in front has gone nowhere.
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard UIApplication.shared.applicationState == .active else { return }
+            }
+            safariByHand = true
+            safari.trip = nil
+        }
     }
 
     /// One page in Safari, which says at once whether Safari is monitored.
     func openSafariCheck(_ config: ServerConfig?) {
-        safari.checkedAt = Date()
+        safari.trip = SafariSetup.Trip(step: .check, at: Date())
         UIApplication.shared.open(SafariExtension.checkPage(config))
     }
 

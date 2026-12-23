@@ -5,17 +5,28 @@ All dates are 2026. New entries go at the top.
 ## iOS and Mac (next build, Dec 23): a simpler onboarding
 The owner's review: a bit cumbersome, unclear what was happening with the Safari setup, and checking both a normal and a
 private window more than it needs.
-- **The Safari step asks for one thing at a time, and one page in Safari confirms it.** Root cause: Open Settings landed
-  two pages away from the switches, nothing showed as done until all four steps were, and the proof was a page in a normal
-  tab and one in a Private tab, which no app can open. Now **Open Settings** opens Sunshine's page in Safari's settings
-  itself (iOS 26.2's `SFSafariSettings.openExtensionsSettings`), its three switches are the three steps, and each ticks
-  as it's known: the first on the way back, from Safari's own answer (`SFSafariExtensionManager.stateOfExtension`). Then
-  the button is **Check in Safari**, whose page says "Safari is monitored", or what's still off, and links back. The
-  extension says itself whether it may run in Private tabs (`isAllowedIncognitoAccess`). The Mac's step works the same way,
-  with Safari's Extensions settings. The rules are `Core/Capture/SafariSetup.swift`, with tests. The page needs the server's
-  `/safari-check?v=2` (live Dec 23); on an older self-hosted server the old page shows, and the check in Sunshine works all
-  the same. Files: `App/Onboarding/SafariSetupPage.swift`, `mac/Sources/Views/SafariViews.swift`,
-  `Safari/SafariWebExtensionHandler.swift`, `Safari/Resources/`.
+- **The Safari step is two steps with a button each, and one page in Safari confirms it.** Root cause: Open Settings
+  landed two pages away from the switches, nothing showed as done until all four steps were, and the proof was a page in a
+  normal tab and one in a Private tab, which no app can open. Now **Open Settings** opens Safari's extensions in Settings
+  (iOS 26.2's `SFSafariSettings.openExtensionsSettings`), and step 1 is done once Safari says the extension is on
+  (`SFSafariExtensionManager.stateOfExtension`). Step 2 is grey until then. Its **Check in Safari** opens a page that
+  says "Safari is monitored", or what's still off, and links back. What changed shows once the user is back, so nothing
+  moves on the page as they leave it. The extension says itself whether it may run in Private tabs
+  (`isAllowedIncognitoAccess`). The Mac has the same two steps, with Safari's Extensions settings. The rules are
+  `Core/Capture/SafariSetup.swift`, with tests. The page needs the server's `/safari-check?v=2` (live Dec 23); on an older
+  self-hosted server the old page shows, and the check in Sunshine works all the same. Files:
+  `App/Onboarding/SafariSetupPage.swift`, `mac/Sources/Views/SafariViews.swift`, `Safari/SafariWebExtensionHandler.swift`,
+  `Safari/Resources/`.
+- **A film shows the switches, and the steps float over Settings while the user follows them** (iPhone and iPad). The
+  film (12 s, looping, no sound, light and dark) is the real Settings app, with every other extension's row left blank.
+  Open Settings puts the steps in a Picture in Picture window, which goes away on the way back. October's floating guide
+  never showed on an iPhone; this one is an ordinary player on the page (`docs/LEARNINGS.md`, "iOS platform"). Settings
+  opens with or without the window, and the log says how it went (`safari-steps`). It needs the background mode `audio`
+  (Audio, AirPlay, and Picture in Picture). With Reduce Motion the steps show in the film's place. Files:
+  `App/Onboarding/FloatingSteps.swift`, `App/Onboarding/SafariGuide.swift` and the two films beside it.
+- **Open Settings can stop on the list of extensions** instead of Sunshine's own page there (field testing; FB21458882),
+  so the film and the steps start with "Tap Sunshine". It can also throw with Settings open, which no longer counts as
+  Settings not opening.
 - **Permissions: one Continue asks for both** (Screen Time, then notifications) and goes on, whatever was chosen. Each had
   its own button above the page's.
 - **Nothing asks for Sensitive Content Warning any more** (onboarding's third permission and a card in Settings). Root

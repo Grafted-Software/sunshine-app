@@ -44,10 +44,9 @@ struct Phone {
 
     /// Sent to Settings, where the user turns on what they notice.
     mutating func settings(_ change: (inout Phone) -> Void = { _ in }) {
-        tick()
-        setup.settingsAt = clock
+        leave(for: .turnOn)
         change(&self)
-        look()
+        back()
     }
 
     /// A page in Safari: the extension pings native if it may run there.
@@ -63,9 +62,22 @@ struct Phone {
     }
 
     mutating func checkPage() {
-        tick()
-        setup.checkedAt = clock
+        leave(for: .check)
         page()
+        back()
+    }
+
+    mutating func leave(for step: SafariSetup.Step) {
+        tick()
+        setup.trip = SafariSetup.Trip(step: step, at: clock)
+    }
+
+    /// In front again a while later, which is when the step looks again.
+    mutating func back() {
+        check(setup.isAway(inFront: false, now: clock + 60), "away while the app isn't in front")
+        clock += 3
+        check(!setup.isAway(inFront: true, now: clock), "back")
+        setup.comeBack()
         look()
     }
 }
@@ -152,6 +164,24 @@ do {
     check(phone.setup.next == .check && phone.setup.allowInPrivate == .unknown, "Private Browsing: check again")
     phone.checkPage()
     check(phone.setup.next == .done, "Private Browsing on: done")
+}
+
+// The step stays as it was left until the user is back: opening Safari takes a moment, with the app still in front.
+do {
+    var phone = Phone((false, true, true))
+    phone.begin()
+    check(!phone.setup.isAway(inFront: true, now: phone.clock) && !phone.setup.isAway(inFront: false, now: phone.clock), "no trip yet")
+    phone.leave(for: .turnOn)
+    check(phone.setup.next == .turnOn, "Settings opening: still the first step")
+    check(phone.setup.isAway(inFront: true, now: phone.clock + 2.9), "Settings opening")
+    check(!phone.setup.isAway(inFront: true, now: phone.clock + 3), "Settings beside the app, or never opened")
+    phone.allow = true
+    phone.back()
+    check(phone.setup.next == .check && phone.setup.trip == nil, "back from Settings: the check")
+    phone.leave(for: .check)
+    check(phone.setup.next == .check && phone.setup.allWebsites == .unknown, "the check page opening: nothing found off yet")
+    phone.back()
+    check(phone.setup.next == .turnOn && phone.setup.allWebsites == .off, "back from a check that saw no page")
 }
 
 // Any page proves it, not only the check page. The extension switched off since shows as off.

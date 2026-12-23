@@ -56,7 +56,7 @@ struct StepRow<Action: View>: View {
 }
 
 /// The step number, or a ✓ that pops in with a springy scale and a sage fill.
-/// Also used by the Safari checklist's one-card list.
+/// Safari setup's two steps have it too.
 struct StepBadge: View {
     let number: Int
     let done: Bool

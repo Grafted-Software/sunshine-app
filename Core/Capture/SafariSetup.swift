@@ -6,7 +6,7 @@ import Foundation
 /// took one in a regular and one in a Private tab, and no app can open a Private tab.
 struct SafariSetup: Equatable {
     enum Step {
-        /// Sunshine's page in Safari's settings, where the three switches are.
+        /// Safari's settings, where the three switches are.
         case turnOn
         /// A page in Safari, for the extension to see.
         case check
@@ -26,9 +26,33 @@ struct SafariSetup: Equatable {
     var inPrivate: Bool?
     /// When this setup began: only a page seen since proves anything.
     var startedAt: Date?
-    /// When the user was last sent to Safari's settings, and to the check page.
-    var settingsAt: Date?
-    var checkedAt: Date?
+    /// When the user last went to Safari's settings, and to the check page, and came back.
+    private(set) var settingsAt: Date?
+    private(set) var checkedAt: Date?
+
+    /// The way out to Safari's settings (`.turnOn`) or the check page (`.check`), until the user is back from it. The
+    /// step stays as they left it meanwhile: nothing moves under them as they go, and what changed is seen to change.
+    struct Trip: Equatable {
+        let step: Step
+        let at: Date
+    }
+
+    var trip: Trip?
+
+    /// Whether they're still away. Opening Safari takes a moment, with the app still in front.
+    func isAway(inFront: Bool, now: Date = Date()) -> Bool {
+        guard let trip else { return false }
+        return !inFront || now.timeIntervalSince(trip.at) < 3
+    }
+
+    mutating func comeBack() {
+        if trip?.step == .check {
+            checkedAt = trip?.at
+        } else if trip != nil {
+            settingsAt = trip?.at
+        }
+        trip = nil
+    }
 
     private var seesPages: Bool {
         guard let seenAt, let startedAt else { return false }

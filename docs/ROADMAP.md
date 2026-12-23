@@ -46,6 +46,7 @@ Audited Dec 6 for the first release; 1.7.13 fixed the code side (CHANGELOG). The
 - ~~**Developer in App Review:** it showed to every sandbox build, App Review's included.~~ 1.7.13: by account (`DEVELOPER_EMAILS`). **Parity gap:** Windows' Developer page and test mode don't read the flag (not on a store yet).
 - **Donations:** none in the app (guideline 3.2.2: only approved nonprofits collect in an app). The landing page carries the Donate link.
 - **Family Controls `.individual`:** review the guideline 2.5.x wording.
+- **Background mode `audio`** (Dec 23): only for Safari setup's steps, which float over Settings in Picture in Picture. The review notes have to say so and where to see it (2.5.4).
 - ~~**Notification-based "Start"** from a shield: make sure the copy is clear.~~ No notification since Dec 22.
 - **Sign-in before Screen Time (5.1.1(v), raised Dec 12 on 1.7.13):** answered in the 1.7.14 reply (partner reporting is the account-based core). If Apple asks again, build account-less use: each device its own server user, a first name only when adding a partner, sign-in to sync (all clients).
 - ~~**Allow buttons, required notifications, price words in screenshots (Dec 12).**~~ 1.7.14 and the listing (CHANGELOG).
@@ -129,7 +130,7 @@ Decided Oct 24: stage 2 on every frame, MobileNet with Stage 1 on Tiles as the t
 
 ## Future scope
 - **Managed server launch:** Cloudflare Workers Paid, D1 and WorkOS. Run an end-to-end WorkOS sign-in test (never done) and point the app's managed URL at it. See the server roadmap.
-- **Mac client** (Dec 7, in progress; spec `docs/superpowers/specs/2026-12-07-mac-client-design.md`): phases 1 to 4 are in (server, app shell, screen monitoring, the Safari extension), and `mac-release` builds the notarized download. Automatic updates shipped in 0.3.1 (`docs/UPDATES.md`). Next: window titles and the Mac App Store. Parity gaps: no window titles yet, no app blocking (macOS can't shield apps).
+- **Mac client** (Dec 7, in progress; spec `docs/superpowers/specs/2026-12-07-mac-client-design.md`): phases 1 to 4 are in (server, app shell, screen monitoring, the Safari extension), and `mac-release` builds the notarized download. Automatic updates shipped in 0.3.1 (`docs/UPDATES.md`). Next: window titles and the Mac App Store. Parity gaps: no window titles yet, no app blocking (macOS can't shield apps), no film or floating steps in Safari setup (the Mac's window stays beside Safari's, with the switches listed).
 - **Android client** (in progress from Dec 9; spec `docs/superpowers/specs/2026-12-09-android-client-design.md`), built against `contract/sync.schema.json` and held to the parity rule (CLAUDE.md): the shared keyword files, the sensitivity levels and copy, the warning, and `GET /v1/config`. (Windows is in beta; see above.) Parity gaps in 0.1.0-beta.2: text inside images isn't read (node text, no OCR); no image check until the models download on Wi-Fi (no copies in the APK); the default display only; the search query in a browser's address bar isn't parsed yet; no battery or OEM steps in onboarding.
 - **v2.0:** an on-device VPN or content filter for full coverage. It needs an LLC and an Apple organization account.
 - **New app icon variants** (dark and tinted) once the user has the artwork.

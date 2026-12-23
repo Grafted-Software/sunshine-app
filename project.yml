@@ -61,6 +61,7 @@ targets:
             UIApplicationShortcutItemIconSymbolName: record.circle
         UIBackgroundModes:
           - screen-capture # codemagic checks [0]
+          - audio # Picture in Picture: Safari setup's steps over Settings (App/Onboarding/FloatingSteps.swift)
         UILaunchScreen: {}
         # iPad: every orientation, so Split View and Stage Manager work (no
         # UIRequiresFullScreen). iPhone keeps the system default.
