@@ -12,6 +12,7 @@ final class OnboardingFlow {
     private(set) var safari = SafariSetup()
     /// Settings wouldn't open on Safari's extensions, so the step says the way there.
     private(set) var safariByHand = false
+    @ObservationIgnored private var timesLeft = 0
     /// Developer → See onboarding again: ContentView shows the pages from the first, and nothing is undone.
     var showsAgain = false
 
@@ -54,6 +55,12 @@ final class OnboardingFlow {
         safari.isAway(inFront: UIApplication.shared.applicationState == .active)
     }
 
+    /// The app went to the background with the step up.
+    func leftForSafari() {
+        timesLeft += 1
+        safari.trip?.hasLeft = true
+    }
+
     /// What Safari and the extension say; the step reads it every second while it's up, and stays as it is while the
     /// user is away.
     func reloadSafari() async {
@@ -78,14 +85,16 @@ final class OnboardingFlow {
             openAppSettings()
             return
         }
+        let before = timesLeft
         do {
             try await SafariExtension.openSettings()
         } catch {
             CaptureLog.line("safari-settings-failed \(error)")
-            // It can throw with Settings open. Only an app that stays in front has gone nowhere.
-            for _ in 0..<10 {
+            // It can throw with Settings open or about to be, and say so only once the user is back. Only an app that
+            // never left has gone nowhere.
+            for _ in 0..<30 {
+                guard timesLeft == before, UIApplication.shared.applicationState == .active else { return }
                 try? await Task.sleep(for: .milliseconds(100))
-                guard UIApplication.shared.applicationState == .active else { return }
             }
             safariByHand = true
             safari.trip = nil

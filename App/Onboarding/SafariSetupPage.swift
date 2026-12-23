@@ -119,6 +119,9 @@ struct SafariSteps: View {
                 Task { await reload() }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            flow.leftForSafari()
+        }
     }
 
     /// The steps go up to float over Settings, then Settings opens.

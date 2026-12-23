@@ -95,6 +95,9 @@ struct MacSafariSteps: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            setup.trip?.hasLeft = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await reload() }
         }

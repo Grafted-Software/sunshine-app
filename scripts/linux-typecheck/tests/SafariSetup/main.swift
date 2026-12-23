@@ -74,8 +74,9 @@ struct Phone {
 
     /// In front again a while later, which is when the step looks again.
     mutating func back() {
+        setup.trip?.hasLeft = true
         check(setup.isAway(inFront: false, now: clock + 60), "away while the app isn't in front")
-        clock += 3
+        clock += 1
         check(!setup.isAway(inFront: true, now: clock), "back")
         setup.comeBack()
         look()
@@ -166,15 +167,15 @@ do {
     check(phone.setup.next == .done, "Private Browsing on: done")
 }
 
-// The step stays as it was left until the user is back: opening Safari takes a moment, with the app still in front.
+// The step stays as it was left until the user is back: Settings can take seconds to open, with the app still in front.
 do {
     var phone = Phone((false, true, true))
     phone.begin()
     check(!phone.setup.isAway(inFront: true, now: phone.clock) && !phone.setup.isAway(inFront: false, now: phone.clock), "no trip yet")
     phone.leave(for: .turnOn)
     check(phone.setup.next == .turnOn, "Settings opening: still the first step")
-    check(phone.setup.isAway(inFront: true, now: phone.clock + 2.9), "Settings opening")
-    check(!phone.setup.isAway(inFront: true, now: phone.clock + 3), "Settings beside the app, or never opened")
+    check(phone.setup.isAway(inFront: true, now: phone.clock + 9.9), "Settings opening")
+    check(!phone.setup.isAway(inFront: true, now: phone.clock + 10), "Settings beside the app, or never opened")
     phone.allow = true
     phone.back()
     check(phone.setup.next == .check && phone.setup.trip == nil, "back from Settings: the check")

@@ -33,6 +33,7 @@ final class FloatingSteps: NSObject {
     func prepare(byHand: Bool, dark: Bool) async {
         isPreparing = true
         defer { isPreparing = false }
+        let appeared = ContinuousClock.now
         // The page slides in first: drawing the steps would hold it up.
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
@@ -59,7 +60,7 @@ final class FloatingSteps: NSObject {
             controller?.requiresLinearPlayback = true
             controller?.delegate = self
         }
-        CaptureLog.line("safari-steps ready=\(controller == nil ? 0 : 1)")
+        CaptureLog.line("safari-steps ready=\(controller == nil ? 0 : 1) after=\(appeared.duration(to: .now))")
     }
 
     /// The page is gone.
@@ -79,13 +80,15 @@ final class FloatingSteps: NSObject {
     /// Open Settings was tapped. Returns once the window is up, or after 1.5 s without one.
     func start() async {
         guard !isUp, view.window != nil, controller != nil || isPreparing else { return }
-        isUp = true
         openSession()
-        player.play()
         let began = ContinuousClock.now
         var asked = 0
         var askedAt = began
         while phase != .open, began.duration(to: .now) < .seconds(phase == .opening ? 3 : 1.5) {
+            if controller != nil, !isUp {
+                isUp = true
+                player.play()
+            }
             // It can say it's possible a moment before the system takes a start, so one without an answer is asked again.
             if phase == .closed, let controller, controller.isPictureInPicturePossible,
                asked == 0 || askedAt.duration(to: .now) > .milliseconds(400) {
@@ -163,8 +166,9 @@ final class FloatingSteps: NSObject {
         let frames = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil)
         try writer.start()
         writer.startSession(atSourceTime: .zero)
-        for second in stride(from: 0, through: 600, by: 10) {
-            try await frames.append(picture, with: CMTime(seconds: Double(second), preferredTimescale: 600))
+        // The second frame is only the end: each takes the encoder a while (0.2 s in a simulator).
+        for time in [CMTime.zero, CMTime(value: 600, timescale: 1)] {
+            try await frames.append(picture, with: time)
         }
         frames.finish()
         await writer.finishWriting()

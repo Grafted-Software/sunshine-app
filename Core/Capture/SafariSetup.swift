@@ -35,14 +35,16 @@ struct SafariSetup: Equatable {
     struct Trip: Equatable {
         let step: Step
         let at: Date
+        /// The app has left the front since, so its next time there is the way back.
+        var hasLeft = false
     }
 
     var trip: Trip?
 
-    /// Whether they're still away. Opening Safari takes a moment, with the app still in front.
+    /// Whether they're still away. Safari and Settings can take seconds to open, with the app still in front.
     func isAway(inFront: Bool, now: Date = Date()) -> Bool {
         guard let trip else { return false }
-        return !inFront || now.timeIntervalSince(trip.at) < 3
+        return !inFront || !trip.hasLeft && now.timeIntervalSince(trip.at) < 10
     }
 
     mutating func comeBack() {

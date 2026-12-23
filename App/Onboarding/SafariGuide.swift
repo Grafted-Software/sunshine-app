@@ -39,13 +39,15 @@ struct SafariGuide: View {
                 // All of them, one showing, so the page keeps its height.
                 ZStack {
                     ForEach(Self.parts.indices, id: \.self) { index in
+                        let shows = index == part && !floating.isUp
                         Text(Self.parts[index].words)
                             .multilineTextAlignment(.center)
-                            .opacity(index == part && !floating.isUp ? 1 : 0)
+                            .opacity(shows ? 1 : 0)
+                            // One is gone before the next comes: over each other they can't be read.
+                            .animation(shows ? .easeIn(duration: 0.2).delay(0.15) : .easeOut(duration: 0.15), value: shows)
                     }
                 }
                 .font(.subheadline)
-                .animation(.easeInOut(duration: 0.2), value: part)
             }
         }
         .animation(.easeOut(duration: 0.2), value: floating.isUp)
