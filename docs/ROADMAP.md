@@ -13,7 +13,10 @@ See the issues on GitHub.
 ## Ask first's next steps (Dec 22, iOS only: no other client blocks apps)
 For everyone since Dec 23. In use on a phone for a day and an evening (field testing, Dec 22 and 23) the automation asked
 as the monitored apps opened, and every lock and every stopped share was followed by a block that ended by itself.
-- The ready-made shortcut runs for 27 popular apps, chosen in App Monitoring or not, because Screen Time never says which were: Sunshine asks once for each, and the user adds what's missing in Shortcuts. Its iCloud link is built into the app: should it ever stop working, only an app update replaces it, unless the tuning file can carry a new one.
+- The ready-made shortcut runs for 113 popular apps, and the user adds what's missing in Shortcuts. Its iCloud link is built into the app: should it ever stop working, only an app update replaces it, unless the tuning file can carry a new one.
+- Sunshine learns which chosen apps the shortcut asks for (`CoveredApps`). To see in the logs of a first phone: does Get Current App name an app behind its block screen (`app pressed … named=`; if not, each app takes two passes), and is the block screen's token the picker's (`token=chosen`; with `unknown` the apps are asked for but never open between shares)?
+- An app chosen with its whole category stays blocked between shares, because iOS only gives the category's token. `FamilyActivitySelection(includeEntireCategory: true)` would give the tokens of its apps too.
+- One use event watches all the apps that are open between shares, so when one of them is used with nobody asked, all of them are blocked all day. An event per app would say which one the shortcut no longer has, and only that one would have to be blocked.
 - Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app. Only if Start Sharing doesn't run within a minute of it: iOS can count the day's earlier use just as an app opens.
 - Use counted at once is counted again after a second, up to 4 times (`too-soon`). See in the logs whether a second is enough: at rest the fifth in a row blocks the apps all day.
 - "Always block" stays, as a setting.

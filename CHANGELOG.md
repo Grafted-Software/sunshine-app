@@ -3,7 +3,23 @@
 All dates are 2026. New entries go at the top.
 
 ## iOS (next build, Dec 23): the share shortcut in onboarding, and ask first for everyone
-- **The ready-made shortcut covers 27 popular apps, and adding it takes one tap in Shortcuts, its switch another.** Root
+- **App Monitoring is the only list of apps to keep: Sunshine learns which of them the shortcut asks for.** Root cause:
+  Screen Time never says which apps were chosen, and the shortcut only knows the name of the app that was opened, so the
+  shortcut's own list was a second one, and an answer for each app ("Do you monitor YouTube?", a test build of that day) a
+  third. Now an app that was chosen opens on its block screen the first time. Start there hands Sunshine the app's token,
+  and the shortcut gives its name (Is Screen Shared's new **App** field) before that and again as the user goes back to the
+  app. From then on the shortcut asks as soon as the app opens, and the app is open between shares. For an app that wasn't
+  chosen it does nothing. One that was chosen and isn't in the shortcut stays blocked until the user shares: before, all
+  apps were open between shares, and only a minute of its use, asked by nobody, showed that it was missing. A name has to
+  come twice, so an app opened just before or after isn't taken for the one behind the block screen. Share automation has
+  a ✓ next to each app that asks. An app chosen with its whole category is asked for as well, but stays blocked between
+  shares: iOS only says which category it is. Files: `ScreenTime/CoveredApps.swift`, `ScreenTime/AskFirst.swift`,
+  `ScreenTime/LockGrace.swift` (`applyShields`), `Shared/CaptureLaunch.swift` (`ShieldStart`),
+  `ShieldAction/ShieldActionExtension.swift`, `App/AppIntents/SunshineShortcuts.swift`,
+  `App/Onboarding/ShareAutomationPage.swift`.
+- **App Monitoring says to decide the apps with the accountability partner** (the owner's words), in onboarding and in
+  Settings. Files: `App/Onboarding/BlockedAppsPage.swift`, `App/Views/SettingsView.swift`.
+- **The ready-made shortcut covers 113 popular apps, and adding it takes one tap in Shortcuts, its switch another.** Root
   cause: its setup asked which apps, but such a question takes a single app, and the automation arrived switched off with
   nothing to say so (tried on iOS 27.2). Now the apps are in it and one automation covers them all. The setup page can ask
   for the automation's switch as well, but **Add Shortcut** did nothing there in field testing: an iOS 27 bug that other
@@ -11,25 +27,23 @@ All dates are 2026. New entries go at the top.
   its own, which opens Shortcuts' list of automations. Any other app is added from the same list. It goes back to the app
   that was opened whatever the answer. A script writes it, for the next change. Files:
   `scripts/start-sunshine-shortcut.py`, `App/Onboarding/ShareAutomationPage.swift`.
-- **"Do you monitor YouTube?", once for each of those apps**, before the shortcut's first share prompt for it. Sunshine
-  can't tell by itself: Screen Time never says which apps were chosen. After a No it's straight back to the app, and the
-  shortcut never asks there again: it hands the app's name to Is Screen Shared (its new **App** field), which answers yes
-  for an app that isn't monitored. Settings → Share automation has a switch per app to change the answers. A No for an app
-  that was chosen in App Monitoring is noticed as before: used for a minute with nobody asked, and the apps are blocked all
-  day. Files: `App/Views/ShortcutQuestion.swift`, `App/ScreenCaptureManager.swift` (`askIfMonitored`),
-  `App/AppIntents/SunshineShortcuts.swift`, `App/Views/ShareAutomationView.swift`, `Core/Capture/CaptureDefaults.swift`
-  (`shortcutApps`).
 - **Onboarding has a page for the shortcut, after App Monitoring** (skipped when no apps are chosen). It was only in
   Settings → Share automation, where a new user doesn't look. Its steps are like the Safari page's: add the shortcut, turn
-  on its automation, open one of the chosen apps. They're done once the shortcut has asked, because Sunshine can't look
-  into Shortcuts.
+  on its automation, open one of the chosen apps. They're done once the shortcut has run and one app asks, because
+  Sunshine can't look into Shortcuts.
   Onboarding counts as complete from this page on, so the shortcut can already ask there: before, Start Sharing did nothing
   until **Begin**. **Not now** leaves things as they are. Settings has the same steps. Files:
   `App/Onboarding/ShareAutomationPage.swift`, `App/ContentView.swift`, `App/Onboarding/StepRow.swift` (`StepCard`).
-- **Ask first is on for everyone** (a Developer switch until now). Whoever has the shortcut keeps their monitored apps open
-  between shares, so they show in search and can notify: Sunshine asks as one opens and blocks them after a skipped or ended
-  share. Until the shortcut has asked for the first time they're blocked all day, as before, and again once an app was used
-  for a minute with nobody asked. Developer → Fewer steps to share still switches it off. File: `ScreenTime/AskFirst.swift`.
+- **Ask first is on for everyone** (a Developer switch until now). Whoever has the shortcut keeps the monitored apps that
+  it asks for open between shares, so they show in search and can notify: Sunshine asks as one opens and blocks them after
+  a skipped or ended share. Until the shortcut has asked for the first time they're blocked all day, as before, and again
+  once an app was used for a minute with nobody asked. Developer → Fewer steps to share still switches it off. File:
+  `ScreenTime/AskFirst.swift`.
+- **The last unlock check of a long lock is stopped with the others.** Root cause: it took itself off the list of checks
+  first, which left the stop with nothing to do, and iOS counts a window that has ended until it's stopped. Two of them
+  could stay, of the 20 an app may have, and then a new block had no room for its watch (only with Developer's lock setting
+  that leaves some of the apps open). A test of random days found it. File: `ScreenTime/LockGrace.swift`
+  (`unlockCheckFired`).
 - **Apple's share card goes away by itself for everyone** once the share is on (16 of 16 times in field testing). File:
   `Core/Capture/CaptureDefaults.swift` (`developerClosePicker`).
 
