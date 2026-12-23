@@ -1,4 +1,3 @@
-import AVFAudio
 import CoreGraphics
 import CoreMedia
 import Foundation
@@ -785,16 +784,6 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
             scheduleHoldEnd()
         }
         transition(to: .paused)
-        // Awake for as long as iOS allows, about 30 s: it tells only a running app of an
-        // unlock. Dec 22 (the owner's log): unlocked seconds after a lock, the app that was in
-        // front stayed open until the first unlock check, 32 s after the lock.
-        let background = BackgroundTask(name: "lock-wait")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { background.end() }
-        // Logged to learn whether this can tell a lock with audio on: without any, the
-        // apps wouldn't have to stay open.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
-            LockGrace.log("lock-wait audio=\(AVAudioSession.sharedInstance().isOtherAudioPlaying ? 1 : 0) grace=\(LockGrace.isActive ? 1 : 0)")
-        }
     }
 
     // MARK: - Lock grace (Developer → Lock and background audio)
@@ -823,17 +812,14 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
     /// Sunshine runs again during a grace: an unlock signal, a foreground, or the
     /// relock check. With "Shield again when Sunshine wakes", the share prompt
     /// opens if Sunshine is in front and unlocked (the grace ends if the share
-    /// isn't back in 5 s), else the shields go up now, or 10 s after an unlock with
-    /// audio on. A restart with the saved choice isn't possible on iOS 27 (-3802,
-    /// field testing).
+    /// isn't back in 5 s), else the shields go up now. A restart with the saved
+    /// choice isn't possible on iOS 27 (-3802, field testing).
     private func wakeDuringGrace(signal: String) {
         let canResume = resumeAfterUnlock && CaptureDefaults.userWantsCapture && broadcastState == .paused
             && UIApplication.shared.applicationState == .active && UIApplication.shared.isProtectedDataAvailable
-        let audio = signal == "protected-data" && AVAudioSession.sharedInstance().isOtherAudioPlaying
         LockGrace.log(
             "lock-wake signal=\(signal) state=\(broadcastState.rawValue) can-resume=\(canResume ? 1 : 0)"
                 + " reshield-on-wake=\(LockGrace.reshieldOnWake ? 1 : 0) app=\(Self.appStateName) locked=\(LockGrace.lockedState)"
-                + " audio=\(audio ? 1 : 0)"
         )
         guard LockGrace.reshieldOnWake else {
             resumeAfterUnlockIfNeeded()
@@ -842,16 +828,6 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
         // A resume already under way: its result or the timeout below decides.
         guard broadcastState != .starting else { return }
         guard canResume else {
-            // Face ID may unlock the phone at a glance at the lock screen, and a shield would
-            // stop the audio the grace is for. Locked again within 10 s, the grace goes on.
-            if audio {
-                let unlockedAt = ProcessInfo.processInfo.systemUptime
-                DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-                    guard let self, LockGrace.isActive, (self.lastLockSignalUptime ?? 0) < unlockedAt else { return }
-                    self.endLockGrace(reason: "wake-\(signal)-audio")
-                }
-                return
-            }
             endLockGrace(reason: "wake-\(signal)")
             return
         }

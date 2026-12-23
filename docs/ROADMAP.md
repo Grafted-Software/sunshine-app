@@ -14,12 +14,9 @@ See the issues on GitHub.
 A Developer switch until a test on a phone says whether the automation asks every time a monitored app opens (Spotlight,
 a notification, the app switcher, an unlock) and how reliably Screen Time's timers come (`ask-first` log lines).
 - A setup screen: adds the shortcut, and draws the chosen apps (Sunshine can't name them) beside the step that picks them in Shortcuts.
-- Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app. Only if Start Sharing doesn't run within a minute of it: iOS can count the day's earlier use just as an app opens.
+- Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app.
 - "Always block" stays, as a setting.
-- A block ends 90 s after the user has left the block screen only if Screen Time counts the time there as use (`block-use … still-there`), which nobody has seen yet. If it doesn't: a second automation, When [apps] are closed → a Sunshine action that ends the block, would do it at once, for one more thing to set up. If the 15 s event comes on time (`event=15s`), 90 s can be 30.
-- After a lock with no audio on, nothing has to stay open: Sunshine could block the apps while it's still awake, so no unlock finds one open, and stop the checks. It needs iOS to say whether audio is on while the phone is locked (`lock-wait audio=`, logged since Dec 22).
-- An unlock straight into an app is noticed within 45 s by time. If the 15 s event comes on time, the lock grace's backstop can have one too: a look at the lock screen isn't use.
-- With ask first on, opening Sunshine after a lock ended the share still brings the share prompt up by itself, though the apps ask for themselves now (field testing: dismissed twice on the way to Settings).
+- End a block within about a minute when nobody is in front of a block screen: every next opening asks, so only a block someone may be sitting out has to last, and that one could go on for as long as they sit there. It needs a sign that somebody is: Screen Time counting the time in front of a block screen (`block-use`), or the block screen's extension leaving a date (`block-end … shown=`). Both are only logged so far; its log lines never arrived.
 - Apple's share card: closing it by code doesn't end the share (field testing, 3 of 3), so do it for everyone.
 
 ## Deferred bugs and polish

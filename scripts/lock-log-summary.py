@@ -18,10 +18,8 @@ Shared/CaptureLaunch.swift, App/AppIntents/SunshineShortcuts.swift):
   lock-backstop armed threshold= | arm-failed | stopped | interval-start | interval-end-on-stop
   lock-backstop threshold|interval-end shielded= after= locked= sharing= | ... ignored grace=0
   lock-backstop threshold-early|threshold-locked after-arm=Ns rearm= locked=              (watching again)
-  lock-unlock-check armed count= last-in=Ns | locked|unlocked after=Ns pending= | shielded= after=Ns locked= sharing=
-                                (unlocked: the first look, which may be a glance at the lock screen; shielded: the second)
-  lock-wake signal= state= can-resume= reshield-on-wake= app= locked= audio=0|1          (audio=1: acts 10 s later)
-  lock-wait audio=0|1 grace=0|1                          (20 s after a lock, Sunshine still awake: is other audio on?)
+  lock-unlock-check armed count= last-in=Ns | locked after=Ns pending= | shielded= after=Ns locked= sharing=
+  lock-wake signal= state= can-resume= reshield-on-wake= app= locked=
   lock-signal protected-data-available|unavailable       lock-shortcut-check sharing= grace= state= resume= ...
   lock-setting ...              shortcut-is-screen-shared
   shield-start pressed          shield-start opened ms=                                  (the block screen, Dec 22)
@@ -29,9 +27,8 @@ Shared/CaptureLaunch.swift, App/AppIntents/SunshineShortcuts.swift):
   ask-first check-in from= was=rest|blocked|all-day|locked-open can-ask=0|1 ms=          (ask first, Dec 22)
   ask-first blocked for=Ns      ask-first block-end late=Ns locked= after-unlock=0|1 shown=Ns|never rest|open-while-locked|blocked-again
                                 (shown=: how long ago iOS last asked for a block screen, if its extension can say)
-  ask-first block-use after=Ns event=15s|60s safari=0|1 still-there|too-soon|ignored            (blocked, and Screen Time counted use)
-  ask-first use-reached after=Ns event=15s|60s safari=0|1 blocked-all-day|too-soon|watching|ignored   ask-first on|off | ... arm-failed
-                                (too-soon: a minute counted at once is the day's earlier use, so it's counted again)
+  ask-first block-use after=Ns event=15s|60s             (blocked, and Screen Time counted that much use of the apps)
+  ask-first use-reached after=Ns event=15s|60s safari=0|1 blocked-all-day|watching|ignored      ask-first on|off | ... arm-failed
   resume-failed reason=error|watchdog|missing-filter launch=0|1 [show-picker | app=]   (1.7.2; launch= 1.7.4)
   resume-saved launch= state= back= app=    resume-for-launch adopted back=    quick-action share launch=cold|warm   (1.7.4)
   startCapture-ok [resumed launch=0|1]      startCapture-watchdog after=Ns resume=0|1   (1.7.4)
