@@ -2,6 +2,16 @@
 
 All dates are 2026. New entries go at the top.
 
+## iOS (next build, Dec 23): a ready-made shortcut
+- **Settings → Share automation adds the shortcut that asks to share when a monitored app opens.** It was six steps by
+  hand, once for each app, and Shortcuts on iOS 27 no longer looks as they said. Now that a shared shortcut brings its
+  automation along (iOS 27), **Add to Shortcuts** opens a ready-made one for all the apps: choose them when Shortcuts asks,
+  turn the automation on, tap Add Shortcut. Sunshine can't read the names of the monitored apps or hand them to
+  Shortcuts, so the page draws them, to choose the same ones. Its steps are checked off once the shortcut has asked, with
+  when it last did: `shortcutAskedAt`, or ask first's own record while that's on, which is forgotten when the automation
+  goes missing. Files: `App/Views/ShareAutomationView.swift`, `App/ScreenCaptureManager.swift` (`shortcutStartSharing`),
+  `Core/Capture/CaptureDefaults.swift`.
+
 ## iOS (next build, Dec 22): fewer steps to share. Ask first, block if skipped (a Developer switch)
 The owner's review of the start of a share: open a blocked app, open Sunshine, tap share, tap Share Entire Screen, tap
 away Apple's card, go back. And blocking the apps all day hides them from Spotlight and silences their notifications.

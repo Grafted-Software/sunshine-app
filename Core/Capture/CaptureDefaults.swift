@@ -67,6 +67,7 @@ enum CaptureDefaults {
             CaptureDefaultsKeys.safariSeenSentAt, CaptureDefaultsKeys.safariEpisodes,
             CaptureDefaultsKeys.safariHolds, CaptureDefaultsKeys.safariReportedImages,
             CaptureDefaultsKeys.safariRegularCheckAt, CaptureDefaultsKeys.safariPrivateCheckAt,
+            CaptureDefaultsKeys.shortcutAskedAt,
             CaptureDefaultsKeys.safariSetupStartedAt, CaptureDefaultsKeys.developerThresholds,
             CaptureDefaultsKeys.developerEpisodeWindow, CaptureDefaultsKeys.lastScoreLine,
             CaptureDefaultsKeys.developerStage2Mode, CaptureDefaultsKeys.developerStage2Model,
@@ -243,6 +244,12 @@ enum CaptureDefaults {
     static var safariSetupStartedAt: Date? {
         get { defaults.object(forKey: CaptureDefaultsKeys.safariSetupStartedAt) as? Date }
         set { defaults.set(newValue, forKey: CaptureDefaultsKeys.safariSetupStartedAt) }
+    }
+
+    /// Last time the Start Sharing shortcut asked to share (iOS, Settings → Share automation).
+    static var shortcutAskedAt: Date? {
+        get { defaults.object(forKey: CaptureDefaultsKeys.shortcutAskedAt) as? Date }
+        set { defaults.set(newValue, forKey: CaptureDefaultsKeys.shortcutAskedAt) }
     }
 
     /// Last `safari_seen_at` the extension delivered (sent at most hourly).
