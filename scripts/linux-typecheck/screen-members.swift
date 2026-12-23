@@ -22,4 +22,8 @@
     private(set) var shortcutCover = false
     private var shortcutCoverID = UUID()
     private var shareStartedAt: Date?
+    // appDidEnterBackground (1.7.13).
+    private var stream: AnyObject?
+    private var pickerAttempt = UUID()
+    private func transition(to state: BroadcastState) {}
     func releaseModels(reason: String, includingDetector: Bool = true) {}

@@ -21,9 +21,21 @@ enum ShareBackstop {
     /// A heartbeat older than this means the share is gone. Frames come every
     /// 2–5 s while the share runs, so this leaves a wide margin.
     static let staleSeconds: TimeInterval = 120
+    /// Dec 21 (the owner's log): the share went silent with no stop (Sunshine frozen,
+    /// most likely at a lock) and the apps stayed open for 48 minutes; the use event
+    /// above never came. These checks are by time: while frames come, the app keeps a
+    /// Screen Time window ending `checkAheadSeconds` out, pushed forward every
+    /// `checkPushSeconds`. If Sunshine stops pushing, the window ends and the extension
+    /// looks at the heartbeat (`checkFired`). It chains further checks under the other
+    /// name, never the one that just ended (that one never fires, Dec 20).
+    static let checks = [DeviceActivityName("sunshine.shareBackstop.check.a"), DeviceActivityName("sunshine.shareBackstop.check.b")]
+    static let checkAheadSeconds: TimeInterval = 60
+    static let checkPushSeconds: TimeInterval = 20
+    static let checkChainSeconds: TimeInterval = 30
 
     private enum Keys {
         static let armed = "shareBackstopArmed"
+        static let checkEnds = "shareBackstopCheckEnds"
         static let lastHeartbeatAt = "lastHeartbeatAt"
         static let broadcastState = "broadcastState"
     }
@@ -48,15 +60,29 @@ enum ShareBackstop {
         guard !armed else { return }
         if start() {
             armed = true
-            LockGrace.log("share-backstop armed threshold=\(thresholdSeconds)s")
+            LockGrace.writeProbe()
+            armCheck(checks[0], in: checkAheadSeconds)
+            LockGrace.log("share-backstop armed threshold=\(thresholdSeconds)s check-ahead=\(Int(checkAheadSeconds))s")
         }
+    }
+
+    /// The app, on each sampled frame: keeps the time check ahead, at most every
+    /// `checkPushSeconds`. Capture's processing queue only (`lastPush`).
+    private static var lastPush: TimeInterval = 0
+
+    static func pushCheck() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard armed, lastPush == 0 || now - lastPush >= checkPushSeconds else { return }
+        lastPush = now
+        armCheck(checks[0], in: checkAheadSeconds)
     }
 
     /// The share ended in the app (or the app launched): the app shields itself.
     static func disarm() {
         guard armed else { return }
         armed = false
-        DeviceActivityCenter().stopMonitoring([activity])
+        checkEnds = [:]
+        DeviceActivityCenter().stopMonitoring([activity] + checks)
         LockGrace.log("share-backstop stopped")
     }
 
@@ -77,8 +103,14 @@ enum ShareBackstop {
             LockGrace.log("share-backstop \(trigger) alive heartbeat=\(ageText) rearmed=\(armed ? 1 : 0)")
             return
         }
+        shieldNow(trigger: trigger, ageText: ageText)
+    }
+
+    /// The share is gone: shields as blocking says, and the state says so too.
+    private static func shieldNow(trigger: String, ageText: String) {
         armed = false
-        DeviceActivityCenter().stopMonitoring([activity])
+        checkEnds = [:]
+        DeviceActivityCenter().stopMonitoring([activity] + checks)
         // The share is gone: say so, so the shields (and anything reading the state) agree.
         if LockGrace.sharing {
             defaults?.set("interrupted", forKey: Keys.broadcastState)
@@ -95,6 +127,66 @@ enum ShareBackstop {
             on: on
         )
         LockGrace.log("share-backstop \(trigger) shielded=\(on ? 1 : 0) heartbeat=\(ageText)")
+    }
+
+    /// The extension: a time check's window ended. An end well before the planned one
+    /// came from a push replacing the window, or a stop, and is ignored.
+    static func checkFired(_ name: DeviceActivityName) {
+        var ends = checkEnds
+        guard let endsAt = ends[name.rawValue], Date() >= endsAt.addingTimeInterval(-5) else { return }
+        ends[name.rawValue] = nil
+        checkEnds = ends
+        guard armed else { return }
+        let age = heartbeatAge
+        let ageText = age.isFinite ? "\(Int(age))s" : "none"
+        let locked = LockGrace.lockedState
+        let next = name == checks[0] ? checks[1] : checks[0]
+        if LockGrace.sharing && age < staleSeconds {
+            // Frames are still recent: look again soon.
+            armCheck(next, in: checkChainSeconds)
+            LockGrace.log("share-backstop check alive heartbeat=\(ageText)")
+            return
+        }
+        if locked == "1" {
+            // Frozen at a lock: the apps stay open while it lasts (as a lock grace).
+            armCheck(next, in: checkChainSeconds)
+            LockGrace.log("share-backstop check locked heartbeat=\(ageText)")
+            return
+        }
+        shieldNow(trigger: "check", ageText: ageText)
+    }
+
+    static func isCheck(_ activity: DeviceActivityName) -> Bool { checks.contains(activity) }
+
+    private static var checkEnds: [String: Date] {
+        get { defaults?.dictionary(forKey: Keys.checkEnds) as? [String: Date] ?? [:] }
+        set { defaults?.set(newValue, forKey: Keys.checkEnds) }
+    }
+
+    /// A window ending `seconds` from now; Screen Time wants 15 minutes, so it starts in the past.
+    private static func armCheck(_ name: DeviceActivityName, in seconds: TimeInterval) {
+        let calendar = Calendar.current
+        let end = Date().addingTimeInterval(seconds)
+        var start = end.addingTimeInterval(-(15 * 60 + 30))
+        var endAt = end
+        if !calendar.isDate(start, inSameDayAs: end) {
+            start = calendar.startOfDay(for: end)
+            endAt = max(end, start.addingTimeInterval(15 * 60 + 30))
+        }
+        let parts: Set<Calendar.Component> = [.hour, .minute, .second]
+        let schedule = DeviceActivitySchedule(
+            intervalStart: calendar.dateComponents(parts, from: start),
+            intervalEnd: calendar.dateComponents(parts, from: endAt),
+            repeats: false
+        )
+        // Set first: replacing the window ends the old one, which must not count.
+        checkEnds[name.rawValue] = endAt
+        do {
+            try DeviceActivityCenter().startMonitoring(name, during: schedule)
+        } catch {
+            checkEnds[name.rawValue] = nil
+            LockGrace.log("share-backstop check-arm-failed \(error)")
+        }
     }
 
     // MARK: - Helpers

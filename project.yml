@@ -157,7 +157,7 @@ targets:
     deploymentTarget: "27.0"
     sources:
       - ShieldConfig
-      - Shared/CaptureLaunch.swift # ShieldStart.notificationsAllowed; Foundation only
+      - Shared/CaptureLaunch.swift # ShieldStart.log; Foundation only
     info:
       path: ShieldConfig/Info.plist
       properties:
@@ -180,7 +180,7 @@ targets:
         SKIP_INSTALL: YES
         IPHONEOS_DEPLOYMENT_TARGET: "27.0"
 
-  # The shield's button: posts the Start monitoring notification, then closes the app.
+  # The shield's buttons: Start opens Sunshine on the share prompt, Close leaves the app.
   ShieldAction:
     type: app-extension
     productName: SunshineShieldAction # file name matches PRODUCT_NAME (SunshineShieldAction.appex)
@@ -188,9 +188,7 @@ targets:
     deploymentTarget: "27.0"
     sources:
       - ShieldAction
-      - Shared/CaptureLaunch.swift # ShieldStart.url; Foundation only
-    dependencies:
-      - sdk: UserNotifications.framework
+      - Shared/CaptureLaunch.swift # ShieldStart.press; Foundation only
     info:
       path: ShieldAction/Info.plist
       properties:

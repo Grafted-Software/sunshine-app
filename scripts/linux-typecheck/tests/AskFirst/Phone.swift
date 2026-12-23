@@ -1,0 +1,268 @@
+// A pretend phone for `main.swift`: the clock, the lock, the app in front, the user's Shortcuts automation, and Screen
+// Time, which calls the real activity monitor extension the way field testing has seen iOS do it.
+import DeviceActivity
+import FamilyControls
+import Foundation
+import ManagedSettings
+
+/// The clock. The app's files are compiled together with this one, so their `Date()` is this function.
+func Date() -> Foundation.Date { Phone.now }
+
+enum Phone {
+    static let video = ApplicationToken(test: "video")
+    static let chat = ApplicationToken(test: "chat")
+    /// `chat` is in this category.
+    static let social = ActivityCategoryToken(test: "social")
+    static let website = WebDomainToken(test: "website")
+
+    static private(set) var now = Foundation.Date(timeIntervalSince1970: 0)
+    static private(set) var locked = false
+    /// Whether Screen Time's callbacks come while the phone is locked. Seen up to 4.5 minutes into a lock; Apple
+    /// says only with the device in use, so with this off they wait for the unlock.
+    static var wakesWhileLocked = true
+    /// Seconds a window's end comes late: at most 38 so far.
+    static var lateness: () -> Int = { 0 }
+    /// Windows end and iOS doesn't say so.
+    static var losesEnds = false
+    /// Whether Screen Time counts an app's audio through a lock as its use. Not known.
+    static var countsAudio = false
+    /// Whether it counts the time in front of an app's block screen as its use. A developer says it does; not seen yet.
+    static var countsBlockScreen = false
+    /// A use event counts the day's earlier use too, and comes 2 s after it's armed (Dec 11, field testing).
+    static var countsOlderUse = false
+    /// What becomes of a use event shorter than a minute. Not known.
+    enum ShortEvents: CaseIterable { case never, onTime, atOnce }
+    static var shortEvents = ShortEvents.never
+    /// The user's automation is on, and what they answer when it asks.
+    static var automation = true
+    static var shares = false
+    static private(set) var front: ApplicationToken?
+    /// Seconds a monitored app was used with no share, since the user was last asked or shared.
+    static private(set) var unasked = 0
+    /// Runs after every step of the clock.
+    static var everyStep: () -> Void = {}
+
+    private struct Monitor {
+        /// When iOS says that the window ended.
+        var end: Foundation.Date
+        let repeats: Bool
+        let events: [DeviceActivityEvent.Name: DeviceActivityEvent]
+        var used: [DeviceActivityEvent.Name: Int] = [:]
+        /// Started in the callback of its own end: iOS never ends it (Dec 20, field testing).
+        let dead: Bool
+    }
+    private static var monitors: [DeviceActivityName: Monitor] = [:]
+    /// Ends that come from a stop or a replaced window, a moment later.
+    private static var strayEnds: [DeviceActivityName] = []
+    private static var ending: DeviceActivityName?
+    private static let monitorExtension = ActivityMonitorExtension()
+
+    static func turnOn(at time: String) {
+        now = ISO8601DateFormatter().date(from: time)!
+        DeviceActivityCenter.didStart = { name, schedule, events in
+            let time = schedule.intervalEnd
+            let seconds = (time.hour ?? 0) * 3600 + (time.minute ?? 0) * 60 + (time.second ?? 0)
+            var end = Calendar.current.startOfDay(for: now).addingTimeInterval(Double(seconds))
+            if end <= now { end += 24 * 3600 }
+            end += Double(lateness())
+            // On a schedule that doesn't repeat, a use event never came (Dec 11 to 22, field testing).
+            let coming = events.filter { schedule.repeats && (shortEvents != .never || threshold($0.value) >= 60) }
+            monitors[name] = Monitor(end: end, repeats: schedule.repeats, events: coming, dead: name == ending)
+            monitors[name]?.used = coming.mapValues { event in
+                countsOlderUse || shortEvents == .atOnce && threshold(event) < 60 ? threshold(event) - 2 : 0
+            }
+        }
+        DeviceActivityCenter.didStop = { name in
+            if monitors.removeValue(forKey: name) != nil { strayEnds.append(name) }
+        }
+    }
+
+    /// Monitored, and iOS will say when it ends.
+    static func isLive(_ name: DeviceActivityName) -> Bool { monitors[name].map { !$0.dead } ?? false }
+
+    static var nothingTimed: Bool { monitors.isEmpty }
+
+    static func isBlocked(_ app: ApplicationToken) -> Bool {
+        let shield = ManagedSettingsStore(named: LockGrace.storeName).shield
+        if shield.applications?.contains(app) == true { return true }
+        guard app == chat, case .specific(let categories, let except)? = shield.applicationCategories else { return false }
+        return categories.contains(social) && !except.contains(app)
+    }
+
+    static var websiteBlocked: Bool {
+        ManagedSettingsStore(named: LockGrace.storeName).shield.webDomains?.contains(website) == true
+    }
+
+    // MARK: - The user
+
+    /// Opens an app: the automation runs first, blocked or not.
+    static func open(_ app: ApplicationToken) {
+        front = app
+        if automation { Sunshine.startSharing(answer: shares) }
+    }
+
+    static func leave() { front = nil }
+
+    static func lock() {
+        guard !locked else { return }
+        if Sunshine.sharing { Sunshine.endShare(lock: true) }
+        locked = true
+        protectedIn = 10
+    }
+
+    /// The probe file, which tells the extension that the phone is locked, can still be read for about 10 s after a lock.
+    private static var protectedIn = 0
+    private static func protect(after seconds: Int) {
+        guard protectedIn > 0 else { return }
+        protectedIn -= seconds
+        if protectedIn <= 0, FileManager.default.fileExists(atPath: probe.path) {
+            try! FileManager.default.removeItem(at: probe)
+            try! FileManager.default.createDirectory(at: probe, withIntermediateDirectories: false)
+        }
+    }
+
+    /// Back in the app that was in front, which doesn't run the automation (field testing).
+    static func unlock() {
+        guard locked else { return }
+        locked = false
+        protectedIn = 0
+        if FileManager.default.fileExists(atPath: probe.path) {
+            try! FileManager.default.removeItem(at: probe)
+            LockGrace.writeProbe()
+        }
+    }
+
+    /// iOS forgets what it was asked to watch.
+    static func forgetMonitors() { monitors = [:] }
+
+    static func asked() { unasked = 0 }
+
+    static func wait(_ seconds: Int) {
+        var left = seconds
+        while left > 0 {
+            let step = strayEnds.isEmpty ? [left, nextCall, protectedIn].compactMap { $0 }.filter { $0 > 0 }.min()! : 1
+            now += Double(step)
+            left -= step
+            protect(after: step)
+            Sunshine.heartbeat()
+            screenTime(after: step)
+            everyStep()
+        }
+    }
+
+    // MARK: - Screen Time
+
+    private static var probe: URL {
+        FileManager.appGroupFolder!.appendingPathComponent("Logs/lock-probe")
+    }
+
+    /// The monitored app in use: in front, unlocked and not behind its block screen.
+    private static var inUse: ApplicationToken? { locked ? nil : front.flatMap { isBlocked($0) ? nil : $0 } }
+    /// And what Screen Time counts as in use.
+    private static var counted: ApplicationToken? {
+        if locked { return countsAudio ? front.flatMap { isBlocked($0) ? nil : $0 } : nil }
+        return countsBlockScreen ? front : inUse
+    }
+
+    /// Seconds until Screen Time has something to say: an end, or a threshold of use.
+    private static var nextCall: Int? {
+        monitors.values.flatMap { monitor in
+            let end = monitor.dead ? 0 : Int(monitor.end.timeIntervalSince(now).rounded(.up))
+            return [end] + monitor.events.filter { counts($0.value, counted) }.map { threshold($0.value) - (monitor.used[$0.key] ?? 0) }
+        }.filter { $0 > 0 }.min()
+    }
+
+    private static func screenTime(after seconds: Int) {
+        if inUse != nil, !Sunshine.sharing { unasked += seconds }
+        let counted = counted
+        var reached: [(DeviceActivityEvent.Name, DeviceActivityName)] = []
+        for name in monitors.keys {
+            for (event, watched) in monitors[name]?.events ?? [:] where counts(watched, counted) {
+                monitors[name]?.used[event, default: 0] += seconds
+                if monitors[name]?.used[event] == threshold(watched) { reached.append((event, name)) }
+            }
+        }
+        for (event, name) in reached { monitorExtension.eventDidReachThreshold(event, activity: name) }
+        guard !losesEnds, !locked || wakesWhileLocked else { return }
+        let strays = strayEnds
+        strayEnds = []
+        for name in strays { end(name) }
+        for name in monitors.keys {
+            guard let monitor = monitors[name], monitor.end <= now, !monitor.dead else { continue }
+            if monitor.repeats {
+                monitors[name]?.end += 24 * 3600
+                monitors[name]?.used = [:]
+            } else {
+                monitors[name] = nil // the name still counts against iOS's 20 until it's stopped
+            }
+            end(name)
+        }
+    }
+
+    private static func end(_ name: DeviceActivityName) {
+        ending = name
+        monitorExtension.intervalDidEnd(for: name)
+        ending = nil
+    }
+
+    private static func threshold(_ event: DeviceActivityEvent) -> Int {
+        (event.threshold.minute ?? 0) * 60 + (event.threshold.second ?? 0)
+    }
+
+    /// An event with nothing to watch counts every app.
+    private static func counts(_ event: DeviceActivityEvent, _ app: ApplicationToken?) -> Bool {
+        guard let app else { return false }
+        if event.applications.isEmpty && event.categories.isEmpty && event.webDomains.isEmpty { return true }
+        return event.applications.contains(app) || app == chat && event.categories.contains(social)
+    }
+}
+
+/// Sunshine's side, with its own `AppBlocker`: what `ScreenCaptureManager` does on a share's start and end
+/// (`transition`, `beginLockGrace`) and when the automation's Start Sharing runs (`askFirstCheckIn`).
+enum Sunshine {
+    private static let defaults = UserDefaults(suiteName: "group.com.graftedsoftware.sunshine")!
+
+    static var sharing: Bool { LockGrace.sharing }
+
+    static func startSharing(answer: Bool, signedIn: Bool = true) {
+        guard !sharing else { return }
+        if AskFirst.checkIn(canAsk: signedIn) != nil {
+            LockGrace.end(reason: "shortcut")
+            AppBlocker.shared.apply(sharingActive: false)
+            Phone.asked()
+        }
+        if answer && signedIn { share() }
+    }
+
+    static func share() {
+        set("active")
+        LockGrace.end(reason: "state-active")
+        AppBlocker.shared.apply(sharingActive: true)
+        heartbeat()
+        Phone.asked()
+    }
+
+    static func endShare(lock: Bool = false) {
+        if lock { LockGrace.begin(code: -3821) }
+        set(lock ? "paused" : "idle")
+        if !lock { LockGrace.end(reason: "state-idle") }
+        AppBlocker.shared.apply(sharingActive: false)
+    }
+
+    /// Killed while sharing: the state still says active and no frame comes.
+    static private(set) var killed = false
+    static func kill() { killed = true }
+    static func relaunch() {
+        killed = false
+        LockGrace.end(reason: "launch")
+        set("idle")
+        AppBlocker.shared.apply(sharingActive: false)
+    }
+
+    static func heartbeat() {
+        guard sharing, !killed else { return }
+        defaults.set(ISO8601DateFormatter().string(from: Phone.now), forKey: "lastHeartbeatAt")
+    }
+
+    private static func set(_ state: String) { defaults.set(state, forKey: "broadcastState") }
+}

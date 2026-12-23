@@ -21,7 +21,8 @@ failed=0
 
 # 1. The stub modules, in the order they import each other.
 for module in CoreGraphics ImageIO CoreML Vision os CryptoKit UserNotifications SensitiveContentAnalysis Security \
-              SafariServices CoreMedia LocalAuthentication ScreenCaptureKit UIKit; do
+              SafariServices CoreMedia LocalAuthentication ScreenCaptureKit UIKit \
+              Combine ManagedSettings FamilyControls DeviceActivity ManagedSettingsUI; do
   if ! "$SWIFTC" -emit-module -module-name "$module" -parse-as-library "$HERE/stubs/$module.swift" -I "$OUT/modules" \
        -emit-module-path "$OUT/modules/$module.swiftmodule" -swift-version 5 > "$OUT/stub-$module.txt" 2>&1; then
     echo "stub module $module doesn't build: see $OUT/stub-$module.txt"
@@ -79,9 +80,9 @@ optimised "The Safari extension target" safari-opt SafariExtension "${SAFARI[@]}
 
 # 3. Screen share's scoring (App/Capture/FrameScorer.swift, shared with the Mac since Dec 7) whole, and the iOS
 #    manager's shortcut members lifted out of their class, with Core, the handler and the stage 2 classifier.
-LIFT="shortcutStartSharing appDidEnterBackground"
+LIFT="shortcutStartSharing askFirstCheckIn appDidEnterBackground"
 SCREEN=($CORE "$ROOT/Safari/SafariWebExtensionHandler.swift" "$ROOT/App/Detection/Stage2Classifier.swift" "$ROOT/Shared/CaptureLaunch.swift"
-        "$ROOT/App/Capture/FrameScorer.swift"
+        "$ROOT/App/Capture/FrameScorer.swift" "$ROOT"/ScreenTime/*.swift "$ROOT/App/Blocking/AppBlocker.swift"
         "$HERE/shims/Shims.swift" "$HERE/shims-screen/ScreenShims.swift" "$OUT/Lifted.swift")
 if python3 "$HERE/extract.py" "$ROOT/App/ScreenCaptureManager.swift" "$OUT/Lifted.swift" $LIFT > "$OUT/lift.txt" 2>&1; then
   typecheck "Stage2Classifier, FrameScorer and the manager's $LIFT" screen SunshineCheck "${SCREEN[@]}"
@@ -97,7 +98,17 @@ BLINDEVAL=($CORE "$ROOT/App/Detection/Stage2Classifier.swift" "$ROOT/BlindEval/S
 typecheck "BlindEval" blindeval BlindEval "${BLINDEVAL[@]}"
 optimised "BlindEval" blindeval-opt BlindEval "${BLINDEVAL[@]}"
 
-# 5. Tests that run: Foundation-only Core files with their checks (tests/<name>/main.swift), built and run here.
+# 5. The Screen Time extension targets as Xcode compiles them (project.yml), so a type one of them doesn't compile
+#    fails here.
+APPGROUP=$HERE/shims-screentime/AppGroup.swift
+typecheck "The activity monitor target" activitymonitor SunshineActivityMonitor "$ROOT"/ActivityMonitor/*.swift \
+  "$ROOT"/ScreenTime/*.swift "$ROOT/Shared/CaptureLaunch.swift" "$APPGROUP"
+typecheck "The block screen target" shieldconfig SunshineShieldConfig "$ROOT"/ShieldConfig/*.swift \
+  "$ROOT/Shared/CaptureLaunch.swift" "$APPGROUP"
+typecheck "The block screen's buttons target" shieldaction SunshineShieldAction "$ROOT"/ShieldAction/*.swift \
+  "$ROOT/Shared/CaptureLaunch.swift" "$APPGROUP"
+
+# 6. Tests that run: Foundation-only Core files with their checks (tests/<name>/main.swift), built and run here.
 #    KeywordSupport: the 1.7.7 keyword rule (which word counts, and Safari's page support).
 #    FreepikHead: the head's file and its rule, with the numbers Windows expects.
 #    ReportedImages: 1.7.10, an image Safari reported isn't reported again.
@@ -113,7 +124,28 @@ for test in KeywordSupport Stage2Rules FreepikHead ReportedImages CaptureConfirm
   fi
 done
 
-# 6. Syntax of every Swift file in the repository (this needs no imports, so it covers SwiftUI and UIKit code too).
+#    AskFirst (Dec 22): the monitored apps' blocking, all of it (ScreenTime/, the activity monitor extension and the
+#    app's AppBlocker), on a pretend phone (tests/AskFirst/Phone.swift) with Screen Time's stubs. In UTC: a Screen Time
+#    window can't start the day before, so the time of day counts.
+objects=()
+for module in os Combine ManagedSettings FamilyControls DeviceActivity; do
+  "$SWIFTC" -c -module-name "$module" -parse-as-library "$HERE/stubs/$module.swift" -I "$OUT/modules" -swift-version 5 \
+    -o "$OUT/$module.o" > "$OUT/object-$module.txt" 2>&1
+  objects+=("$OUT/$module.o")
+done
+if "$SWIFTC" -swift-version 5 -O -I "$OUT/modules" "$ROOT"/ScreenTime/*.swift "$ROOT"/ActivityMonitor/*.swift \
+     "$ROOT/App/Blocking/AppBlocker.swift" "$ROOT/Core/Capture/CaptureIDs.swift" "$ROOT/Core/Capture/CaptureLog.swift" \
+     "$ROOT/Core/Detection/CaptureConfirm.swift" "$ROOT/Shared/CaptureLaunch.swift" "$APPGROUP" "$HERE"/tests/AskFirst/*.swift "${objects[@]}" \
+     -o "$OUT/test-AskFirst" > "$OUT/test-AskFirst.txt" 2>&1 \
+   && (cd "$OUT" && XDG_CONFIG_HOME="$OUT" TZ=UTC ./test-AskFirst) >> "$OUT/test-AskFirst.txt" 2>&1; then
+  echo "$(tail -1 "$OUT/test-AskFirst.txt")"
+else
+  failed=1
+  echo "AskFirst tests: FAILED (all of it in ${OUT#"$ROOT"/}/test-AskFirst.txt)"
+  grep -E "error:|FAILED" "$OUT/test-AskFirst.txt" | head -20
+fi
+
+# 7. Syntax of every Swift file in the repository (this needs no imports, so it covers SwiftUI and UIKit code too).
 syntax=0
 while IFS= read -r file; do
   if ! "$SWIFTC" -frontend -parse "$ROOT/$file" > "$OUT/parse.txt" 2>&1 || grep -q "error:" "$OUT/parse.txt"; then

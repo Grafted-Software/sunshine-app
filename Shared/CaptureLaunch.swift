@@ -7,8 +7,8 @@ enum CaptureLaunch {
     /// Opens Reports (`AlertNotice`'s tap).
     static let reportsHost = "reports"
     static let pendingShareConsentKey = "pendingShareConsent"
-    /// This share was asked for from another app (the block screen's notification,
-    /// the Share Screen control or a Shortcuts automation): once it starts, Sunshine
+    /// This share was asked for from another app (the block screen's Start, the
+    /// Share Screen control or a Shortcuts automation): once it starts, Sunshine
     /// stays in front with the swipe-back hint, so a swipe along the bottom bar
     /// returns to that app. Otherwise it leaves for the Home Screen. In memory
     /// only: it resets when the app backgrounds.
@@ -22,41 +22,50 @@ enum CaptureLaunch {
     }
 }
 
-/// The block screen's "Start monitoring" bridge. Compiled into the app and the
-/// ShieldAction extension, so it stays Foundation-only.
+/// The block screen's Start. Compiled into the app and the shield extensions, so
+/// it stays Foundation-only.
+///
+/// Until Dec 22, 2026 Start posted a notification to tap, because an extension
+/// couldn't open the app. iOS 26.5 can (`ShieldActionResponse.openParentalControlsApp`),
+/// but it tells the app nothing, so the press is left in the App Group for the app
+/// to find as it comes forward.
 enum ShieldStart {
-    static let notificationID = "shield-start"
-    private static let queryName = "from"
-    private static let queryValue = "shield"
-
-    /// `sunshine://share?from=shield`
-    static var url: URL {
-        var parts = URLComponents(url: CaptureLaunch.shareURL, resolvingAgainstBaseURL: false)!
-        parts.queryItems = [URLQueryItem(name: queryName, value: queryValue)]
-        return parts.url!
-    }
-
-    static func isFromShield(_ url: URL) -> Bool {
-        URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.contains { $0.name == queryName && $0.value == queryValue } == true
-    }
-
-    /// Whether Sunshine may post notifications, as the app last saw it, in the
-    /// App Group. The block screen's Start works through a notification (an
-    /// extension can't open the app), so with notifications off (optional since
-    /// 1.7.14, App Review 4.5.4) the block screen says to open Sunshine instead.
-    /// Never written counts as allowed.
-    static var notificationsAllowed: Bool {
-        get { groupDefaults?.object(forKey: notificationsKey) as? Bool ?? true }
-        set { groupDefaults?.set(newValue, forKey: notificationsKey) }
-    }
-
-    private static let notificationsKey = "shieldNotificationsAllowed"
+    private static let pressedKey = "shieldStartPressedAt"
+    private static let shownKey = "shieldShownAt"
+    /// A press older than this didn't bring Sunshine forward: the user opened it themselves.
+    private static let pressSeconds: TimeInterval = 20
     /// Mirrors `CaptureIDs.defaultsSuite` on iOS, which the extensions don't compile.
     private static var groupDefaults: UserDefaults? { UserDefaults(suiteName: "group.com.graftedsoftware.sunshine") }
 
-    /// One line in the app's console log (Diagnostics), from the ShieldAction
-    /// extension, which doesn't compile Core's `CaptureLog`. Same file, stamp
+    /// The ShieldAction extension: Start was pressed.
+    static func press() {
+        groupDefaults?.set(Date(), forKey: pressedKey)
+        // Out of this process before it answers: iOS can stop the extension right after.
+        groupDefaults?.synchronize()
+        log("shield-start pressed")
+    }
+
+    /// The app, coming forward: how long ago Start was pressed, in milliseconds, or
+    /// nil if it wasn't. A press counts once.
+    static func takePress() -> Int? {
+        guard let pressedAt = groupDefaults?.object(forKey: pressedKey) as? Date else { return nil }
+        groupDefaults?.removeObject(forKey: pressedKey)
+        let seconds = Date().timeIntervalSince(pressedAt)
+        return seconds >= 0 && seconds < pressSeconds ? Int(seconds * 1000) : nil
+    }
+
+    /// The ShieldConfiguration extension: iOS asked for a block screen. The lines it
+    /// logged never arrived (field testing: Apple's sandbox). A date in the App Group's
+    /// defaults may, so far only for `AskFirst` to log.
+    static func shown() {
+        groupDefaults?.set(Date(), forKey: shownKey)
+        groupDefaults?.synchronize() // as in `press`
+    }
+
+    static var shownAt: Date? { groupDefaults?.object(forKey: shownKey) as? Date }
+
+    /// One line in the app's console log (Diagnostics), from the Screen Time
+    /// extensions, which don't compile Core's `CaptureLog`. Same file, stamp
     /// and single `O_APPEND` write as `CaptureLog`; the names mirror
     /// `CaptureIDs.appGroup` and `CapturePaths`.
     static func log(_ message: String) {

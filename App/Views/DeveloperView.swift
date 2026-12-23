@@ -34,6 +34,7 @@ struct DeveloperView: View {
                     CutOffsCard()
                 }
                 .id(tuningID)
+                AskFirstCard()
                 LockTestsCard()
                 ModelCard()
                 toolsCard

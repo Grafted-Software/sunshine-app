@@ -38,8 +38,10 @@ struct ScreenCaptureApp: App {
         }
         // Before the first scene: a notification tap or a quick action that
         // cold-launches the app is delivered to this.
-        ShieldNotificationRouter.shared.onURL = { url in Self.handleOpenURL(url, manager: manager, auth: auth) }
-        UNUserNotificationCenter.current().delegate = ShieldNotificationRouter.shared
+        NotificationRouter.shared.onURL = { url in Self.handleOpenURL(url, manager: manager, auth: auth) }
+        UNUserNotificationCenter.current().delegate = NotificationRouter.shared
+        // Before the first screen too, so a cold launch from the block screen doesn't show Home first.
+        Self.takeShieldStart(auth: auth)
         _manager = State(initialValue: manager)
         _auth = State(initialValue: auth)
         _syncQueue = State(initialValue: syncQueue)
@@ -88,6 +90,9 @@ struct ScreenCaptureApp: App {
                     wasInBackground = false
                     VerseText.advance()
                 }
+                if phase != .background {
+                    Self.takeShieldStart(auth: auth)
+                }
                 if phase == .active {
                     DispatchQueue.main.async {
                         // The share prompt first (1.7.7): a launch that asked for it
@@ -99,10 +104,6 @@ struct ScreenCaptureApp: App {
                         manager.preloadStage2()
                         AppBlocker.shared.apply(sharingActive: manager.isCapturing)
                         AppBlocker.shared.checkAccess()
-                        Task {
-                            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-                            ShieldStart.notificationsAllowed = status != .denied
-                        }
                     }
                 } else if phase == .background {
                     // The swipe-back hint has done its job once the user is away.
@@ -124,6 +125,17 @@ struct ScreenCaptureApp: App {
         }
     }
 
+    /// The block screen's Start opened Sunshine (`ShieldStart`): asks for the share,
+    /// and once it's on Sunshine stays in front, so a swipe returns to that app. The
+    /// `.active` pass shows the prompt.
+    private static func takeShieldStart(auth: AuthSession) {
+        // As the share link: before onboarding is done there's nothing to start.
+        guard auth.isSignedIn && auth.onboardingComplete, let ms = ShieldStart.takePress() else { return }
+        CaptureLog.line("shield-start opened ms=\(ms)")
+        CaptureLaunch.backToPreviousApp = true
+        CaptureLaunch.pendingShareConsent = true
+    }
+
     private static func handleOpenURL(_ url: URL, manager: ScreenCaptureManager, auth: AuthSession) {
         guard url.scheme == CaptureLaunch.urlScheme else { return }
         if url.host == CaptureLaunch.reportsHost {
@@ -136,7 +148,7 @@ struct ScreenCaptureApp: App {
         guard url.host == CaptureLaunch.shareHost else { return }
         // Before onboarding is done there's nothing to start; don't leave flags behind.
         guard auth.isSignedIn && auth.onboardingComplete else { return }
-        CaptureLaunch.backToPreviousApp = ShieldStart.isFromShield(url)
+        CaptureLaunch.backToPreviousApp = false
         CaptureLaunch.pendingShareConsent = true
         // A cold-launch notification tap can land before the scene is active; the
         // scenePhase .active pass presents the picker then.
@@ -151,10 +163,10 @@ struct ScreenCaptureApp: App {
     }
 }
 
-/// Routes a tapped "Start monitoring" notification through the same path as the
-/// `sunshine://share` URL. Held statically: the center keeps its delegate weakly.
-final class ShieldNotificationRouter: NSObject, UNUserNotificationCenterDelegate {
-    static let shared = ShieldNotificationRouter()
+/// Routes a tapped notification (`AlertNotice` opens Reports) through the same path
+/// as the `sunshine://` URLs. Held statically: the center keeps its delegate weakly.
+final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationRouter()
     var onURL: ((URL) -> Void)?
 
     func userNotificationCenter(
@@ -163,11 +175,6 @@ final class ShieldNotificationRouter: NSObject, UNUserNotificationCenterDelegate
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let userInfo = response.notification.request.content.userInfo
-        if response.notification.request.identifier == ShieldStart.notificationID {
-            // `date` is when the system delivered it, about when the banner showed.
-            let delivered = CaptureDateCoding.string(from: response.notification.date)
-            CaptureLog.line("shield-start tapped delivered=\(delivered)")
-        }
         if let string = userInfo["url"] as? String, let url = URL(string: string) {
             DispatchQueue.main.async { self.onURL?(url) }
         }

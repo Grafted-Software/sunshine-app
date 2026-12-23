@@ -32,11 +32,22 @@ enum LockGrace {
     static let storeName = ManagedSettingsStore.Name("sunshine")
     static let activity = DeviceActivityName("sunshine.lockGrace")
     static let event = DeviceActivityEvent.Name("sunshine.lockGrace.use")
-    /// The unlock check: a short Screen Time window whose end wakes the extension,
-    /// which shields if the phone is unlocked (`unlockCheckFired`).
-    static let unlockCheck = DeviceActivityName("sunshine.lockGrace.unlockCheck")
-    /// Seconds between unlock checks while a grace lasts.
-    static let unlockCheckSeconds: TimeInterval = 30
+    /// The unlock checks: Screen Time windows whose ends wake the extension, which
+    /// shields if the phone is unlocked (`unlockCheckFired`). The app arms one per
+    /// offset at the grace's start, and from the first on the extension chains more,
+    /// alternating two names (Dec 20: a window re-armed under the name that had just
+    /// ended never fired, and the apps stayed open for 2 h 24 m).
+    static let unlockCheckOffsets: [TimeInterval] = [30, 60, 90, 120, 150, 180, 240, 300, 360, 480, 600, 900]
+    static let unlockChecks = unlockCheckOffsets.indices.map { DeviceActivityName("sunshine.lockGrace.unlockCheck.\($0)") }
+    static let unlockChain = [DeviceActivityName("sunshine.lockGrace.unlockCheck.a"), DeviceActivityName("sunshine.lockGrace.unlockCheck.b")]
+    /// Seconds from one chained check to the next. From the start since Dec 22: past
+    /// 3 minutes the app's own are 1 to 5 minutes apart, and are there in case the
+    /// chain breaks.
+    static let unlockChainSeconds: TimeInterval = 30
+
+    static func isUnlockCheck(_ activity: DeviceActivityName) -> Bool {
+        unlockChecks.contains(activity) || unlockChain.contains(activity)
+    }
     /// The backstop's thresholds to try, in seconds of use of the open apps.
     static let backstopChoices: [Int] = [15, 30, 60, 120, 300, 900]
     static let holdChoices: ClosedRange<Int> = 5...25
@@ -57,7 +68,8 @@ enum LockGrace {
         static let lastEnd = "lockGraceLastEnd"
         static let armedAt = "lockGraceBackstopArmedAt"
         static let rearms = "lockGraceBackstopRearms"
-        static let unlockCheckEndsAt = "lockGraceUnlockCheckEndsAt"
+        /// Planned end of each armed unlock check, by activity name.
+        static let unlockCheckEnds = "lockGraceUnlockCheckEnds"
         // Mirror of CaptureDefaultsKeys.remoteTuningData (the server's tuning).
         static let remoteTuningData = "remoteTuningData"
         // Mirrors of CaptureDefaultsKeys.
@@ -217,23 +229,28 @@ enum LockGrace {
     // MARK: - Shields
 
     /// The one place the shields are set (AppBlocker and the backstop). `on`:
-    /// blocking is on and the share isn't active. A grace leaves `open` unshielded.
+    /// blocking is on and the share isn't active. A grace leaves `open` unshielded,
+    /// and `AskFirst` at rest the apps, but not the websites picked one by one: the
+    /// automation that asks only covers apps.
     static func applyShields(to store: ManagedSettingsStore, selection: FamilyActivitySelection, on: Bool) {
         let apps = selection.applicationTokens, categories = selection.categoryTokens, domains = selection.webDomainTokens
         let open = on ? self.open : .none
         let shield = on && open != .all
+        let shieldApps = shield && !AskFirst.isResting
         var exempt: Set<ApplicationToken> = []
         if case .apps(let tokens) = open {
             exempt = tokens
         }
         let shieldedApps = apps.subtracting(exempt)
-        store.shield.applications = shield && !shieldedApps.isEmpty ? shieldedApps : nil
-        store.shield.applicationCategories = shield && !categories.isEmpty ? .specific(categories, except: exempt) : nil
+        store.shield.applications = shieldApps && !shieldedApps.isEmpty ? shieldedApps : nil
+        store.shield.applicationCategories = shieldApps && !categories.isEmpty ? .specific(categories, except: exempt) : nil
         store.shield.webDomains = shield && !domains.isEmpty ? domains : nil
         // 1.7.15: a chosen category no longer shields its websites. Safari has its own
         // monitoring (the extension), so with Social chosen x.com stayed blocked in Safari
         // whenever the share was off. Websites picked one by one still shield.
         store.shield.webDomainCategories = nil
+        // After the shields: frozen here, the apps are blocked with nothing to end it.
+        AskFirst.shieldsSet(on: on, up: shieldApps)
     }
 
     // MARK: - Begin and end (the app)
@@ -261,10 +278,33 @@ enum LockGrace {
             defaults?.set(0, forKey: Keys.rearms)
             guard armBackstop() else { return false }
         }
-        armUnlockCheck()
+        // The first check before the grace, the rest after: few lines between a
+        // freeze and an open grace with nothing to end it.
+        armUnlockCheck(unlockChecks[0], in: unlockCheckOffsets[0])
         since = Date()
         writeProbe()
         log("lock-grace start code=\(code) \(settingsLine) locked=\(lockedState)")
+        for (name, offset) in zip(unlockChecks, unlockCheckOffsets).dropFirst() {
+            armUnlockCheck(name, in: offset)
+        }
+        log("lock-unlock-check armed count=\(unlockCheckEnds.count) last-in=\(Int(unlockCheckOffsets.last ?? 0))s")
+        return true
+    }
+
+    /// The extension (`AskFirst.blockEnded`): the apps open for as long as the phone
+    /// stays locked, with the same unlock check and backstop to shield them again. The
+    /// caller applies the shields next. The checks are chained from the first, and the
+    /// probe is there already (it can't be written while locked).
+    static func beginWhileLocked() -> Bool {
+        guard mode == .all else { return false }
+        defaults?.set(0, forKey: Keys.rearms)
+        guard armBackstop() else { return false }
+        guard armUnlockCheck(unlockChain[0], in: unlockChainSeconds) else {
+            stopBackstop()
+            return false
+        }
+        since = Date()
+        log("lock-grace start code=ask-first \(settingsLine) locked=\(lockedState)")
         return true
     }
 
@@ -278,7 +318,7 @@ enum LockGrace {
         if backstopArmed {
             stopBackstop()
         }
-        stopUnlockCheck()
+        stopUnlockChecks()
         guard let start else { return false }
         let line = "lock-grace end reason=\(reason) after=\(seconds(since: start))s locked=\(lockedState)"
         defaults?.set("\(stamp()) \(line)", forKey: Keys.lastEnd)
@@ -294,19 +334,18 @@ enum LockGrace {
     @discardableResult
     private static func armBackstop() -> Bool {
         let center = DeviceActivityCenter()
-        // Dec 11 (the owner's test): with the interval starting at midnight, Screen
-        // Time fired the event seconds after the lock, counting the day's earlier use
-        // despite `includesPastActivity: false`, and the shield stopped the audio of
-        // the app that was in front. The interval starts now when it can (Screen
-        // Time wants at least 15 minutes of it), and an early fire is caught below.
-        let calendar = Calendar.current
-        let now = Date()
-        let fromNow = calendar.dateComponents([.hour, .minute, .second], from: now)
-        let minutesLeft = (23 - (fromNow.hour ?? 0)) * 60 + (59 - (fromNow.minute ?? 0))
+        // The schedule of the share's backstop, whose event comes: 162 times by Dec 22,
+        // 60 s or more after it was armed and nearly always within 65 (field testing).
+        // From Dec 11 to 22 this one ran from now to midnight, once, and its event never
+        // came, not after 2 minutes of YouTube either (Dec 20). Before that it ran from
+        // midnight, once, and fired seconds after the lock, counting the day's earlier use
+        // despite `includesPastActivity: false`, and the shield stopped the audio of the
+        // app that was in front (Dec 11). Should that happen again, `backstopFired`
+        // watches again.
         let schedule = DeviceActivitySchedule(
-            intervalStart: minutesLeft >= 16 ? fromNow : DateComponents(hour: 0, minute: 0, second: 0),
+            intervalStart: DateComponents(hour: 0, minute: 0, second: 0),
             intervalEnd: DateComponents(hour: 23, minute: 59, second: 59),
-            repeats: false
+            repeats: true
         )
         let watched: DeviceActivityEvent
         let threshold = DateComponents(minute: backstopSeconds / 60, second: backstopSeconds % 60)
@@ -330,8 +369,8 @@ enum LockGrace {
         do {
             try center.startMonitoring(activity, during: schedule, events: [event: watched])
             backstopArmed = true
-            defaults?.set(now, forKey: Keys.armedAt)
-            log("lock-backstop armed threshold=\(backstopSeconds)s from-now=\(minutesLeft >= 16 ? 1 : 0)")
+            defaults?.set(Date(), forKey: Keys.armedAt)
+            log("lock-backstop armed threshold=\(backstopSeconds)s")
             return true
         } catch {
             backstopArmed = false
@@ -366,21 +405,24 @@ enum LockGrace {
             backstopArmed = false
             return
         }
-        // The threshold can't truly be reached sooner than its own length after the
-        // arm: Screen Time counted older use. Watch again from now, at most 3 times
-        // per grace, then shield as before (fail closed).
+        // Two events that say nothing about an unlocked phone, where a shield would stop
+        // the audio the grace is for (Dec 11): one sooner than its own length after the
+        // arm (Screen Time counted older use), and one with the phone locked. Watch
+        // again, after an early one at most 3 times per grace, and leave the apps to the
+        // unlock checks. Without a check to come, shield (fail closed).
         if trigger == "threshold", let armedAt = defaults?.object(forKey: Keys.armedAt) as? Date {
             let elapsed = Int(Date().timeIntervalSince(armedAt).rounded())
-            let rearms = defaults?.integer(forKey: Keys.rearms) ?? 0
-            if elapsed < backstopSeconds - 1, rearms < 3 {
+            let early = elapsed < backstopSeconds - 1
+            if early || locked == "1" {
+                let rearms = (defaults?.integer(forKey: Keys.rearms) ?? 0) + (early ? 1 : 0)
+                defaults?.set(rearms, forKey: Keys.rearms)
                 DeviceActivityCenter().stopMonitoring([activity])
                 backstopArmed = false
-                defaults?.set(rearms + 1, forKey: Keys.rearms)
-                let line = "lock-backstop threshold-early after-arm=\(elapsed)s rearm=\(rearms + 1) locked=\(locked)"
+                let line = "lock-backstop threshold-\(early ? "early" : "locked") after-arm=\(elapsed)s rearm=\(rearms) locked=\(locked)"
                 defaults?.set("\(stamp()) \(line)", forKey: Keys.firedLine)
                 log(line)
-                armBackstop()
-                return
+                let watching = rearms <= 3 && armBackstop()
+                if watching || !unlockCheckEnds.isEmpty { return }
             }
         }
         since = nil
@@ -399,14 +441,18 @@ enum LockGrace {
 
     /// Dec 20 (the owner's test): unlocked straight into YouTube after a lock, it
     /// played on for 2 minutes and the use backstop never fired, while Sunshine stayed
-    /// frozen. This check is by time, not use: a window that ends `unlockCheckSeconds`
-    /// from now wakes the extension, which shields if the phone is unlocked and watches
-    /// again if it's still locked. Screen Time wants a window of at least 15 minutes,
-    /// so it starts in the past.
-    @discardableResult
-    static func armUnlockCheck() -> Bool {
+    /// frozen. These checks are by time, not use: a window's end wakes the extension,
+    /// which shields if the phone is unlocked. Screen Time wants a window of at least
+    /// 15 minutes, so each starts in the past.
+    private static var unlockCheckEnds: [String: Date] {
+        get { defaults?.dictionary(forKey: Keys.unlockCheckEnds) as? [String: Date] ?? [:] }
+        set { defaults?.set(newValue, forKey: Keys.unlockCheckEnds) }
+    }
+
+    /// A window that ends `seconds` from now, to be woken then (`intervalDidEnd`).
+    static func window(endingIn seconds: TimeInterval) -> (schedule: DeviceActivitySchedule, end: Date) {
         let calendar = Calendar.current
-        let end = Date().addingTimeInterval(unlockCheckSeconds)
+        let end = Date().addingTimeInterval(seconds)
         var start = end.addingTimeInterval(-(15 * 60 + 30))
         var endAt = end
         if !calendar.isDate(start, inSameDayAs: end) {
@@ -420,45 +466,58 @@ enum LockGrace {
             intervalEnd: calendar.dateComponents(parts, from: endAt),
             repeats: false
         )
-        // Set first: replacing the monitor can end the old window, which must not count.
-        defaults?.set(endAt, forKey: Keys.unlockCheckEndsAt)
+        return (schedule, endAt)
+    }
+
+    @discardableResult
+    private static func armUnlockCheck(_ name: DeviceActivityName, in seconds: TimeInterval) -> Bool {
+        let (schedule, end) = window(endingIn: seconds)
+        // Set first: replacing a monitor can end its old window, which must not count.
+        unlockCheckEnds[name.rawValue] = end
         do {
-            try DeviceActivityCenter().startMonitoring(unlockCheck, during: schedule)
-            log("lock-unlock-check armed in=\(Int(endAt.timeIntervalSinceNow.rounded()))s")
+            try DeviceActivityCenter().startMonitoring(name, during: schedule)
             return true
         } catch {
-            defaults?.removeObject(forKey: Keys.unlockCheckEndsAt)
-            log("lock-unlock-check arm-failed \(error)")
+            unlockCheckEnds[name.rawValue] = nil
+            log("lock-unlock-check arm-failed \(name.rawValue) \(error)")
             return false
         }
     }
 
-    private static func stopUnlockCheck() {
-        guard defaults?.object(forKey: Keys.unlockCheckEndsAt) != nil else { return }
-        defaults?.removeObject(forKey: Keys.unlockCheckEndsAt)
-        DeviceActivityCenter().stopMonitoring([unlockCheck])
+    private static func stopUnlockChecks() {
+        guard !unlockCheckEnds.isEmpty else { return }
+        unlockCheckEnds = [:]
+        DeviceActivityCenter().stopMonitoring(unlockChecks + unlockChain)
     }
 
-    /// The extension: the check's window ended. An end long before the planned one
+    /// The extension: a check's window ended. An end long before the planned one
     /// came from `stopMonitoring` or a replaced window, and is ignored.
-    static func unlockCheckFired() {
-        guard let endsAt = defaults?.object(forKey: Keys.unlockCheckEndsAt) as? Date,
-              Date() >= endsAt.addingTimeInterval(-5) else { return }
+    static func unlockCheckFired(_ activity: DeviceActivityName) {
+        var ends = unlockCheckEnds
+        guard let endsAt = ends[activity.rawValue], Date() >= endsAt.addingTimeInterval(-5) else { return }
+        ends[activity.rawValue] = nil
+        unlockCheckEnds = ends
         guard let start = since else {
-            defaults?.removeObject(forKey: Keys.unlockCheckEndsAt)
+            stopUnlockChecks()
             return
         }
         let locked = lockedState
         if locked == "1" {
-            log("lock-unlock-check locked after=\(seconds(since: start))s")
-            armUnlockCheck()
+            // Still locked. Chain the next check, under a name that isn't just ending
+            // (re-arming that one never fired, Dec 20).
+            let pending = ends.filter { $0.value > Date() }
+            if !unlockChain.contains(where: { pending[$0.rawValue] != nil }) {
+                let next = unlockChain.first { $0 != activity && ends[$0.rawValue] == nil }
+                armUnlockCheck(next ?? unlockChain[activity == unlockChain[0] ? 1 : 0], in: unlockChainSeconds)
+            }
+            log("lock-unlock-check locked after=\(seconds(since: start))s pending=\(pending.count)")
             return
         }
         // Unlocked, or no probe to tell: shield (fail closed), as the backstop does.
         since = nil
-        defaults?.removeObject(forKey: Keys.unlockCheckEndsAt)
+        stopUnlockChecks()
         if backstopArmed {
-            DeviceActivityCenter().stopMonitoring([activity])
+            DeviceActivityCenter().stopMonitoring([LockGrace.activity])
             backstopArmed = false
         }
         let on = blockingEnabled && !sharing
@@ -481,7 +540,7 @@ enum LockGrace {
             .appendingPathComponent("lock-probe")
     }
 
-    private static func writeProbe() {
+    static func writeProbe() {
         guard let url = probeURL else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data("1".utf8).write(to: url, options: [.atomic, .completeFileProtection])
@@ -512,7 +571,7 @@ enum LockGrace {
         Int(Date().timeIntervalSince(date).rounded())
     }
 
-    private static func stamp() -> String {
+    static func stamp() -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
         return formatter.string(from: Date())

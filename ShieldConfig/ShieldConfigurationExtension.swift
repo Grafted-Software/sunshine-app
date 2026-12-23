@@ -5,23 +5,25 @@ import UIKit
 /// The block screen for every shielded app, category and web domain, in
 /// Sunshine's cream and amber. Literal dynamic colors: the extension has no asset catalog.
 final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
+    // Nothing this extension wrote to the log ever arrived (1.7.15's `shield-web` lines,
+    // Dec 22's `shield-shown`; Apple sandboxes it), so it leaves the time in the defaults.
     override func configuration(shielding application: Application) -> ShieldConfiguration {
-        Self.sunshine
+        ShieldStart.shown()
+        return Self.sunshine
     }
 
     override func configuration(shielding application: Application, in category: ActivityCategory) -> ShieldConfiguration {
-        Self.sunshine
+        ShieldStart.shown()
+        return Self.sunshine
     }
 
-    // 1.7.15: logged, because iOS is reported to shield an app's own website along with
-    // the app, which Sunshine can't turn off. The domain shows which website was shielded.
     override func configuration(shielding webDomain: WebDomain) -> ShieldConfiguration {
-        ShieldStart.log("shield-web category=0 domain=\(webDomain.domain ?? "?")")
+        ShieldStart.shown()
         return Self.sunshine
     }
 
     override func configuration(shielding webDomain: WebDomain, in category: ActivityCategory) -> ShieldConfiguration {
-        ShieldStart.log("shield-web category=1 domain=\(webDomain.domain ?? "?")")
+        ShieldStart.shown()
         return Self.sunshine
     }
 
@@ -50,13 +52,7 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             backgroundColor: background,
             icon: UIImage(systemName: "sun.max")?.withTintColor(amber, renderingMode: .alwaysOriginal),
             title: ShieldConfiguration.Label(text: "Monitoring is off", color: title),
-            // Start needs a notification; without them, say where to start instead.
-            subtitle: ShieldConfiguration.Label(
-                text: ShieldStart.notificationsAllowed
-                    ? "Start monitoring to open this app."
-                    : "Open Sunshine and start monitoring to open this app.",
-                color: subtitle
-            ),
+            subtitle: ShieldConfiguration.Label(text: "Start monitoring to open this app.", color: subtitle),
             primaryButtonLabel: ShieldConfiguration.Label(text: "Start", color: ink),
             primaryButtonBackgroundColor: amber,
             secondaryButtonLabel: ShieldConfiguration.Label(text: "Close", color: title)

@@ -24,7 +24,7 @@ enum LegacyLiveActivityCleanup {
             for activity in Activity<CaptureActivityAttributes>.activities {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
-            // Only 1.3's nudges. 1.4's own notifications (shield-start) must survive this.
+            // Only 1.3's nudges. Sunshine's own notifications must survive this.
             let legacyPrefix = "techsupport.not-sharing."
             let center = UNUserNotificationCenter.current()
             center.getPendingNotificationRequests { requests in

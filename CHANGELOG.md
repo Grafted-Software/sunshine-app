@@ -2,6 +2,52 @@
 
 All dates are 2026. New entries go at the top.
 
+## iOS (next build, Dec 22): fewer steps to share. Ask first, block if skipped (a Developer switch)
+The owner's review of the start of a share: open a blocked app, open Sunshine, tap share, tap Share Entire Screen, tap
+away Apple's card, go back. And blocking the apps all day hides them from Spotlight and silences their notifications.
+- **Ask first** (Developer → Fewer steps to share, off by default; `ScreenTime/AskFirst.swift`). Root cause: the block
+  itself has those side effects, not the Screen Time permission, and it's up whenever the share is off. With the switch
+  on nothing is blocked at rest. The user's Shortcuts automation runs Start Sharing when a monitored app opens; the apps
+  are blocked from there, before the prompt, until the share starts, and for 5 minutes if it's skipped. The same after
+  a share ends. If the 5 minutes run out with the phone locked, the apps open while it stays locked (notifications,
+  audio) and are blocked for 2 more minutes after the unlock, because an unlock into the app that was in front doesn't
+  always run the automation. It fails closed: blocked all day until Start Sharing (or Check Monitoring) has run on the
+  phone, and again once Screen Time counts 60 s of the apps' use at rest that nobody was asked about, as when the
+  automation is switched off. Websites picked one by one stay blocked. Log lines `ask-first`.
+- **How long a block lasts is a choice in Developer** (**Blocked for**: 1, 2, 5, 10 or 15 minutes; 5 by default, 15 in
+  the first test build), from the next block on. The length is what sitting a block out costs: an app left in front
+  behind its block screen opens with nobody asked when the block ends, for the minute Screen Time takes to count. Done
+  over and over that's about 4 minutes an hour with 15 minute blocks, 10 with 5 and 20 with 2.
+- **15 s of use nobody was asked about are enough, if iOS counts that finely** (3 minutes an hour instead of 10, with 5
+  minute blocks). Beside the 60 s event, which comes, the watch at rest has one for 15 s, which nobody has seen yet. It
+  can only be sooner: refused, never sent, sent too early or with Safari in front, the 60 s one decides as before
+  (`use-reached after= event=15s|60s`).
+- **Is anyone in front of a block screen?** Then a block could end within about a minute when nobody is, and last when
+  somebody is. The block screen can't log that it came up: Apple's sandbox drops what its extension writes to the log
+  (field testing: no `shield-shown` line, though it was on screen). So two other things are logged, and nothing acts on
+  them yet: whether Screen Time counts the time in front of a block screen as use of the app (`block-use`; a developer
+  reports that it does), and when that extension last left a date in the App Group's defaults (`block-end … shown=`).
+- **The block screen's Start opens Sunshine** on the share prompt. Root cause: a shield extension couldn't open its app,
+  so Start posted a notification to tap, which took about 3 s to show and needed notifications allowed. Fix: iOS 26.5's
+  `ShieldActionResponse.openParentalControlsApp`; the press goes through the App Group (`ShieldStart.press`,
+  `takePress`), since iOS tells the app nothing. The Permissions page's line on notifications now says what they're
+  for. On an iPad with Sunshine already on screen in Split View the press isn't noticed (ROADMAP).
+- **Developer → Put Apple's share card away** (off by default): the picker is made inactive once the share is on, to
+  save the tap that closes its card. iOS keeps the share going (field testing, 3 of 3).
+- **After a long lock the apps are blocked about half a minute after the unlock, as after a short one** (every build, not
+  only with ask first on). Root cause: past the first 3 minutes the checks Sunshine arms at the lock are 1 to 5 minutes
+  apart, and the extension chained more only after the last, at 15 minutes. What should catch the rest, the backstop on
+  the apps' use, ran on a Screen Time schedule whose event never came (field testing, armed since Dec 11). Fix: the
+  extension chains a check every 30 s from the first on, and the backstop runs on the share's backstop's schedule, whose
+  event came 162 times. Reached while the phone is locked it never shields, which would stop the audio the grace is for
+  (`lock-backstop threshold-locked`). Files: `ScreenTime/LockGrace.swift`.
+- **Checks:** the Linux harness now compiles the Screen Time extensions as Xcode does and runs the whole of the apps'
+  blocking on a pretend phone (`scripts/linux-typecheck/tests/AskFirst`), whose timers come as late as field testing has
+  seen: each case, then 60 phones doing anything in any order. The most use nobody was asked about was 171 s, over 660
+  such phones. `lock-log-summary.py` reads the new lines.
+- iOS only: no other client blocks apps. In use on a phone for most of a day (field testing, Dec 22): one tap to share,
+  on about 2 s after the app is opened, and a block after every lock and every stopped share.
+
 ## Unreleased
 - **The second look is 5 s after the first, on every client (Dec 18).** Root cause: iOS reported a shirtless man on
   screen about 4 s (field testing): screen share held the first capture and confirmed it with a capture 4.1 s later,
@@ -59,6 +105,14 @@ the same region reaches it (`Cuts::low_needs_support`, `Cuts::scored`). Replayed
 Medium 32 to 15, swimwear held. Off until the live tuning sets it. iOS and Mac don't count P(low) on screen share or in
 Safari, so they need no change.
 
+## iOS (next build, Dec 21): a share that goes silent shields the apps again
+The owner's log: frames stopped at 15:27 with no stop (Sunshine frozen with the share still marked on, most likely at
+a lock), and the apps stayed open for 48 minutes until Sunshine was opened; the share backstop's use event never came.
+Fix: a time check (`ShareBackstop.pushCheck`/`checkFired`). While frames come, the app keeps a Screen Time window
+ending 60 s out, pushed forward every 20 s. If Sunshine stops pushing, the window's end wakes the extension: a
+heartbeat under 120 s or a locked phone (the protected-file probe) chains another check 30 s on under the other name;
+otherwise the share is marked off and the shields go up. Log lines `share-backstop check`. iOS only.
+
 ## iOS (next build, Dec 20): unlocking into a blocked app shields it within 30 s
 The owner's test of 1.7.15 (91): locked with YouTube playing (the audio went on, as it should), unlocked straight into
 YouTube, and it played on unshielded for 2 minutes until Sunshine was opened. Root cause: Sunshine is frozen through a
@@ -67,6 +121,10 @@ lock, and nothing woke it at the unlock; the backstop counts use of the open app
 30 s later (it starts in the past, since Screen Time wants 15 minutes). Its end wakes the monitor extension
 (`unlockCheckFired`): still locked (the protected-file probe), it watches 30 s more; unlocked, it ends the grace and
 shields. Log lines `lock-unlock-check`. iOS only (no lock grace elsewhere).
+- **Longer locks (Dec 20, later).** The owner's log: the first check at 34 s found the phone locked and re-armed under
+  the same name from the extension, and that window never ended; the apps stayed open for 2 h 24 m. The app now arms
+  twelve checks at the grace's start (30 s to 15 min), and past the last the extension chains checks under two names
+  in turn, never the one that just ended.
 
 ## iOS (next build, Dec 18): a stop from outside Sunshine shields the apps again
 The owner's report and log (1.7.15): stopping the share from Control Center or the red pill left the blocked apps open,
