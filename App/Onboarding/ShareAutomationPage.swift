@@ -88,7 +88,7 @@ struct ShareAutomationSteps: View {
                 if !choosesApps {
                     apps
                 }
-                detail("Sunshine asks to share your screen, then takes you back.")
+                detail("Sunshine asks to share your screen, then takes you back. The first time, Shortcuts asks for permission before that: tap Always Allow.")
                 if let askedAt {
                     detail("Last asked \(askedAt.formatted(.relative(presentation: .named)))")
                 }
