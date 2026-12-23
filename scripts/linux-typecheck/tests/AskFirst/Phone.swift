@@ -14,22 +14,34 @@ enum Phone {
     /// `chat` is in this category.
     static let social = ActivityCategoryToken(test: "social")
     static let website = WebDomainToken(test: "website")
+    /// Not monitored.
+    static let mail = ApplicationToken(test: "mail")
 
     static private(set) var now = Foundation.Date(timeIntervalSince1970: 0)
     static private(set) var locked = false
-    /// Whether Screen Time's callbacks come while the phone is locked. Seen up to 4.5 minutes into a lock; Apple
-    /// says only with the device in use, so with this off they wait for the unlock.
+    /// Whether Screen Time's callbacks come while the phone is locked. Seen over an hour into a lock; Apple says only
+    /// with the device in use, so with this off they wait for the unlock.
     static var wakesWhileLocked = true
-    /// Seconds a window's end comes late: at most 38 so far.
+    /// Seconds a window's end comes late: with the phone in use at most 2 so far, and one that falls due with the phone
+    /// locked at most 97.
     static var lateness: () -> Int = { 0 }
+    static var latenessLocked: () -> Int = { 0 }
     /// Windows end and iOS doesn't say so.
     static var losesEnds = false
     /// Whether Screen Time counts an app's audio through a lock as its use. Not known.
     static var countsAudio = false
     /// Whether it counts the time in front of an app's block screen as its use. A developer says it does; not seen yet.
     static var countsBlockScreen = false
-    /// A use event counts the day's earlier use too, and comes 2 s after it's armed (Dec 11, field testing).
-    static var countsOlderUse = false
+    /// When a use event counts the day's earlier use too. `atArm`: it comes a second after it's armed, unless it was armed
+    /// just before that too, and with `everyArm` even then (each seen once, Dec 22 and 23, field testing). `always`: after
+    /// 2 s of use, however often it's armed (Dec 11, field testing).
+    enum OlderUse { case never, atArm, everyArm, always }
+    static var countsOlderUse = OlderUse.never
+    /// Seconds Sunshine keeps running after a lock ends the share, and so learns of an unlock. 0: frozen at once, as it was
+    /// until Dec 22.
+    static var sunshineAwake = 0
+    /// Another app's audio is on at an unlock, so Sunshine waits 10 s for the phone to be locked again.
+    static var audio = false
     /// What becomes of a use event shorter than a minute. Not known.
     enum ShortEvents: CaseIterable { case never, onTime, atOnce }
     static var shortEvents = ShortEvents.never
@@ -43,15 +55,19 @@ enum Phone {
     static var everyStep: () -> Void = {}
 
     private struct Monitor {
-        /// When iOS says that the window ended.
+        /// When iOS says that the window ended; `isDue`: how late it says so is in it.
         var end: Foundation.Date
+        var isDue = false
         let repeats: Bool
         let events: [DeviceActivityEvent.Name: DeviceActivityEvent]
         var used: [DeviceActivityEvent.Name: Int] = [:]
+        /// Its events come with the next step of the clock, whatever is used.
+        var atOnce = false
         /// Started in the callback of its own end: iOS never ends it (Dec 20, field testing).
         let dead: Bool
     }
     private static var monitors: [DeviceActivityName: Monitor] = [:]
+    private static var startedAt: [DeviceActivityName: Foundation.Date] = [:]
     /// Ends that come from a stop or a replaced window, a moment later.
     private static var strayEnds: [DeviceActivityName] = []
     private static var ending: DeviceActivityName?
@@ -64,13 +80,15 @@ enum Phone {
             let seconds = (time.hour ?? 0) * 3600 + (time.minute ?? 0) * 60 + (time.second ?? 0)
             var end = Calendar.current.startOfDay(for: now).addingTimeInterval(Double(seconds))
             if end <= now { end += 24 * 3600 }
-            end += Double(lateness())
             // On a schedule that doesn't repeat, a use event never came (Dec 11 to 22, field testing).
             let coming = events.filter { schedule.repeats && (shortEvents != .never || threshold($0.value) >= 60) }
             monitors[name] = Monitor(end: end, repeats: schedule.repeats, events: coming, dead: name == ending)
             monitors[name]?.used = coming.mapValues { event in
-                countsOlderUse || shortEvents == .atOnce && threshold(event) < 60 ? threshold(event) - 2 : 0
+                countsOlderUse == .always || shortEvents == .atOnce && threshold(event) < 60 ? threshold(event) - 2 : 0
             }
+            let before = startedAt.updateValue(now, forKey: name)
+            let justBefore = before.map { now.timeIntervalSince($0) <= 5 } ?? false
+            monitors[name]?.atOnce = !coming.isEmpty && (countsOlderUse == .everyArm || countsOlderUse == .atArm && !justBefore)
         }
         DeviceActivityCenter.didStop = { name in
             if monitors.removeValue(forKey: name) != nil { strayEnds.append(name) }
@@ -103,12 +121,20 @@ enum Phone {
 
     static func leave() { front = nil }
 
+    /// Goes to an app that isn't monitored.
+    static func openMail() { front = mail }
+
     static func lock() {
         guard !locked else { return }
-        if Sunshine.sharing { Sunshine.endShare(lock: true) }
+        if Sunshine.sharing {
+            Sunshine.endShare(lock: true)
+            awakeUntil = now.addingTimeInterval(Double(sunshineAwake))
+        }
         locked = true
+        wakesIn = nil
         protectedIn = 10
     }
+    private static var awakeUntil = Foundation.Date(timeIntervalSince1970: 0)
 
     /// The probe file, which tells the extension that the phone is locked, can still be read for about 10 s after a lock.
     private static var protectedIn = 0
@@ -130,7 +156,22 @@ enum Phone {
             try! FileManager.default.removeItem(at: probe)
             LockGrace.writeProbe()
         }
+        guard now < awakeUntil else { return }
+        if !audio { Sunshine.learnsOfUnlock() } else if now.addingTimeInterval(10) <= awakeUntil { wakesIn = 10 }
     }
+
+    /// A look at the lock screen, which Face ID unlocks: the app behind it isn't in use.
+    static func glance(_ seconds: Int) {
+        let app = front
+        front = nil
+        unlock()
+        wait(seconds)
+        lock()
+        front = app
+    }
+
+    /// Seconds until Sunshine acts on an unlock with audio on.
+    private static var wakesIn: Int?
 
     /// iOS forgets what it was asked to watch.
     static func forgetMonitors() { monitors = [:] }
@@ -140,10 +181,17 @@ enum Phone {
     static func wait(_ seconds: Int) {
         var left = seconds
         while left > 0 {
-            let step = strayEnds.isEmpty ? [left, nextCall, protectedIn].compactMap { $0 }.filter { $0 > 0 }.min()! : 1
+            let waiting = callsEnds && monitors.values.contains { $0.end <= now && !$0.dead }
+            let soon = waiting || !strayEnds.isEmpty || monitors.values.contains(where: \.atOnce)
+            let step = soon ? 1 : [left, nextCall, protectedIn, wakesIn].compactMap { $0 }.filter { $0 > 0 }.min()!
             now += Double(step)
             left -= step
             protect(after: step)
+            wakesIn = wakesIn.map { $0 - step }
+            if wakesIn == 0 {
+                wakesIn = nil
+                Sunshine.learnsOfUnlock()
+            }
             Sunshine.heartbeat()
             screenTime(after: step)
             everyStep()
@@ -156,7 +204,7 @@ enum Phone {
         FileManager.appGroupFolder!.appendingPathComponent("Logs/lock-probe")
     }
 
-    /// The monitored app in use: in front, unlocked and not behind its block screen.
+    /// The app in use: in front, unlocked and not behind its block screen.
     private static var inUse: ApplicationToken? { locked ? nil : front.flatMap { isBlocked($0) ? nil : $0 } }
     /// And what Screen Time counts as in use.
     private static var counted: ApplicationToken? {
@@ -172,24 +220,34 @@ enum Phone {
         }.filter { $0 > 0 }.min()
     }
 
+    private static var callsEnds: Bool { !losesEnds && (!locked || wakesWhileLocked) }
+
     private static func screenTime(after seconds: Int) {
-        if inUse != nil, !Sunshine.sharing { unasked += seconds }
+        if inUse != nil, front != mail, !Sunshine.sharing { unasked += seconds }
         let counted = counted
         var reached: [(DeviceActivityEvent.Name, DeviceActivityName)] = []
         for name in monitors.keys {
-            for (event, watched) in monitors[name]?.events ?? [:] where counts(watched, counted) {
-                monitors[name]?.used[event, default: 0] += seconds
-                if monitors[name]?.used[event] == threshold(watched) { reached.append((event, name)) }
+            let atOnce = monitors[name]?.atOnce == true
+            monitors[name]?.atOnce = false
+            for (event, watched) in monitors[name]?.events ?? [:] where atOnce || counts(watched, counted) {
+                let before = monitors[name]?.used[event] ?? 0
+                monitors[name]?.used[event] = atOnce ? 24 * 3600 : before + seconds
+                if atOnce || before + seconds == threshold(watched) { reached.append((event, name)) }
             }
         }
         for (event, name) in reached { monitorExtension.eventDidReachThreshold(event, activity: name) }
-        guard !losesEnds, !locked || wakesWhileLocked else { return }
+        guard callsEnds else { return }
         let strays = strayEnds
         strayEnds = []
         for name in strays { end(name) }
         for name in monitors.keys {
+            if let monitor = monitors[name], monitor.end <= now, !monitor.isDue {
+                monitors[name]?.isDue = true
+                monitors[name]?.end += Double(locked ? latenessLocked() : lateness())
+            }
             guard let monitor = monitors[name], monitor.end <= now, !monitor.dead else { continue }
             if monitor.repeats {
+                monitors[name]?.isDue = false
                 monitors[name]?.end += 24 * 3600
                 monitors[name]?.used = [:]
             } else {
@@ -246,6 +304,12 @@ enum Sunshine {
         if lock { LockGrace.begin(code: -3821) }
         set(lock ? "paused" : "idle")
         if !lock { LockGrace.end(reason: "state-idle") }
+        AppBlocker.shared.apply(sharingActive: false)
+    }
+
+    /// Still running after a lock when the phone is unlocked (`wakeDuringGrace`).
+    static func learnsOfUnlock() {
+        guard !killed, LockGrace.end(reason: "wake-protected-data") else { return }
         AppBlocker.shared.apply(sharingActive: false)
     }
 

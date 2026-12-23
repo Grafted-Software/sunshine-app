@@ -36,14 +36,21 @@ enum LockGrace {
     /// shields if the phone is unlocked (`unlockCheckFired`). The app arms one per
     /// offset at the grace's start, and from the first on the extension chains more,
     /// alternating two names (Dec 20: a window re-armed under the name that had just
-    /// ended never fired, and the apps stayed open for 2 h 24 m).
-    static let unlockCheckOffsets: [TimeInterval] = [30, 60, 90, 120, 150, 180, 240, 300, 360, 480, 600, 900]
+    /// ended never fired, and the apps stayed open for 2 h 24 m). Close together at
+    /// first: Sunshine itself is awake for about 30 s, and the automation rarely runs at
+    /// an unlock soon after a lock (field testing).
+    static let unlockCheckOffsets: [TimeInterval] = [30, 40, 50, 60, 90, 120, 180, 240, 300, 480, 600, 900]
     static let unlockChecks = unlockCheckOffsets.indices.map { DeviceActivityName("sunshine.lockGrace.unlockCheck.\($0)") }
     static let unlockChain = [DeviceActivityName("sunshine.lockGrace.unlockCheck.a"), DeviceActivityName("sunshine.lockGrace.unlockCheck.b")]
     /// Seconds from one chained check to the next. From the start since Dec 22: past
-    /// 3 minutes the app's own are 1 to 5 minutes apart, and are there in case the
+    /// 2 minutes the app's own are 1 to 5 minutes apart, and are there in case the
     /// chain breaks.
     static let unlockChainSeconds: TimeInterval = 30
+    /// A check that finds the phone unlocked shields only if another, this much later,
+    /// finds the same. Face ID may unlock it at a glance at the lock screen, and the probe
+    /// can still be read for about 10 s after a lock: with one check every 30 s, about every
+    /// second glance would stop the audio the grace is for.
+    private static let secondLookSeconds: TimeInterval = 15
 
     static func isUnlockCheck(_ activity: DeviceActivityName) -> Bool {
         unlockChecks.contains(activity) || unlockChain.contains(activity)
@@ -70,6 +77,8 @@ enum LockGrace {
         static let rearms = "lockGraceBackstopRearms"
         /// Planned end of each armed unlock check, by activity name.
         static let unlockCheckEnds = "lockGraceUnlockCheckEnds"
+        /// When a check first found the phone unlocked; nil once one finds it locked.
+        static let unlockedAt = "lockGraceUnlockedAt"
         // Mirror of CaptureDefaultsKeys.remoteTuningData (the server's tuning).
         static let remoteTuningData = "remoteTuningData"
         // Mirrors of CaptureDefaultsKeys.
@@ -485,6 +494,7 @@ enum LockGrace {
     }
 
     private static func stopUnlockChecks() {
+        defaults?.removeObject(forKey: Keys.unlockedAt)
         guard !unlockCheckEnds.isEmpty else { return }
         unlockCheckEnds = [:]
         DeviceActivityCenter().stopMonitoring(unlockChecks + unlockChain)
@@ -501,16 +511,19 @@ enum LockGrace {
             stopUnlockChecks()
             return
         }
-        let locked = lockedState
-        if locked == "1" {
-            // Still locked. Chain the next check, under a name that isn't just ending
-            // (re-arming that one never fired, Dec 20).
-            let pending = ends.filter { $0.value > Date() }
-            if !unlockChain.contains(where: { pending[$0.rawValue] != nil }) {
+        let locked = lockedState, now = Date()
+        let unlockedAt = locked == "0" ? defaults?.object(forKey: Keys.unlockedAt) as? Date ?? now : nil
+        defaults?.set(unlockedAt, forKey: Keys.unlockedAt)
+        let firstLook = unlockedAt == now
+        if locked == "1" || unlockedAt.map({ now.timeIntervalSince($0) < secondLookSeconds - 1 }) == true {
+            // Chain the next check, under a name that isn't just ending (re-arming that one
+            // never fired, Dec 20).
+            let pending = ends.filter { $0.value > now }
+            if firstLook || !unlockChain.contains(where: { pending[$0.rawValue] != nil }) {
                 let next = unlockChain.first { $0 != activity && ends[$0.rawValue] == nil }
-                armUnlockCheck(next ?? unlockChain[activity == unlockChain[0] ? 1 : 0], in: unlockChainSeconds)
+                armUnlockCheck(next ?? unlockChain[activity == unlockChain[0] ? 1 : 0], in: locked == "1" ? unlockChainSeconds : secondLookSeconds)
             }
-            log("lock-unlock-check locked after=\(seconds(since: start))s pending=\(pending.count)")
+            log("lock-unlock-check \(locked == "1" ? "locked" : "unlocked") after=\(seconds(since: start))s pending=\(pending.count)")
             return
         }
         // Unlocked, or no probe to tell: shield (fail closed), as the backstop does.

@@ -59,7 +59,10 @@ enum CaptureLog {
     }
 
     static func start() {
-        line("log-start")
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        line("log-start version=\(version) build=\(build)")
     }
 
     static func line(_ message: String) {

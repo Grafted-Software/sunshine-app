@@ -6,7 +6,8 @@ import ManagedSettings
 /// monitored apps all day is what hides them from Spotlight and silences their
 /// notifications. With this on nothing is blocked at rest: the user's Shortcuts
 /// automation runs Start Sharing when a monitored app opens, and the apps are blocked
-/// for `blockMinutes` once a share is skipped or ends.
+/// for `blockMinutes` once a share is skipped or ends, or until the user has left the
+/// block screen, if the phone can tell (`countsBlockScreen`).
 ///
 /// That's safe only while the automation runs, and nothing says when it's switched
 /// off. So the apps stay blocked all day until Start Sharing has run on this phone
@@ -26,9 +27,13 @@ enum AskFirst {
     /// can only be sooner: in doubt it's left to the minute's (`useReached`).
     static let watchSeconds = 60
     static let shortWatchSeconds = 15
-    /// A block's end that comes this late waited for an unlock: the ends seen so far
-    /// came at most 38 s late (field testing).
-    private static let lateSeconds: TimeInterval = 90
+    /// A block ends this long after the last use counted on a block screen: more than the
+    /// minute's event takes with somebody there all along (field testing: 60 to 70 s).
+    private static let leftSeconds: TimeInterval = 90
+    /// A block's end that comes later than this on an unlocked phone waited for the
+    /// unlock: with the phone in use they came at most 2 s late, and one that fell due
+    /// before an unlock 62 s late (field testing).
+    private static let lateSeconds: TimeInterval = 10
 
     /// A block ends with a Screen Time window, which wakes the extension even with
     /// Sunshine frozen. Two names in turn: one armed again in the callback of its own
@@ -37,6 +42,8 @@ enum AskFirst {
     static let watch = DeviceActivityName("sunshine.askFirst.use")
     private static let watchEvent = DeviceActivityEvent.Name("sunshine.askFirst.use")
     private static let shortWatchEvent = DeviceActivityEvent.Name("sunshine.askFirst.use.short")
+    /// A minute of any app at all, only logged (`useReached`).
+    private static let anyWatchEvent = DeviceActivityEvent.Name("sunshine.askFirst.use.any")
 
     static func isBlockEnd(_ activity: DeviceActivityName) -> Bool { blockEnds.contains(activity) }
 
@@ -49,6 +56,8 @@ enum AskFirst {
         static let blockName = "askFirstBlockName"
         static let blockEndsAt = "askFirstBlockEndsAt"
         static let watchArmedAt = "askFirstWatchArmedAt"
+        static let tooSoon = "askFirstTooSoon"
+        static let countsBlockScreen = "askFirstCountsBlockScreen"
         static let lastLine = "askFirstLastLine"
         // Mirror of CaptureDefaultsKeys.
         static let safariActiveUntil = "safariActiveUntil"
@@ -108,6 +117,20 @@ enum AskFirst {
         set { defaults?.set(newValue, forKey: Keys.watchArmedAt) }
     }
 
+    /// How many times in a row a minute of use was counted at once (`useReached`).
+    private static var tooSoon: Int {
+        get { defaults?.integer(forKey: Keys.tooSoon) ?? 0 }
+        set { defaults?.set(newValue, forKey: Keys.tooSoon) }
+    }
+
+    /// Screen Time has counted time on a block screen as use of the app on this phone, so
+    /// it can tell when somebody is there: a block lasts as long as they are, and ends
+    /// `leftSeconds` after. Until it has, a block lasts for `blockMinutes`.
+    private(set) static var countsBlockScreen: Bool {
+        get { defaults?.bool(forKey: Keys.countsBlockScreen) ?? false }
+        set { defaults?.set(newValue, forKey: Keys.countsBlockScreen) }
+    }
+
     /// The last event, for Developer.
     static var lastLine: String? { defaults?.string(forKey: Keys.lastLine) }
 
@@ -118,6 +141,7 @@ enum AskFirst {
         guard on != isOn else { return }
         clear()
         shortcutSeenAt = nil
+        countsBlockScreen = false
         defaults?.set(on, forKey: Keys.on)
         log(on ? "on" : "off")
     }
@@ -148,7 +172,7 @@ enum AskFirst {
             startWatch()
         } else if up && shortcutSeenAt != nil {
             startBlockEnd()
-            startWatch() // only to log what it counts (`useReached`)
+            startWatch() // of the time on a block screen (`useReached`)
         } else {
             stopBlockEnd() // open while locked, or blocked all day
             stopWatch()
@@ -183,7 +207,8 @@ enum AskFirst {
 
     private static func armBlockEnd() {
         let name = defaults?.string(forKey: Keys.blockName) == blockEnds[0].rawValue ? blockEnds[1] : blockEnds[0]
-        let seconds = afterUnlock ? blockAfterUnlockSeconds : TimeInterval(blockMinutes * 60)
+        let longest = afterUnlock ? blockAfterUnlockSeconds : TimeInterval(blockMinutes * 60)
+        let seconds = countsBlockScreen ? min(longest, leftSeconds) : longest
         let (schedule, end) = LockGrace.window(endingIn: seconds)
         // Set first: replacing a monitor can end its old window, which must not count.
         defaults?.set(name.rawValue, forKey: Keys.blockName)
@@ -220,9 +245,7 @@ enum AskFirst {
         guard LockGrace.blockingEnabled, !LockGrace.sharing, !LockGrace.isActive else { return }
         let locked = LockGrace.lockedState
         let late = Date().timeIntervalSince(end)
-        // `shown`: how long ago iOS last asked for a block screen, if that extension can say.
-        let shown = ShieldStart.shownAt.map { "\(Int(Date().timeIntervalSince($0)))s" } ?? "never"
-        let about = "block-end late=\(Int(late))s locked=\(locked) after-unlock=\(afterUnlock ? 1 : 0) shown=\(shown)"
+        let about = "block-end late=\(Int(late))s locked=\(locked) after-unlock=\(afterUnlock ? 1 : 0)"
         if !afterUnlock, locked == "1" || late > lateSeconds {
             afterUnlock = true
             if locked == "1", LockGrace.beginWhileLocked() {
@@ -236,8 +259,7 @@ enum AskFirst {
         }
         // The watch before the shields come down: without it nothing would notice that
         // the automation is gone. Afresh, so nothing it counted in the block is in it.
-        stopWatch()
-        guard startWatch() else {
+        guard watchAgain() else {
             armBlockEnd()
             return
         }
@@ -247,10 +269,11 @@ enum AskFirst {
         log("\(about) rest")
     }
 
-    // MARK: - The watch at rest
+    // MARK: - The watch
 
     /// Watches the use of the chosen apps, every day until stopped, on the schedule of
     /// the share's and the lock grace's backstops, whose event comes (`LockGrace.armBackstop`).
+    /// Each event comes once per start.
     @discardableResult
     private static func startWatch() -> Bool {
         let selection = LockGrace.blockedSelection
@@ -263,12 +286,14 @@ enum AskFirst {
             intervalEnd: DateComponents(hour: 23, minute: 59, second: 59),
             repeats: true
         )
-        // Without the short one, should iOS refuse it.
-        for lengths in [[watchEvent: watchSeconds, shortWatchEvent: shortWatchSeconds], [watchEvent: watchSeconds]] {
-            let events = lengths.mapValues { seconds in
-                DeviceActivityEvent(
-                    applications: selection.applicationTokens,
-                    categories: selection.categoryTokens,
+        // Only the one that's needed, should iOS refuse the others.
+        for names in [[watchEvent, shortWatchEvent, anyWatchEvent], [watchEvent]] {
+            var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+            for name in names {
+                let seconds = name == shortWatchEvent ? shortWatchSeconds : watchSeconds
+                events[name] = DeviceActivityEvent(
+                    applications: name == anyWatchEvent ? [] : selection.applicationTokens,
+                    categories: name == anyWatchEvent ? [] : selection.categoryTokens,
                     threshold: DateComponents(minute: seconds / 60, second: seconds % 60),
                     includesPastActivity: false
                 )
@@ -289,38 +314,73 @@ enum AskFirst {
     static func stopWatch() {
         guard watchArmedAt != nil else { return }
         watchArmedAt = nil
+        tooSoon = 0
         DeviceActivityCenter().stopMonitoring([watch])
     }
 
-    /// The extension: the apps were used for `watchSeconds` (or `shortWatchSeconds`) at
-    /// rest and nobody was asked, so the automation is switched off or doesn't cover one
-    /// of them. Blocked all day until it runs again.
+    /// From nothing: what was counted so far is gone, and each event comes once more.
+    private static func watchAgain() -> Bool {
+        stopWatch()
+        return startWatch()
+    }
+
+    /// The extension: the apps were used for `watchSeconds` (or `shortWatchSeconds`).
+    ///
+    /// At rest nobody was asked, so the automation is switched off or doesn't cover one of
+    /// them: blocked all day until it runs again.
+    ///
+    /// During a block an app can only be in front behind its block screen, so somebody is
+    /// still there and the block goes on, or the app would open with nobody asked. Once
+    /// they've left, every next opening asks, so it can end (`leftSeconds`).
     static func useReached(_ event: DeviceActivityEvent.Name) {
         guard let armedAt = watchArmedAt else {
             DeviceActivityCenter().stopMonitoring([watch])
             return
         }
-        let seconds = event == shortWatchEvent ? shortWatchSeconds : watchSeconds
+        guard LockGrace.blockingEnabled, !LockGrace.sharing else { return } // the app is about to stop it
+        let atRest = isResting
+        let short = event == shortWatchEvent
+        let seconds = short ? shortWatchSeconds : watchSeconds
         let after = Int(Date().timeIntervalSince(armedAt).rounded())
-        guard isResting, LockGrace.blockingEnabled, !LockGrace.sharing else {
-            // Blocked: does Screen Time count the time in front of a block screen? A block
-            // that nobody is in front of could end sooner, as every next opening asks.
-            log("block-use after=\(after)s event=\(seconds)s")
+        let onTime = after >= seconds - 1
+        if event == anyWatchEvent {
+            // Should time on a block screen not count, a minute of anything else during a
+            // block would say that the user has left it. Nothing acts on it yet.
+            if !atRest { log("block-any-use after=\(after)s") }
             return
         }
         // Apple counts an app's own website as use of the app. Safari has its own
-        // monitoring (the extension, which pings while a page is on screen): watch on.
+        // monitoring (the extension, which pings while a page is on screen).
         let safari = (defaults?.object(forKey: Keys.safariActiveUntil) as? Date).map { $0 > Date() } ?? false
-        let about = "use-reached after=\(after)s event=\(seconds)s safari=\(safari ? 1 : 0)"
-        if seconds < watchSeconds, safari || after < seconds - 1 {
+        let about = "\(atRest ? "use-reached" : "block-use") after=\(after)s event=\(seconds)s safari=\(safari ? 1 : 0)"
+        if short, safari || !onTime {
             log("\(about) ignored") // the minute's is still to come
             return
         }
-        stopWatch()
-        if safari && startWatch() {
+        // A minute counted at once is the day's earlier use (field testing, Dec 22: both
+        // events 0.2 s after they were armed, as a block began with the app in front).
+        // Count again, but take the fifth in a row as it comes: at rest, fail closed.
+        let before = tooSoon
+        if after < 5, before < 4, watchAgain() {
+            tooSoon = before + 1
+            log("\(about) too-soon")
+            return
+        }
+        guard atRest else {
+            let there = onTime && !safari
+            if there {
+                countsBlockScreen = true
+                armBlockEnd()
+            }
+            if after >= 5 { _ = watchAgain() }
+            log("\(about) \(there ? "still-there" : "ignored")")
+            return
+        }
+        if safari && watchAgain() {
             log("\(about) watching")
             return
         }
+        stopWatch()
         resting = false
         shortcutSeenAt = nil
         applyShields()

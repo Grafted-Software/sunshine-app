@@ -157,7 +157,6 @@ targets:
     deploymentTarget: "27.0"
     sources:
       - ShieldConfig
-      - Shared/CaptureLaunch.swift # ShieldStart.log; Foundation only
     info:
       path: ShieldConfig/Info.plist
       properties:

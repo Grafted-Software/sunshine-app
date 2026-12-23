@@ -103,8 +103,7 @@ optimised "BlindEval" blindeval-opt BlindEval "${BLINDEVAL[@]}"
 APPGROUP=$HERE/shims-screentime/AppGroup.swift
 typecheck "The activity monitor target" activitymonitor SunshineActivityMonitor "$ROOT"/ActivityMonitor/*.swift \
   "$ROOT"/ScreenTime/*.swift "$ROOT/Shared/CaptureLaunch.swift" "$APPGROUP"
-typecheck "The block screen target" shieldconfig SunshineShieldConfig "$ROOT"/ShieldConfig/*.swift \
-  "$ROOT/Shared/CaptureLaunch.swift" "$APPGROUP"
+typecheck "The block screen target" shieldconfig SunshineShieldConfig "$ROOT"/ShieldConfig/*.swift
 typecheck "The block screen's buttons target" shieldaction SunshineShieldAction "$ROOT"/ShieldAction/*.swift \
   "$ROOT/Shared/CaptureLaunch.swift" "$APPGROUP"
 
