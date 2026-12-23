@@ -258,8 +258,8 @@ final class PlayerView: UIView {
     }
 }
 
-/// Steps as the window shows them: it's about 230 points wide on an iPhone, so few words, one line each.
-struct StepsCard: View {
+/// Steps with an icon each and a line down to the next.
+struct StepsList: View {
     struct Step {
         let icon: String
         let words: LocalizedStringKey
@@ -285,16 +285,28 @@ struct StepsCard: View {
                                     .offset(y: 10)
                             }
                         }
+                        .accessibilityHidden(true)
                     Text(steps[index].words)
-                        .font(.system(size: 17, design: .rounded))
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                 }
             }
         }
-        .padding(.horizontal, 18)
-        .frame(width: 300, height: CGFloat(steps.count) * 44 + 24, alignment: .leading)
-        .background(Theme.card)
+    }
+}
+
+/// Steps as the window shows them: it's about 230 points wide on an iPhone, so few words, one line each.
+struct StepsCard: View {
+    typealias Step = StepsList.Step
+
+    let steps: [Step]
+
+    var body: some View {
+        StepsList(steps: steps)
+            .font(.system(size: 17, design: .rounded))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, 18)
+            .frame(width: 300, height: CGFloat(steps.count) * 44 + 24, alignment: .leading)
+            .background(Theme.card)
     }
 }

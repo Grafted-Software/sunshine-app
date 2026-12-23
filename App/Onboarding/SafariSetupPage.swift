@@ -73,7 +73,7 @@ struct SafariSteps: View {
         let isOn = setup.next != .turnOn
         let done = setup.next == .done
         VStack(spacing: 16) {
-            step(1, "Set up the extension", done: isOn) {
+            StepCard(number: 1, title: "Set up the extension", done: isOn) {
                 if !isOn {
                     if setup.allWebsites == .off {
                         ErrorText("Sunshine can't see web pages yet. Set All Websites to Allow.")
@@ -94,7 +94,7 @@ struct SafariSteps: View {
                         .buttonStyle(SunButtonStyle(prominent: false, compact: true))
                 }
             }
-            step(2, done ? "Safari is monitored" : "Confirm monitoring", done: done, waits: !isOn) {
+            StepCard(number: 2, title: done ? "Safari is monitored" : "Confirm monitoring", done: done, waits: !isOn) {
                 if !done {
                     Button("Check in Safari") {
                         flow.openSafariCheck(auth.config)
@@ -143,22 +143,5 @@ struct SafariSteps: View {
         guard !isLeaving, !flow.isAwayInSafari else { return }
         await floating.stop()
         await flow.reloadSafari()
-    }
-
-    private func step<Content: View>(
-        _ number: Int, _ title: String, done: Bool, waits: Bool = false, @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                StepBadge(number: number, done: done)
-                Text(title)
-                    .font(.headline)
-                    .accessibilityValue(done ? "Done" : "Not done")
-            }
-            .opacity(waits ? 0.5 : 1)
-            content()
-        }
-        .saturation(waits ? 0 : 1)
-        .sunCard()
     }
 }

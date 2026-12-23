@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Page 6: the closing words in one card under the sun halo, then Begin.
+/// Page 7: the closing words in one card under the sun halo, then Begin.
 /// Copy is verbatim from the spec.
 struct ChangePage: View {
     let nav: OnboardingNav

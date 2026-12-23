@@ -3,7 +3,7 @@ import Foundation
 import ManagedSettings
 
 /// Also the share's backstop (1.7.12, `ShareBackstop`): shields again after a
-/// kill while sharing. And ask first's timers (Dec 22, `AskFirst`, Developer only):
+/// kill while sharing. And ask first's timers (Dec 22, `AskFirst`):
 /// the end of a block, and use of the apps that nobody was asked about.
 ///
 /// The lock grace's backstop (1.7.1, Developer only): Screen Time runs this

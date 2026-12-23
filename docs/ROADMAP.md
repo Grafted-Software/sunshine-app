@@ -11,9 +11,9 @@ See the issues on GitHub.
   (everyone then downloads Freepik once more, about 90 MB).
 
 ## Ask first's next steps (Dec 22, iOS only: no other client blocks apps)
-A Developer switch so far. In use on a phone for a day and an evening (field testing, Dec 22 and 23) the automation asked
+For everyone since Dec 23. In use on a phone for a day and an evening (field testing, Dec 22 and 23) the automation asked
 as the monitored apps opened, and every lock and every stopped share was followed by a block that ended by itself.
-- The setup screen (Settings → Share automation, Dec 23) as a step of onboarding, once ask first is for everyone. The apps are chosen twice then, in App Monitoring and for the shortcut, because Screen Time never says which they are. The shortcut's iCloud link is built into the app: should it ever stop working, only an app update replaces it, unless the tuning file can carry a new one.
+- The ready-made shortcut asks for popular apps, chosen in App Monitoring or not, because Screen Time never says which were: the user turns the others off in Settings → Share automation, and adds what's missing in Shortcuts. Its iCloud link is built into the app: should it ever stop working, only an app update replaces it, unless the tuning file can carry a new one.
 - Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app. Only if Start Sharing doesn't run within a minute of it: iOS can count the day's earlier use just as an app opens.
 - Use counted at once is counted again after a second, up to 4 times (`too-soon`). See in the logs whether a second is enough: at rest the fifth in a row blocks the apps all day.
 - "Always block" stays, as a setting.
@@ -21,7 +21,7 @@ as the monitored apps opened, and every lock and every stopped share was followe
 - After a lock with no audio on, nothing has to stay open but for the apps' notifications: Sunshine could block the apps while it's still awake, so no unlock finds one open, and stop the checks (one every 30 s, for as long as the phone is locked). It needs iOS to say whether audio is on while the phone is locked (`lock-wait audio=`, logged since Dec 22).
 - An unlock straight into an app is noticed within about 45 s by time. If the 15 s event comes on time, the lock grace's backstop can have one too: a look at the lock screen isn't use.
 - With ask first on, opening Sunshine after a lock ended the share still brings the share prompt up by itself, though the apps ask for themselves now (field testing: dismissed four times on the way to Settings). Without it Home has to say Not Active there instead of Paused: its switch is on while paused, so starting the share from Home would take two taps and report an off.
-- Apple's share card: closing it by code doesn't end the share (field testing, 16 of 16), so do it for everyone.
+- Whoever skips the Share automation page finds it again only in Settings: Home could have a card for it, as for Safari, until the shortcut has asked.
 
 ## Deferred bugs and polish
 - **Screen Time denied** never shows "Open Settings": `AppBlocker` only exposes `approved`.

@@ -9,6 +9,8 @@ enum AppRoute: Hashable {
     case permissions
     case safari
     case blockedApps
+    /// Skipped when no apps are chosen.
+    case shareAutomation
     /// Off the guided run since 1.6.0; kept (with `DemoPage`) for later use.
     case demo
     case change
@@ -16,7 +18,7 @@ enum AppRoute: Hashable {
 
     /// `.demo` (How to start monitoring) left the run in 1.6.0. Put it back
     /// before `.change` to show it again.
-    static let guided: [AppRoute] = [.howItWorks, .partner, .permissions, .safari, .blockedApps, .change]
+    static let guided: [AppRoute] = [.howItWorks, .partner, .permissions, .safari, .blockedApps, .shareAutomation, .change]
 
     /// Place in the onboarding run (Sign in, then `guided`), for the page
     /// slide. Server (Connect to a server) is a step off Sign in, so it slides

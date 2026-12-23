@@ -31,8 +31,9 @@ struct ContentView: View {
         .environment(flow)
         .overlay {
             // Over the whole stack, so a screen left pushed (Reports, Settings) doesn't
-            // show around the share prompt either. Home only, as the root swap below.
-            if currentRoute == .home && showShareOnly {
+            // show around the share prompt either. Home, as the root swap below, and
+            // the page where the shortcut is tried.
+            if (currentRoute == .home || currentRoute == .shareAutomation) && showShareOnly {
                 ShareConsentBackdrop(quiet: manager.shortcutCover)
             } else if manager.showSwipeBackHint {
                 SwipeBackHint()
@@ -93,6 +94,10 @@ struct ContentView: View {
             SafariSetupPage(nav: nav)
         case .blockedApps:
             BlockedAppsPage(nav: nav)
+        case .shareAutomation:
+            // All that monitoring needs is set up by now, so the shortcut can already ask.
+            ShareAutomationPage(nav: nav)
+                .onAppear { auth.completeOnboarding() }
         case .demo:
             DemoPage(nav: nav)
         case .change:
@@ -113,10 +118,10 @@ struct ContentView: View {
     /// Back and Continue for the guided page on screen. The last page has no
     /// Continue (Begin), so `next` stops there.
     private var nav: OnboardingNav {
-        let pages = AppRoute.guided
+        let pages = AppRoute.guided.filter { $0 != .shareAutomation || $0 == currentRoute || AppBlocker.shared.hasApps }
         let index = pages.firstIndex(of: currentRoute) ?? 0
         return OnboardingNav(
-            step: index,
+            step: AppRoute.guided.firstIndex(of: currentRoute) ?? 0,
             canGoBack: index > 0,
             back: { go(pages[max(index - 1, 0)]) },
             next: { go(pages[min(index + 1, pages.count - 1)]) }

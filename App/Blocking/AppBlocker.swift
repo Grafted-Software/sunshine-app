@@ -41,6 +41,14 @@ final class AppBlocker {
         }
     }
 
+    /// Something is chosen that a Shortcuts automation can cover, which a website isn't.
+    var hasApps: Bool {
+        #if DEBUG
+        if screenshotCount != nil { return true }
+        #endif
+        return approved && !(selection.applicationTokens.isEmpty && selection.categoryTokens.isEmpty)
+    }
+
     /// What the server counts: apps + categories + web domains.
     var count: Int {
         #if DEBUG
@@ -63,8 +71,8 @@ final class AppBlocker {
 
     /// Shields the selection unless sharing is active. Idempotent; runs on every
     /// broadcast transition and on foreground. A lock grace (Developer, 1.7.1)
-    /// leaves its apps open while it lasts, and ask first (Developer) between its
-    /// blocks (`LockGrace.applyShields`).
+    /// leaves its apps open while it lasts, and ask first between its blocks
+    /// (`LockGrace.applyShields`).
     func apply(sharingActive: Bool) {
         self.sharingActive = sharingActive
         LockGrace.applyShields(to: store, selection: selection, on: enabled && !sharingActive)
@@ -122,7 +130,7 @@ final class AppBlocker {
         selection = FamilyActivitySelection()
         defaults?.removeObject(forKey: CaptureDefaultsKeys.blockedApps)
         accessReported = false
-        AskFirst.setOn(false)
+        AskFirst.reset()
         save(enabled: false)
     }
 

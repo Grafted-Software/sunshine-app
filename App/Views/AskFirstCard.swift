@@ -12,7 +12,7 @@ struct AskFirstCard: View {
 
     var body: some View {
         DevCard(title: "Fewer steps to share", systemImage: "hand.tap") {
-            DevSetting(note: "Your automation's Start Sharing asks when a monitored app opens, and the apps are blocked only after a skipped or ended share. They stay blocked all day until Start Sharing has run once, and again after a minute or less of use it didn't ask about. Default: off.") {
+            DevSetting(note: "Your automation's Start Sharing asks when a monitored app opens, and the apps are blocked only after a skipped or ended share. They stay blocked all day until Start Sharing has run once, and again after a minute or less of use it didn't ask about. Default: on.") {
                 Toggle("Ask first, block if skipped", isOn: $askFirst)
                     .tint(Theme.sage)
             }
@@ -31,7 +31,7 @@ struct AskFirstCard: View {
                 statusSection
             }
             Divider()
-            DevSetting(note: "Closes Apple's share card as soon as sharing is on, so there's nothing to tap away. Turn it off if sharing stops right after it starts. Default: off.") {
+            DevSetting(note: "Closes Apple's share card as soon as sharing is on, so there's nothing to tap away. Turn it off if sharing stops right after it starts. Default: on.") {
                 Toggle("Put Apple's share card away", isOn: $closePicker)
                     .tint(Theme.sage)
             }

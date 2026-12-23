@@ -428,9 +428,9 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
                     self.shareStartedAt = Date()
                     self.transition(to: .active)
                     if CaptureDefaults.developerClosePicker {
-                        // Developer (Dec 22): Apple's share card stays up after the tap that
-                        // starts the share. Whether this puts it away without ending the
-                        // share is the test: a `stream-stopped` right after says it doesn't.
+                        // Apple's share card stays up after the tap that starts the share. This
+                        // puts it away, and the share goes on (Dec 22, field testing). A
+                        // `stream-stopped` right after would say that it didn't.
                         self.picker.isActive = false
                         CaptureLog.line("picker-closed after-start")
                     }
@@ -996,7 +996,7 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
         return isCapturing
     }
 
-    /// Ask first (Developer, `AskFirst`): a shortcut's action ran with no share on.
+    /// Ask first (`AskFirst`): a shortcut's action ran with no share on.
     /// The apps are blocked from here, before the prompt; a share opens them again.
     private func askFirstCheckIn(from action: String, canAsk: Bool = true) {
         let started = Date()

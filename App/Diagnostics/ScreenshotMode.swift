@@ -51,7 +51,7 @@ struct ScreenshotRoot: View {
         .onAppear {
             manager.showSharingForScreenshots()
             // Home asks for notifications when blocking is on; only the pages that show it.
-            if scene == "settings" || scene == "apps" {
+            if scene == "settings" || scene == "apps" || scene == "automation" {
                 AppBlocker.shared.showForScreenshots(count: 6)
                 flow.reload()
             }
@@ -76,8 +76,10 @@ struct ScreenshotRoot: View {
             SafariSetupPage(nav: Self.nav(3))
         case "apps":
             BlockedAppsPage(nav: Self.nav(4))
+        case "automation":
+            ShareAutomationPage(nav: Self.nav(5))
         case "change":
-            ChangePage(nav: Self.nav(5)) {}
+            ChangePage(nav: Self.nav(6)) {}
         case "shield":
             ShieldPreview(scale: 1, contentWidth: width == .regular ? 380 : nil)
                 .ignoresSafeArea()

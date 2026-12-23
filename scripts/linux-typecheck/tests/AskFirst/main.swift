@@ -65,18 +65,21 @@ func rest() {
     expect(AskFirst.isResting && allOpen, "15 minutes after a skipped share nothing is blocked")
 }
 
-// Off, the default: blocked whenever there's no share, whatever the automation does.
+// Off (Developer): blocked whenever there's no share, whatever the automation does.
 start(askFirst: false)
+let linesAbove = consoleLog().components(separatedBy: "ask-first").count
 Phone.open(Phone.video)
 Phone.wait(60 * minute)
 expect(allBlocked && Phone.websiteBlocked, "off: always blocked")
 expect(Phone.nothingTimed, "off: nothing timed")
-expect(!consoleLog().contains("ask-first"), "off: nothing logged")
+expect(consoleLog().components(separatedBy: "ask-first").count == linesAbove, "off: nothing logged")
 
-// Switched on, blocked all day until the automation has run once.
+// A new phone: on, and blocked all day until the automation has run once.
+AppBlocker.shared.reset()
+expect(AskFirst.isOn && AskFirst.shortcutSeenAt == nil && Phone.nothingTimed, "nothing stored: on, and not asked yet")
 start()
-Phone.wait(60 * minute)
-expect(allBlocked, "blocked until the automation has run")
+Phone.wait(24 * 60 * minute)
+expect(allBlocked && Phone.websiteBlocked, "blocked until the automation has run")
 expect(AskFirst.blockEndsAt == nil, "with no end")
 
 // A skipped share: blocked for 15 minutes, then nothing is, but for the website.
@@ -579,9 +582,15 @@ expect(allBlocked, "and Sunshine opened an hour later doesn't open the apps")
 Phone.wait(2 * minute + 2)
 expect(allOpen && AskFirst.isResting, "but 2 minutes on they are")
 
-// Developer's reset.
+// Developer's reset: as on a new phone.
+start()
+Phone.countsBlockScreen = true
+Phone.open(Phone.video)
+Phone.wait(62)
+AskFirst.setOn(false)
 AppBlocker.shared.reset()
-expect(!AskFirst.isOn && Phone.nothingTimed, "a reset switches it off")
+expect(AskFirst.isOn && AskFirst.shortcutSeenAt == nil && !AskFirst.countsBlockScreen && Phone.nothingTimed, "a reset forgets the switch and what the phone has shown")
+expect(AskFirst.blockMinutes == AskFirst.defaultBlockMinutes, "and the block's length")
 
 // Around midnight a Screen Time window can't start the day before, so the block lasts until 00:15.
 start(at: "2026-12-22T23:50:00Z")

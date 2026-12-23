@@ -67,7 +67,7 @@ enum CaptureDefaults {
             CaptureDefaultsKeys.safariActiveUntil,
             CaptureDefaultsKeys.safariSeenSentAt, CaptureDefaultsKeys.safariEpisodes,
             CaptureDefaultsKeys.safariHolds, CaptureDefaultsKeys.safariReportedImages,
-            CaptureDefaultsKeys.shortcutAskedAt,
+            CaptureDefaultsKeys.shortcutAskedAt, CaptureDefaultsKeys.shortcutApps,
             CaptureDefaultsKeys.safariSetupStartedAt, CaptureDefaultsKeys.developerThresholds,
             CaptureDefaultsKeys.developerEpisodeWindow, CaptureDefaultsKeys.lastScoreLine,
             CaptureDefaultsKeys.developerStage2Mode, CaptureDefaultsKeys.developerStage2Model,
@@ -244,6 +244,22 @@ enum CaptureDefaults {
     static var shortcutAskedAt: Date? {
         get { defaults.object(forKey: CaptureDefaultsKeys.shortcutAskedAt) as? Date }
         set { defaults.set(newValue, forKey: CaptureDefaultsKeys.shortcutAskedAt) }
+    }
+
+    /// The apps the ready-made shortcut has run for, by the names Shortcuts hands over, and whether to ask for each
+    /// (Settings → Share automation). It covers popular apps, chosen in App Monitoring or not, and Sunshine can't tell
+    /// which ones are, so the user can turn one off.
+    static var shortcutApps: [String: Bool] {
+        get { defaults.dictionary(forKey: CaptureDefaultsKeys.shortcutApps) as? [String: Bool] ?? [:] }
+        set { defaults.set(newValue, forKey: CaptureDefaultsKeys.shortcutApps) }
+    }
+
+    /// Whether to ask for the app the shortcut runs for. One it hasn't run for before is asked for.
+    static func shortcutAsks(for app: String) -> Bool {
+        guard !app.isEmpty else { return true }
+        if let asks = shortcutApps[app] { return asks }
+        shortcutApps[app] = true
+        return true
     }
 
     /// Last `safari_seen_at` the extension delivered (sent at most hourly).
@@ -734,10 +750,10 @@ enum CaptureDefaults {
         set { setLogged(newValue, CaptureDefaultsKeys.developerUploadFlagged, "developer-upload-flagged") }
     }
 
-    /// Settings → Developer → Put Apple's share card away (Dec 22, 2026; iOS; off by default, not
-    /// tuning): the picker is made inactive once the share is on, so nothing has to be tapped away.
+    /// Settings → Developer → Put Apple's share card away (Dec 22, 2026; iOS; on by default since Dec 23,
+    /// not tuning): the picker is made inactive once the share is on, so nothing has to be tapped away.
     static var developerClosePicker: Bool {
-        get { bool(CaptureDefaultsKeys.developerClosePicker) ?? false }
+        get { bool(CaptureDefaultsKeys.developerClosePicker) ?? true }
         set { setLogged(newValue, CaptureDefaultsKeys.developerClosePicker, "developer-close-picker") }
     }
 

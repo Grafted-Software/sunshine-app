@@ -4,19 +4,34 @@ import AppIntents
 /// automation only brings Sunshine up when it isn't: "When [app] is opened →
 /// Is Screen Shared → If false → Start Sharing → Open [app]". Runs without
 /// opening the app. Yes also right after a skipped Start Sharing, so that
-/// opening the app doesn't ask again (`CaptureLaunch.shareSkippedAt`).
+/// opening the app doesn't ask again (`CaptureLaunch.shareSkippedAt`), and for
+/// an app the user turned off (`CaptureDefaults.shortcutApps`).
 struct IsScreenSharedIntent: AppIntent {
     static var title: LocalizedStringResource = "Is Screen Shared"
     static var description = IntentDescription(
-        "Whether Sunshine is sharing your screen right now. Also yes for 5 seconds after you skip Start Sharing's prompt, so an automation doesn't ask again at once."
+        "Whether Sunshine is sharing your screen right now. Also yes for 5 seconds after you skip Start Sharing's prompt, so an automation doesn't ask again at once, and for an app you turned off in Settings → Share automation."
     )
     static var openAppWhenRun = false
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Is Screen Shared") {
+            \.$app
+        }
+    }
+
+    /// The ready-made shortcut fills it in. Without it Sunshine answers for every app alike.
+    @Parameter(title: "App", description: "The app that was opened, so that you can turn it off in Settings → Share automation.")
+    var app: String?
 
     func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
         let sharing = CaptureDefaults.isSharing
         let skipped = !sharing && CaptureLaunch.shareJustSkipped
-        CaptureLog.line("shortcut-is-screen-shared \(sharing ? 1 : 0)\(skipped ? " just-skipped" : "")")
-        return .result(value: sharing || skipped)
+        // Asked with a share on too: that's how Settings gets to know the app.
+        let turnedOff = !(app.map(CaptureDefaults.shortcutAsks) ?? true)
+        CaptureLog.line(
+            "shortcut-is-screen-shared \(sharing ? 1 : 0)\(skipped ? " just-skipped" : "")\(turnedOff ? " turned-off" : "")"
+        )
+        return .result(value: sharing || skipped || turnedOff)
     }
 }
 

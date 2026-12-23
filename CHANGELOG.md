@@ -2,6 +2,31 @@
 
 All dates are 2026. New entries go at the top.
 
+## iOS (next build, Dec 23): the share shortcut in onboarding, and ask first for everyone
+- **The ready-made shortcut takes three taps in Shortcuts: Set Up Shortcut, Automation, Add Shortcut.** Root cause: its
+  setup asked which apps, but such a question takes a single app, and the automation arrived switched off with nothing to
+  say so (tried on iOS 27.2). Now the popular apps are in it, one automation covers them all, and its setup asks for the
+  automation's switch. Any other app is added in Shortcuts, which the page opens. It goes back to the app that was opened
+  whatever the answer. A script writes it, for the next change. Files: `scripts/start-sunshine-shortcut.py`,
+  `App/Onboarding/ShareAutomationPage.swift`.
+- **Settings → Share automation has a switch for each app the shortcut has run for**, to turn off the ones the user
+  doesn't monitor. Sunshine can't tell which those are: Screen Time never says which apps were chosen. The shortcut hands
+  the app's name to Is Screen Shared (its new **App** field), which answers yes for one that's turned off, so nothing asks.
+  Files: `App/AppIntents/SunshineShortcuts.swift`, `App/Views/ShareAutomationView.swift`,
+  `Core/Capture/CaptureDefaults.swift` (`shortcutApps`).
+- **Onboarding has a page for the shortcut, after App Monitoring** (skipped when no apps are chosen). It was only in
+  Settings → Share automation, where a new user doesn't look. It has two steps like the Safari page's: add the shortcut,
+  then open one of the chosen apps. Both are done once the shortcut has asked, because Sunshine can't look into Shortcuts.
+  Onboarding counts as complete from this page on, so the shortcut can already ask there: before, Start Sharing did nothing
+  until **Begin**. **Not now** leaves things as they are. Settings has the same steps. Files:
+  `App/Onboarding/ShareAutomationPage.swift`, `App/ContentView.swift`, `App/Onboarding/StepRow.swift` (`StepCard`).
+- **Ask first is on for everyone** (a Developer switch until now). Whoever has the shortcut keeps their monitored apps open
+  between shares, so they show in search and can notify: Sunshine asks as one opens and blocks them after a skipped or ended
+  share. Until the shortcut has asked for the first time they're blocked all day, as before, and again once an app was used
+  for a minute with nobody asked. Developer → Fewer steps to share still switches it off. File: `ScreenTime/AskFirst.swift`.
+- **Apple's share card goes away by itself for everyone** once the share is on (16 of 16 times in field testing). File:
+  `Core/Capture/CaptureDefaults.swift` (`developerClosePicker`).
+
 ## iOS and Mac (next build, Dec 23): a simpler onboarding
 The owner's review: a bit cumbersome, unclear what was happening with the Safari setup, and checking both a normal and a
 private window more than it needs.

@@ -2,17 +2,18 @@ import DeviceActivity
 import Foundation
 import ManagedSettings
 
-/// Ask first, block if skipped (Dec 22, 2026; Developer, off by default). Blocking the
-/// monitored apps all day is what hides them from Spotlight and silences their
-/// notifications. With this on nothing is blocked at rest: the user's Shortcuts
-/// automation runs Start Sharing when a monitored app opens, and the apps are blocked
-/// for `blockMinutes` once a share is skipped or ends, or until the user has left the
-/// block screen, if the phone can tell (`countsBlockScreen`).
+/// Ask first, block if skipped (Dec 22, 2026; for everyone since Dec 23, Developer can
+/// switch it off). Blocking the monitored apps all day is what hides them from Spotlight
+/// and silences their notifications. With this on nothing is blocked at rest: the user's
+/// Shortcuts automation runs Start Sharing when a monitored app opens, and the apps are
+/// blocked for `blockMinutes` once a share is skipped or ends, or until the user has left
+/// the block screen, if the phone can tell (`countsBlockScreen`).
 ///
 /// That's safe only while the automation runs, and nothing says when it's switched
 /// off. So the apps stay blocked all day until Start Sharing has run on this phone
-/// (`checkIn`), and again once Screen Time counts up to `watchSeconds` of their use at
-/// rest, which means nobody was asked (`useReached`). Fails closed: blocked unless `resting`.
+/// (`checkIn`), so nothing changes for whoever has no automation, and again once Screen
+/// Time counts up to `watchSeconds` of their use at rest, which means nobody was asked
+/// (`useReached`). Fails closed: blocked unless `resting`.
 ///
 /// Compiled into the app and the activity monitor extension, as `LockGrace` is, which
 /// sets the shields and says here what it set (`shieldsSet`). State is in the App Group.
@@ -69,7 +70,7 @@ enum AskFirst {
 
     // MARK: - State
 
-    static var isOn: Bool { defaults?.bool(forKey: Keys.on) ?? false }
+    static var isOn: Bool { defaults?.object(forKey: Keys.on) as? Bool ?? true }
 
     /// How long the next block lasts (Developer). An app left in front behind its block
     /// screen opens with nobody asked when the block ends, until `useReached`: this is
@@ -146,6 +147,14 @@ enum AskFirst {
         countsBlockScreen = false
         defaults?.set(on, forKey: Keys.on)
         log(on ? "on" : "off")
+    }
+
+    /// Developer's reset: as on a new phone. The caller applies the shields next.
+    static func reset() {
+        clear()
+        for key in [Keys.on, Keys.blockMinutes, Keys.shortcutSeenAt, Keys.countsBlockScreen, Keys.lastLine] {
+            defaults?.removeObject(forKey: key)
+        }
     }
 
     /// Start Sharing or Check Monitoring ran with no share on, so the automation works on
