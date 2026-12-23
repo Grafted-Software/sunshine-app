@@ -923,7 +923,8 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
         let before = broadcastState.rawValue
         var outcome = "timeout"
         var sharedAfter: Int?
-        let newApp = newShortcutApp
+        // With the shortcut there twice, the second Start Sharing waits for the same answer.
+        let newApp = newShortcutApp ?? shortcutQuestion
         CaptureLaunch.shortcutApp = nil
         if isCapturing {
             outcome = "already"
@@ -945,6 +946,12 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
                 )
                 // Back to the app: nothing was skipped, so nothing is blocked.
                 if monitored == false { return false }
+                if monitored == nil, broadcastState != .starting, !isCapturing {
+                    // Left, or no answer in time: as a skipped share.
+                    askFirstCheckIn(from: "start-sharing")
+                    CaptureLaunch.shareSkippedAt = Date()
+                    return false
+                }
             }
             askFirstCheckIn(from: "start-sharing")
             CaptureDefaults.shortcutAskedAt = started
@@ -1023,9 +1030,8 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
 
     /// The ready-made shortcut runs for popular apps, and Screen Time never tells Sunshine
     /// which of them were chosen in App Monitoring. So it asks, once for each (Dec 23,
-    /// `ShortcutQuestion`). Unanswered, because the user left or took too long, it's as
-    /// a skipped share, and asked again next time. Returns how many of `shortcutWaitSteps`
-    /// it took.
+    /// `ShortcutQuestion`), and again next time when there was no answer. Returns how
+    /// many of `shortcutWaitSteps` it took.
     @MainActor
     private func askIfMonitored(_ app: String) async -> Int {
         shortcutQuestion = app

@@ -145,7 +145,7 @@ Windows keeps counting Freepik's P(low): it has no swimsuit label.
 - **Logs:**
   - `shortcut-start-sharing sharing|already|idle|failed|timeout|not-ready|not-opened sharing= state= app= ms= [shared-ms=]`;
   - `shortcut-start-sharing stayed` when no app followed;
-  - `shortcut-question yes|no|unanswered ms=`: after a No there's no `shortcut-start-sharing` line, and after leaving the question it says `not-opened`;
+  - `shortcut-question yes|no|unanswered ms=`, with a `shortcut-start-sharing` line only after a yes;
   - `app-background after-share-start ms= cover=`, how long Sunshine stayed in front after any share started.
 - **Share Screen** still returns at once, for Control Center and Siri.
 - **The floor iOS sets:** one Sunshine appearance and one tap on the prompt per share, after every lock (LEARNINGS). The picker is made inactive once the share is on, to save the tap that closes Apple's share card (Dec 22, for everyone since Dec 23; `picker-closed after-start`; Developer → Put Apple's share card away switches it off).
