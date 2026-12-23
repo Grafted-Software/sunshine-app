@@ -1,6 +1,6 @@
 """Writes "Start Sunshine", the ready-made shortcut that Share automation adds (docs/PROJECT.md), unsigned:
 
-    When any of APPS is opened (off until the shortcut's setup page turns it on: iOS adds automations switched off)
+    When any of APPS is opened (off until the user turns it on in Shortcuts: iOS adds automations switched off)
     Get Current App
     Is Screen Shared, for the current app
     If yes: nothing. Otherwise: Start Sharing, then open the current app, whatever the answer.
@@ -51,7 +51,6 @@ APPS = [
     ("iTunes Store", "com.apple.MobileStore", APPLE),
     ("App Store", "com.apple.AppStore", APPLE),
 ]
-SETUP = "Turn on Automation, so Sunshine asks to share your screen when you open apps like Instagram and YouTube."
 
 
 def uid(name):
@@ -93,10 +92,9 @@ shortcut = {
             {"Name": name, "BundleIdentifier": bundle, "TeamIdentifier": team} for name, bundle, team in APPS
         ]},
     }],
-    # The switch only: a question for the apps takes a single one. Left off here: preset to on, it stayed off.
-    "WFWorkflowImportQuestions": [
-        {"Category": "Trigger", "TriggerUUID": uid("trigger"), "ParameterKey": "__enabled__", "Text": SETUP}
-    ],
+    # No setup questions, though one can ask for the automation's switch ({"Category": "Trigger", "TriggerUUID": …,
+    # "ParameterKey": "__enabled__", "Text": …}): in field testing Add Shortcut did nothing on that page (Dec 23).
+    "WFWorkflowImportQuestions": [],
     "WFWorkflowActions": [
         action("is.workflow.actions.getcurrentapp", UUID=uid("current")),
         intent("IsScreenSharedIntent", "shared", app=text(current_app)),

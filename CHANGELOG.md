@@ -3,12 +3,14 @@
 All dates are 2026. New entries go at the top.
 
 ## iOS (next build, Dec 23): the share shortcut in onboarding, and ask first for everyone
-- **The ready-made shortcut takes three taps in Shortcuts: Set Up Shortcut, Automation, Add Shortcut.** Root cause: its
-  setup asked which apps, but such a question takes a single app, and the automation arrived switched off with nothing to
-  say so (tried on iOS 27.2). Now 27 popular apps are in it, one automation covers them all, and its setup asks for the
-  automation's switch. Any other app is added in Shortcuts, which the page opens. It goes back to the app that was opened
-  whatever the answer. A script writes it, for the next change. Files: `scripts/start-sunshine-shortcut.py`,
-  `App/Onboarding/ShareAutomationPage.swift`.
+- **The ready-made shortcut covers 27 popular apps, and adding it takes one tap in Shortcuts, its switch another.** Root
+  cause: its setup asked which apps, but such a question takes a single app, and the automation arrived switched off with
+  nothing to say so (tried on iOS 27.2). Now the apps are in it and one automation covers them all. The setup page can ask
+  for the automation's switch as well, but **Add Shortcut** did nothing there in field testing: an iOS 27 bug that other
+  apps' guides describe too (docs/LEARNINGS.md). So the shortcut asks nothing, and turning on its automation is a step of
+  its own, which opens Shortcuts' list of automations. Any other app is added from the same list. It goes back to the app
+  that was opened whatever the answer. A script writes it, for the next change. Files:
+  `scripts/start-sunshine-shortcut.py`, `App/Onboarding/ShareAutomationPage.swift`.
 - **"Do you monitor YouTube?", once for each of those apps**, before the shortcut's first share prompt for it. Sunshine
   can't tell by itself: Screen Time never says which apps were chosen. After a No it's straight back to the app, and the
   shortcut never asks there again: it hands the app's name to Is Screen Shared (its new **App** field), which answers yes
@@ -18,8 +20,9 @@ All dates are 2026. New entries go at the top.
   `App/AppIntents/SunshineShortcuts.swift`, `App/Views/ShareAutomationView.swift`, `Core/Capture/CaptureDefaults.swift`
   (`shortcutApps`).
 - **Onboarding has a page for the shortcut, after App Monitoring** (skipped when no apps are chosen). It was only in
-  Settings → Share automation, where a new user doesn't look. It has two steps like the Safari page's: add the shortcut,
-  then open one of the chosen apps. Both are done once the shortcut has asked, because Sunshine can't look into Shortcuts.
+  Settings → Share automation, where a new user doesn't look. Its steps are like the Safari page's: add the shortcut, turn
+  on its automation, open one of the chosen apps. They're done once the shortcut has asked, because Sunshine can't look
+  into Shortcuts.
   Onboarding counts as complete from this page on, so the shortcut can already ask there: before, Start Sharing did nothing
   until **Begin**. **Not now** leaves things as they are. Settings has the same steps. Files:
   `App/Onboarding/ShareAutomationPage.swift`, `App/ContentView.swift`, `App/Onboarding/StepRow.swift` (`StepCard`).
