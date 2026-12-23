@@ -927,7 +927,6 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
             askFirstCheckIn(from: "start-sharing", canAsk: false)
         } else {
             askFirstCheckIn(from: "start-sharing")
-            CaptureDefaults.shortcutAskedAt = started
             CaptureLaunch.backToPreviousApp = true
             CaptureLaunch.pendingShareConsent = true
             shortcutCover = true

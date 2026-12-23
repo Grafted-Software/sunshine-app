@@ -60,7 +60,6 @@ enum CaptureDefaultsKeys {
     static let appBlockingEnabled = "appBlockingEnabled"
     static let blockedApps = "blockedApps"
     static let appBlockingAccessReported = "appBlockingAccessReported"
-    static let shortcutAskedAt = "shortcutAskedAt"
     static let developerThresholds = "developerThresholds"
     static let developerEpisodeWindow = "developerEpisodeWindow"
     static let lastScoreLine = "lastScoreLine"
