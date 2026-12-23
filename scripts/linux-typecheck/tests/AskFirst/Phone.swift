@@ -5,8 +5,12 @@ import FamilyControls
 import Foundation
 import ManagedSettings
 
-/// The clock. The app's files are compiled together with this one, so their `Date()` is this function.
+/// The clock. The app's files are compiled together with this one, so their `Date()` is this function, and their
+/// `Thread.sleep` waits on it: whatever else happens in that time happens in it.
 func Date() -> Foundation.Date { Phone.now }
+enum Thread {
+    static func sleep(forTimeInterval seconds: TimeInterval) { Phone.wait(Int(seconds)) }
+}
 
 enum Phone {
     static let video = ApplicationToken(test: "video")
@@ -32,9 +36,9 @@ enum Phone {
     static var countsAudio = false
     /// Whether it counts the time in front of an app's block screen as its use. A developer says it does; not seen yet.
     static var countsBlockScreen = false
-    /// When a use event counts the day's earlier use too. `atArm`: it comes a second after it's armed, unless it was armed
-    /// just before that too, and with `everyArm` even then (each seen once, Dec 22 and 23, field testing). `always`: after
-    /// 2 s of use, however often it's armed (Dec 11, field testing).
+    /// When a use event counts the day's earlier use too. `atArm`: it comes a second after it's armed, and again if it's
+    /// armed again right then, but not after a pause (field testing, Dec 23: at once five times in 0.35 s; that a pause helps
+    /// is a guess). `everyArm`: even then. `always`: after 2 s of use, however often it's armed (Dec 11, field testing).
     enum OlderUse { case never, atArm, everyArm, always }
     static var countsOlderUse = OlderUse.never
     /// Seconds Sunshine keeps running after a lock ends the share, and so learns of an unlock. 0: frozen at once, as it was
@@ -86,9 +90,9 @@ enum Phone {
             monitors[name]?.used = coming.mapValues { event in
                 countsOlderUse == .always || shortEvents == .atOnce && threshold(event) < 60 ? threshold(event) - 2 : 0
             }
-            let before = startedAt.updateValue(now, forKey: name)
-            let justBefore = before.map { now.timeIntervalSince($0) <= 5 } ?? false
-            monitors[name]?.atOnce = !coming.isEmpty && (countsOlderUse == .everyArm || countsOlderUse == .atArm && !justBefore)
+            // An event at once comes with the next second, so one armed again right then is a second after the last.
+            let paused = startedAt.updateValue(now, forKey: name).map { (2...5).contains(now.timeIntervalSince($0)) } ?? false
+            monitors[name]?.atOnce = !coming.isEmpty && (countsOlderUse == .everyArm || countsOlderUse == .atArm && !paused)
         }
         DeviceActivityCenter.didStop = { name in
             if monitors.removeValue(forKey: name) != nil { strayEnds.append(name) }
@@ -178,14 +182,15 @@ enum Phone {
 
     static func asked() { unasked = 0 }
 
+    /// Also while Screen Time's callback sleeps, so inside a wait.
     static func wait(_ seconds: Int) {
-        var left = seconds
-        while left > 0 {
+        let until = now.addingTimeInterval(Double(seconds))
+        while now < until {
+            let left = Int(until.timeIntervalSince(now))
             let waiting = callsEnds && monitors.values.contains { $0.end <= now && !$0.dead }
             let soon = waiting || !strayEnds.isEmpty || monitors.values.contains(where: \.atOnce)
             let step = soon ? 1 : [left, nextCall, protectedIn, wakesIn].compactMap { $0 }.filter { $0 > 0 }.min()!
             now += Double(step)
-            left -= step
             protect(after: step)
             wakesIn = wakesIn.map { $0 - step }
             if wakesIn == 0 {

@@ -27,6 +27,8 @@ enum AskFirst {
     /// can only be sooner: in doubt it's left to the minute's (`useReached`).
     static let watchSeconds = 60
     static let shortWatchSeconds = 15
+    /// Before use that was counted at once is counted again (`useReached`).
+    private static let recountPause: TimeInterval = 1
     /// A block ends this long after the last use counted on a block screen: more than the
     /// minute's event takes with somebody there all along (field testing: 60 to 70 s).
     private static let leftSeconds: TimeInterval = 90
@@ -359,12 +361,17 @@ enum AskFirst {
         }
         // A minute counted at once is the day's earlier use (field testing, Dec 22: both
         // events 0.2 s after they were armed, as a block began with the app in front).
-        // Count again, but take the fifth in a row as it comes: at rest, fail closed.
+        // Count again after a pause: armed again right away it came at once again, five
+        // times in 0.35 s (Dec 23). The fifth in a row counts: at rest, fail closed.
         let before = tooSoon
-        if after < 5, before < 4, watchAgain() {
-            tooSoon = before + 1
-            log("\(about) too-soon")
-            return
+        if after < 5, before < 4 {
+            Thread.sleep(forTimeInterval: recountPause)
+            guard watchArmedAt == armedAt else { return } // asked or shared meanwhile, which starts or stops the watch
+            if watchAgain() {
+                tooSoon = before + 1
+                log("\(about) too-soon")
+                return
+            }
         }
         guard atRest else {
             let there = onTime && !safari

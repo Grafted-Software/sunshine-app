@@ -32,8 +32,8 @@ away Apple's card, go back. And blocking the apps all day hides them from Spotli
 - **A minute of use counted at once isn't use.** Root cause: the watch's events came 0.2 s after they were armed, as a
   block began with the app in front, so they had counted the day's earlier use although `includesPastActivity` is false
   (field testing, twice). In a block that used up the sign above; as a block ends, it would have blocked the apps all
-  day. Fix: the use is counted again, up to 4 times in a row (`too-soon`). Not enough yet: in a block they came at once
-  all 5 times within 0.35 s (field testing), so counting again needs a pause (ROADMAP).
+  day. Fix: the use is counted again, up to 4 times in a row (`too-soon`), a second later each time: counted again right
+  away it came at once all 5 times within 0.35 s (field testing).
 - **The block screen's Start opens Sunshine** on the share prompt. Root cause: a shield extension couldn't open its app,
   so Start posted a notification to tap, which took about 3 s to show and needed notifications allowed. Fix: iOS 26.5's
   `ShieldActionResponse.openParentalControlsApp`; the press goes through the App Group (`ShieldStart.press`,
@@ -72,7 +72,7 @@ away Apple's card, go back. And blocking the apps all day hides them from Spotli
   Android.
 - **Checks:** the Linux harness now compiles the Screen Time extensions as Xcode does and runs the whole of the apps'
   blocking on a pretend phone (`scripts/linux-typecheck/tests/AskFirst`), whose timers come as late as field testing has
-  seen: each case, then 60 phones doing anything in any order. The most use nobody was asked about was 134 s, over 660
+  seen: each case, then 60 phones doing anything in any order. The most use nobody was asked about was 178 s, over 660
   such phones. `lock-log-summary.py` reads the new lines.
 - iOS only: no other client blocks apps. In use on a phone for a day and an evening (field testing, Dec 22 and
   23): one tap to share, on about 2 s after the app is opened, and a block after every lock and every stopped share.

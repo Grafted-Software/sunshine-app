@@ -452,6 +452,18 @@ Phone.leave()
 Phone.wait(15 * minute + 15)
 expect(allBlocked && AskFirst.shortcutSeenAt == nil, "counted at once every time: nothing would notice a missing automation, so blocked")
 
+// Shared while the extension waits to count again: that starts nothing.
+start()
+Phone.countsOlderUse = .atArm
+Phone.open(Phone.video)
+Phone.shares = true
+Phone.everyStep = {
+    Phone.everyStep = {}
+    Phone.open(Phone.video)
+}
+Phone.wait(1)
+expect(Sunshine.sharing && allOpen && !Phone.isLive(AskFirst.watch), "shared before use was counted again: not counted")
+
 // An app's own website counts as use of the app. Safari has its own monitoring, so that isn't a missing automation.
 for events in Phone.ShortEvents.allCases {
     start()
