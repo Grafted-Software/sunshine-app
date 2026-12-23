@@ -590,7 +590,7 @@ for phone in 1...60 where failures == 0 {
     Phone.audio = .random(using: &dice)
     let punctual = phone % 2 == 0
     Phone.lateness = { punctual ? 0 : Int.random(in: 0...3, using: &dice) }
-    Phone.latenessLocked = { punctual ? 0 : Int.random(in: 0...62, using: &dice) }
+    Phone.latenessLocked = { punctual ? 0 : Int.random(in: 0...97, using: &dice) }
     // What a lock does with the apps (Developer): open, and on some phones blocked, or open but for one.
     LockGrace.mode = phone % 5 == 1 ? .off : phone % 5 == 2 ? .picked : .all
     var picked = FamilyActivitySelection()

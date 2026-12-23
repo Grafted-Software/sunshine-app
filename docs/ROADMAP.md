@@ -11,16 +11,17 @@ See the issues on GitHub.
   (everyone then downloads Freepik once more, about 90 MB).
 
 ## Ask first's next steps (Dec 22, iOS only: no other client blocks apps)
-A Developer switch so far. In use on a phone for most of a day (field testing, Dec 22) the automation asked as the
-monitored apps opened, and every lock and every stopped share was followed by a block that ended by itself.
+A Developer switch so far. In use on a phone for a day and an evening (field testing, Dec 22 and 23) the automation asked
+as the monitored apps opened, and every lock and every stopped share was followed by a block that ended by itself.
 - A setup screen: adds the shortcut, and draws the chosen apps (Sunshine can't name them) beside the step that picks them in Shortcuts.
 - Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app. Only if Start Sharing doesn't run within a minute of it: iOS can count the day's earlier use just as an app opens.
+- Before use counted at once is counted again (`too-soon`): a pause. Five in a row came within 0.35 s (field testing, Dec 23, in a block). At rest, where it hasn't been seen, the fifth blocks the apps all day.
 - "Always block" stays, as a setting.
-- A block ends 90 s after the user has left the block screen only if Screen Time counts the time there as use (`block-use … still-there`), which nobody has seen yet. If it doesn't: a minute of any app at all during a block would say that they've left, as long as that doesn't count the time on a block screen either (`block-any-use`, logged since Dec 23). Or a second automation, When [apps] are closed → a Sunshine action that ends the block, would do it at once, for one more thing to set up. If the 15 s event comes on time (`event=15s`), 90 s can be 30.
-- After a lock with no audio on, nothing has to stay open: Sunshine could block the apps while it's still awake, so no unlock finds one open, and stop the checks. It needs iOS to say whether audio is on while the phone is locked (`lock-wait audio=`, logged since Dec 22).
-- An unlock straight into an app is noticed within 45 s by time. If the 15 s event comes on time, the lock grace's backstop can have one too: a look at the lock screen isn't use.
-- With ask first on, opening Sunshine after a lock ended the share still brings the share prompt up by itself, though the apps ask for themselves now (field testing: dismissed three times on the way to Settings). Without it Home has to say Not Active there instead of Paused: its switch is on while paused, so starting the share from Home would take two taps and report an off.
-- Apple's share card: closing it by code doesn't end the share (field testing, 11 of 11), so do it for everyone.
+- A block ends 90 s after the user has left the block screen only if Screen Time counts the time there as use (`block-use … still-there`), which nobody has seen yet. If it doesn't: a minute of any app at all during a block would say that they've left, as long as that doesn't count the time on a block screen either (`block-any-use`: came once, on time; needs a test with somebody on the block screen all along). Or a second automation, When [apps] are closed → a Sunshine action that ends the block, would do it at once, for one more thing to set up. If the 15 s event comes on time (`event=15s`), 90 s can be 30.
+- After a lock with no audio on, nothing has to stay open but for the apps' notifications: Sunshine could block the apps while it's still awake, so no unlock finds one open, and stop the checks (one every 30 s, for as long as the phone is locked). It needs iOS to say whether audio is on while the phone is locked (`lock-wait audio=`, logged since Dec 22).
+- An unlock straight into an app is noticed within about 45 s by time. If the 15 s event comes on time, the lock grace's backstop can have one too: a look at the lock screen isn't use.
+- With ask first on, opening Sunshine after a lock ended the share still brings the share prompt up by itself, though the apps ask for themselves now (field testing: dismissed four times on the way to Settings). Without it Home has to say Not Active there instead of Paused: its switch is on while paused, so starting the share from Home would take two taps and report an off.
+- Apple's share card: closing it by code doesn't end the share (field testing, 16 of 16), so do it for everyone.
 
 ## Deferred bugs and polish
 - **Screen Time denied** never shows "Open Settings": `AppBlocker` only exposes `approved`.

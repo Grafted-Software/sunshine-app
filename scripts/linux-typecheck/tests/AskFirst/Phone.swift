@@ -19,11 +19,11 @@ enum Phone {
 
     static private(set) var now = Foundation.Date(timeIntervalSince1970: 0)
     static private(set) var locked = false
-    /// Whether Screen Time's callbacks come while the phone is locked. Seen up to 4.5 minutes into a lock; Apple
-    /// says only with the device in use, so with this off they wait for the unlock.
+    /// Whether Screen Time's callbacks come while the phone is locked. Seen over an hour into a lock; Apple says only
+    /// with the device in use, so with this off they wait for the unlock.
     static var wakesWhileLocked = true
     /// Seconds a window's end comes late: with the phone in use at most 2 so far, and one that falls due with the phone
-    /// locked at most 62.
+    /// locked at most 97.
     static var lateness: () -> Int = { 0 }
     static var latenessLocked: () -> Int = { 0 }
     /// Windows end and iOS doesn't say so.
@@ -33,8 +33,8 @@ enum Phone {
     /// Whether it counts the time in front of an app's block screen as its use. A developer says it does; not seen yet.
     static var countsBlockScreen = false
     /// When a use event counts the day's earlier use too. `atArm`: it comes a second after it's armed, unless it was armed
-    /// just before that too (seen once, Dec 22, field testing), and with `everyArm` even then. `always`: after 2 s of use,
-    /// however often it's armed (Dec 11, field testing).
+    /// just before that too, and with `everyArm` even then (each seen once, Dec 22 and 23, field testing). `always`: after
+    /// 2 s of use, however often it's armed (Dec 11, field testing).
     enum OlderUse { case never, atArm, everyArm, always }
     static var countsOlderUse = OlderUse.never
     /// Seconds Sunshine keeps running after a lock ends the share, and so learns of an unlock. 0: frozen at once, as it was
