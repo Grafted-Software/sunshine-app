@@ -36,8 +36,9 @@ struct ShareAutomationPage: View {
 struct ShareAutomationSteps: View {
     /// The ready-made shortcut's iCloud link (docs/PROJECT.md, "The ready-made shortcut").
     private static let shortcut = URL(string: "https://www.icloud.com/shortcuts/9ead8924314747da98eb279af6219e77")!
-    /// The same shortcut in Shortcuts' editor, once it's added.
-    private static let editor = URL(string: "shortcuts://open-shortcut?name=Start%20Sunshine")!
+    /// Shortcuts' list of automations: a switch for each, and a tap on one leads to its apps. Not `open-shortcut?name=`,
+    /// which fails when the shortcut is there twice, as Shortcuts' own Replace leaves it.
+    private static let automations = URL(string: "shortcuts://automations")!
 
     /// When the shortcut last asked; nil until it has, and for ask first again once its automation is gone.
     static var lastAsked: Date? {
@@ -75,13 +76,15 @@ struct ShareAutomationSteps: View {
                 }
             }
             StepCard(number: choosesApps ? 2 : 1, title: "Add the shortcut", done: asked, waits: !hasApps) {
-                StepsList(steps: Self.steps)
-                    .font(.subheadline)
+                if !asked {
+                    StepsList(steps: Self.steps)
+                        .font(.subheadline)
+                }
                 Button("Add to Shortcuts") {
                     openURL(Self.shortcut)
                     wasOpened = true
                 }
-                .buttonStyle(SunButtonStyle(prominent: hasApps && !asked))
+                .buttonStyle(SunButtonStyle(prominent: hasApps && !asked, compact: asked))
                 .disabled(!hasApps)
             }
             StepCard(number: choosesApps ? 3 : 2, title: "Open one of your apps", done: asked, waits: !canTry) {
@@ -92,12 +95,19 @@ struct ShareAutomationSteps: View {
                 if let askedAt {
                     detail("Last asked \(askedAt.formatted(.relative(presentation: .named)))")
                 }
-                detail("The shortcut comes with popular apps. If one of yours doesn't ask, add it there.")
-                Button("Open the shortcut") {
-                    openURL(Self.editor)
+                // Also before a try: Settings doesn't know whether the shortcut was added.
+                DisclosureGroup("If an app doesn't ask") {
+                    VStack(alignment: .leading, spacing: 16) {
+                        StepsList(steps: Self.addingSteps)
+                        Button("Open automations") {
+                            openURL(Self.automations)
+                        }
+                        .buttonStyle(SunButtonStyle(prominent: false, compact: true))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 12)
                 }
-                .buttonStyle(SunButtonStyle(prominent: false, compact: true))
-                .disabled(!canTry)
+                .font(.subheadline)
             }
         }
         .animation(.smooth, value: asked)
@@ -141,11 +151,18 @@ struct ShareAutomationSteps: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// In Shortcuts.
+    /// In Shortcuts, from the shortcut's link.
     private static let steps: [StepsList.Step] = [
         .init(icon: "hand.tap", words: "Tap **Set Up Shortcut**"),
         .init(icon: "switch.2", words: "Turn on **Automation**"),
         .init(icon: "plus", words: "Tap **Add Shortcut**"),
         .init(icon: "arrow.uturn.backward", words: "Reopen **Sunshine**")
+    ]
+    /// In Shortcuts, from its list of automations. The editor shows no apps at all right after one is added (iOS 27.2),
+    /// though they're all there, and trying to put that right can remove them.
+    private static let addingSteps: [StepsList.Step] = [
+        .init(icon: "switch.2", words: "**Start Sunshine** should be on"),
+        .init(icon: "plus", words: "To add an app, tap it, then **Edit** and the **+** after the last app"),
+        .init(icon: "arrow.uturn.backward", words: "Then go back, even if the list looks empty")
     ]
 }
