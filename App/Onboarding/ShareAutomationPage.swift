@@ -1,4 +1,5 @@
 import FamilyControls
+import ManagedSettings
 import SwiftUI
 
 /// Page 6 (Dec 23): the shortcut that asks to share when a monitored app opens, which is what lets the apps stay open
@@ -7,7 +8,7 @@ import SwiftUI
 /// ask before Begin.
 struct ShareAutomationPage: View {
     let nav: OnboardingNav
-    @State private var askedAt = ShareAutomationSteps.lastAsked
+    @State private var shown = ShareAutomationSteps.Shown()
 
     var body: some View {
         OnboardingPage(nav: nav, title: "Share automation", width: 680) {
@@ -15,9 +16,9 @@ struct ShareAutomationPage: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            ShareAutomationSteps(askedAt: $askedAt, choosesApps: false)
+            ShareAutomationSteps(shown: $shown, choosesApps: false)
         } footer: {
-            if askedAt != nil {
+            if shown.asks {
                 Button("Continue", action: nav.next)
                     .buttonStyle(SunButtonStyle())
             } else {
@@ -30,10 +31,11 @@ struct ShareAutomationPage: View {
 
 /// The steps, in onboarding and in Settings → Share automation, where the apps are chosen here too (`choosesApps`).
 /// On iOS 27 a shared shortcut brings its automation along, switched off. Its setup page could ask for that switch, but
-/// **Add Shortcut** sometimes does nothing there (docs/LEARNINGS.md), so the switch is a step of its own. The popular apps
+/// **Add Shortcut** sometimes does nothing there (docs/LEARNINGS.md), so the switch is a step of its own. Popular apps
 /// are in the shortcut (`scripts/start-sunshine-shortcut.py`), and any other is added there. Sunshine can't add the
-/// shortcut itself, nor see it: that it works shows once it has asked. The steps don't float over Shortcuts, as Safari
-/// setup's do over Settings: the window would lie on the very buttons to tap.
+/// shortcut itself, nor see it: that it's there shows once it runs, and which of the chosen apps it covers once each of
+/// them has been opened from its block screen (`CoveredApps`). The steps don't float over Shortcuts, as Safari setup's do
+/// over Settings: the window would lie on the very buttons to tap.
 struct ShareAutomationSteps: View {
     /// The ready-made shortcut's iCloud link (docs/PROJECT.md, "The ready-made shortcut").
     private static let shortcut = URL(string: "https://www.icloud.com/shortcuts/9ead8924314747da98eb279af6219e77")!
@@ -41,16 +43,20 @@ struct ShareAutomationSteps: View {
     /// which fails when the shortcut is there twice, as Shortcuts' own Replace leaves it.
     private static let automations = URL(string: "shortcuts://automations")!
 
-    /// When the shortcut last asked; nil until it has, and for ask first again once its automation is gone.
-    static var lastAsked: Date? {
-        AskFirst.isOn ? AskFirst.shortcutSeenAt : CaptureDefaults.shortcutAskedAt
+    /// What the shortcut has shown so far.
+    struct Shown: Equatable {
+        /// It has run as an app opened, so it's there and its automation is on.
+        let runs = CoveredApps.ranAt != nil
+        /// And it asks as soon as one of the chosen apps opens. The ones it does that for:
+        let asks = CoveredApps.ranAt != nil && CoveredApps.hasPairs
+        let apps = CoveredApps.tokens
     }
 
     @Environment(OnboardingFlow.self) private var flow
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    /// `lastAsked`, read every second.
-    @Binding var askedAt: Date?
+    /// Read every second.
+    @Binding var shown: Shown
     let choosesApps: Bool
 
     @State private var picking = false
@@ -61,10 +67,10 @@ struct ShareAutomationSteps: View {
 
     var body: some View {
         let hasApps = blocker.hasApps
-        let asked = askedAt != nil
+        let runs = shown.runs
         let opened = flow.shortcutOpened
         // The switch and the try. In Settings the shortcut may have been there for long, so they wait for the apps alone.
-        let canGoOn = hasApps && (asked || opened || choosesApps)
+        let canGoOn = hasApps && (runs || opened || choosesApps)
         let first = choosesApps ? 2 : 1
         VStack(spacing: 16) {
             if choosesApps {
@@ -78,8 +84,8 @@ struct ShareAutomationSteps: View {
                     .buttonStyle(SunButtonStyle(prominent: !hasApps, compact: true))
                 }
             }
-            StepCard(number: first, title: "Add the shortcut", done: asked, waits: !hasApps) {
-                if !asked {
+            StepCard(number: first, title: "Add the shortcut", done: runs, waits: !hasApps) {
+                if !runs {
                     StepsList(steps: Self.adding)
                         .font(.subheadline)
                 }
@@ -87,29 +93,31 @@ struct ShareAutomationSteps: View {
                     openURL(Self.shortcut)
                     flow.shortcutOpened = true
                 }
-                .buttonStyle(SunButtonStyle(prominent: hasApps && !asked && !opened, compact: asked))
+                .buttonStyle(SunButtonStyle(prominent: hasApps && !runs && !opened, compact: runs))
                 .disabled(!hasApps)
             }
-            StepCard(number: first + 1, title: "Turn on its automation", done: asked, waits: !canGoOn) {
-                if !asked {
+            StepCard(number: first + 1, title: "Turn on its automation", done: runs, waits: !canGoOn) {
+                if !runs {
                     StepsList(steps: Self.turningOn)
                         .font(.subheadline)
                 }
                 Button("Open automations") {
                     openURL(Self.automations)
                 }
-                .buttonStyle(SunButtonStyle(prominent: canGoOn && !asked && opened, compact: asked))
+                .buttonStyle(SunButtonStyle(prominent: canGoOn && !runs && opened, compact: runs))
                 .disabled(!canGoOn)
             }
-            StepCard(number: first + 2, title: "Open one of your apps", done: asked, waits: !canGoOn) {
+            StepCard(number: first + 2, title: "Open one of your apps", done: shown.asks, waits: !canGoOn) {
                 if !choosesApps {
                     apps
                 }
-                detail("Sunshine asks to share your screen, then takes you back. The first time, Shortcuts asks for permission before that: tap Always Allow.")
-                if let askedAt {
-                    detail("Last asked \(askedAt.formatted(.relative(presentation: .named)))")
+                StepsList(steps: Self.trying)
+                    .font(.subheadline)
+                detail("Each app does this once, the first time you open it without sharing. After that it has a ✓ here, and Sunshine asks as soon as it opens.")
+                if !blocker.selection.categoryTokens.isEmpty {
+                    detail("An app chosen with its whole category stays blocked until you share. Choose it by itself to change that.")
                 }
-                DisclosureGroup("If an app doesn't ask") {
+                DisclosureGroup("If an app gets no ✓") {
                     StepsList(steps: Self.addingAnApp)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 12)
@@ -117,24 +125,25 @@ struct ShareAutomationSteps: View {
                 .font(.subheadline)
             }
         }
-        .animation(.smooth, value: asked)
+        .animation(.smooth, value: shown)
         .animation(.smooth, value: hasApps)
-        .sensoryFeedback(.success, trigger: asked) { _, now in now }
+        .sensoryFeedback(.success, trigger: shown) { old, new in new.apps.count > old.apps.count || new.asks && !old.asks }
         .appsPicker(isPresented: $picking)
         .task {
             while !Task.isCancelled {
-                askedAt = Self.lastAsked
+                shown = Shown()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                askedAt = Self.lastAsked
+                shown = Shown()
             }
         }
     }
 
-    /// Icons and names, which only iOS knows. Not the websites: an automation can't cover them.
+    /// Icons and names, which only iOS knows, and a ✓ on those the shortcut asks for. Not the websites: an automation
+    /// can't cover them.
     private var apps: some View {
         LazyVGrid(
             columns: [GridItem(.adaptive(minimum: appWidth), alignment: .leading)],
@@ -142,7 +151,14 @@ struct ShareAutomationSteps: View {
             spacing: 10
         ) {
             ForEach(Array(blocker.selection.applicationTokens), id: \.self) { app in
-                Label(app)
+                HStack(spacing: 6) {
+                    Label(app)
+                    if shown.apps.contains(app) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Theme.ink, Theme.sage)
+                            .accessibilityLabel("Asks to share")
+                    }
+                }
             }
             ForEach(Array(blocker.selection.categoryTokens), id: \.self) { category in
                 Label(category)
@@ -168,11 +184,17 @@ struct ShareAutomationSteps: View {
         .init(icon: "switch.2", words: "Turn on the switch next to **Start Sunshine**"),
         .init(icon: "arrow.uturn.backward", words: "Reopen **Sunshine**")
     ]
+    /// From the Home Screen.
+    private static let trying: [StepsList.Step] = [
+        .init(icon: "hand.tap", words: "Open the app. If Shortcuts asks for permission, tap **Always Allow**"),
+        .init(icon: "sun.max", words: "Tap **Start** on the block screen, and share your screen"),
+        .init(icon: "arrow.uturn.backward", words: "Go back to the app")
+    ]
     /// From the same list. The editor shows no apps at all right after one is added (iOS 27.2), though they're all there,
     /// and trying to put that right can remove them.
     private static let addingAnApp: [StepsList.Step] = [
         .init(icon: "switch.2", words: "Open automations: **Start Sunshine** should be on"),
-        .init(icon: "plus", words: "To add an app, tap **Start Sunshine**, then **Edit** and the **+** after the last app"),
+        .init(icon: "plus", words: "It covers popular apps. To add yours, tap **Start Sunshine**, then **Edit** and the **+** after the last app"),
         .init(icon: "arrow.uturn.backward", words: "Then go back, even if the list looks empty")
     ]
 }

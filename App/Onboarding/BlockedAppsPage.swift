@@ -20,6 +20,9 @@ struct BlockedAppsPage: View {
                 Text("We recommend that you select any apps that could lead to a relapse. Be honest with yourself and your accountability partner and remember that purity is worth the inconvenience.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                Text("You should decide these with your accountability partner. They should know which apps are not being monitored.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)

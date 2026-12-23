@@ -1,5 +1,6 @@
 // Run by check.sh with the real ScreenTime/*.swift, activity monitor extension and AppBlocker on the pretend phone in
-// Phone.swift: when the monitored apps are blocked, and that they never stay open with nobody asked (`AskFirst`).
+// Phone.swift: when the monitored apps are blocked, that they never stay open with nobody asked (`AskFirst`), and how
+// Sunshine learns which of them the user's shortcut asks for (`CoveredApps`).
 import DeviceActivity
 import FamilyControls
 import Foundation
@@ -21,16 +22,21 @@ let logFile = FileManager.appGroupFolder!.appendingPathComponent("Logs/console.l
 func consoleLog() -> String { (try? String(contentsOf: logFile, encoding: .utf8)) ?? "" }
 
 let minute = 60
-let apps = [Phone.video, Phone.chat]
-var allBlocked: Bool { apps.allSatisfy(Phone.isBlocked) }
-var allOpen: Bool { !apps.contains(where: Phone.isBlocked) }
+var allBlocked: Bool { Phone.monitored.allSatisfy(Phone.isBlocked) }
+var allOpen: Bool { !Phone.monitored.contains(where: Phone.isBlocked) }
+/// Open, but for the apps the shortcut doesn't ask for and the one that iOS can't open by itself.
+var atRest: Bool { AskFirst.isResting && isOpen(Phone.video, Phone.chat) }
+/// Only these.
+func isOpen(_ apps: ApplicationToken...) -> Bool { Phone.monitored.allSatisfy { Phone.isBlocked($0) != apps.contains($0) } }
 
-/// A phone with two monitored apps, one of them through its category, and a website.
-func start(askFirst: Bool = true, at time: String = "2026-12-22T10:00:00Z") {
+/// A phone with four monitored apps, one of them through its category, and a website. `learned`: Sunshine has learned the
+/// two that the shortcut asks for and that can be open by themselves, and the block after the last share is on.
+func start(askFirst: Bool = true, learned: Bool = true, at time: String = "2026-12-22T10:00:00Z") {
     if Sunshine.killed { Sunshine.relaunch() }
     Phone.unlock()
     Phone.leave()
     Phone.automation = true
+    Phone.shortcut = Phone.ready
     Phone.shares = false
     Phone.wakesWhileLocked = true
     Phone.lateness = { 0 }
@@ -48,13 +54,33 @@ func start(askFirst: Bool = true, at time: String = "2026-12-22T10:00:00Z") {
     DeviceActivityCenter().stopMonitoring()
     Phone.turnOn(at: time)
     var selection = FamilyActivitySelection()
-    selection.applicationTokens = [Phone.video]
+    selection.applicationTokens = [Phone.video, Phone.chat, Phone.shop]
     selection.categoryTokens = [Phone.social]
     selection.webDomainTokens = [Phone.website]
     AppBlocker.shared.choose(selection)
     AskFirst.setOn(askFirst)
     group.set(15, forKey: "askFirstBlockMinutes") // what the cases below spell out
     AppBlocker.shared.apply(sharingActive: false)
+    if learned {
+        learn(Phone.video)
+        learn(Phone.chat)
+    }
+}
+
+/// Opened, Start on its block screen, shared, and back to it. Then the share ends.
+func learn(_ app: ApplicationToken) {
+    Phone.shares = true
+    Phone.openAndStart(app, then: app)
+    Phone.shares = false
+    Sunshine.endShare()
+    Phone.leave()
+}
+
+/// Skips a share if need be, and waits until the block after it is over.
+func waitForRest() {
+    if AskFirst.blockEndsAt == nil { Phone.open(Phone.video) }
+    Phone.leave()
+    Phone.wait(15 * minute + 2)
 }
 
 /// Asked once and skipped, then the 15 minutes are over.
@@ -62,7 +88,7 @@ func rest() {
     Phone.open(Phone.video)
     Phone.leave()
     Phone.wait(15 * minute + 2)
-    expect(AskFirst.isResting && allOpen, "15 minutes after a skipped share nothing is blocked")
+    expect(atRest, "15 minutes after a skipped share nothing is blocked")
 }
 
 // Off (Developer): blocked whenever there's no share, whatever the automation does.
@@ -77,19 +103,218 @@ expect(consoleLog().components(separatedBy: "ask-first").count == linesAbove, "o
 // A new phone: on, and blocked all day until the automation has run once.
 AppBlocker.shared.reset()
 expect(AskFirst.isOn && AskFirst.shortcutSeenAt == nil && Phone.nothingTimed, "nothing stored: on, and not asked yet")
-start()
+start(learned: false)
 Phone.wait(24 * 60 * minute)
 expect(allBlocked && Phone.websiteBlocked, "blocked until the automation has run")
 expect(AskFirst.blockEndsAt == nil, "with no end")
 
-// A skipped share: blocked for 15 minutes, then nothing is, but for the website.
+// It learns an app: no prompt over its block screen, then Start there, the share, and back to the app.
+Phone.shares = true
+Phone.open(Phone.video)
+expect(allBlocked && !Sunshine.sharing, "opened for the first time: its block screen, and no prompt")
+expect(CoveredApps.ranAt != nil && !CoveredApps.hasPairs, "the shortcut has shown that it runs, and no more")
+Phone.wait(3)
+Phone.start(then: Phone.video)
+expect(Sunshine.sharing && allOpen && CoveredApps.tokens == [Phone.video], "Start, shared, and back: learned")
+Sunshine.endShare()
+expect(allBlocked, "the share ended: blocked")
+Phone.leave()
+Phone.wait(15 * minute + 2)
+expect(AskFirst.isResting && isOpen(Phone.video), "and 15 minutes later that app isn't")
+Phone.open(Phone.video)
+expect(Sunshine.sharing, "opened again: asked at once")
+Sunshine.endShare()
+Phone.open(Phone.chat)
+expect(!Sunshine.sharing && allBlocked, "another app: its block screen")
+Phone.start(then: Phone.chat)
+expect(CoveredApps.tokens == [Phone.video, Phone.chat], "and learned the same way")
+
+// However that goes: Start before the shortcut has named the app, after another app, by way of the Home Screen, or after a
+// while in Sunshine.
+for (which, how, other) in [
+    ("Start at once", Phone.Start(isQuick: true), nil), ("Start at once after another app", Phone.Start(isQuick: true), Phone.news),
+    ("by way of the Home Screen", Phone.Start(onHome: 6), nil), ("20 minutes in Sunshine", Phone.Start(inSunshine: 20 * minute), Phone.news)
+] as [(String, Phone.Start, ApplicationToken?)] {
+    for shares in [true, false] {
+        start(learned: false)
+        Phone.shares = shares
+        if let other { Phone.open(other) }
+        Phone.openAndStart(Phone.video, then: Phone.video, how)
+        expect(CoveredApps.tokens == [Phone.video], "\(which) (shared \(shares)): learned")
+        expect(Phone.isBlocked(Phone.video) != shares, "\(which) (shared \(shares)): \(shares ? "open" : "blocked, as after a skipped share")")
+        Sunshine.endShare()
+        Phone.leave()
+        Phone.wait(15 * minute + 2)
+        expect(AskFirst.isResting && isOpen(Phone.video), "\(which) (shared \(shares)): and at rest")
+    }
+}
+
+// The shortcut finds no name behind a block screen: the second time does it.
+start(learned: false)
+Phone.shares = true
+Phone.openAndStart(Phone.video, then: Phone.video, Phone.Start(isNameless: true))
+expect(CoveredApps.tokens.isEmpty, "named once: not learned")
+Sunshine.endShare()
+Phone.wait(60 * minute)
+expect(allBlocked, "so blocked until the next share")
+Phone.openAndStart(Phone.chat, then: Phone.chat, Phone.Start(isNameless: true))
+Sunshine.endShare()
+Phone.openAndStart(Phone.video, then: Phone.video, Phone.Start(isNameless: true))
+expect(CoveredApps.tokens == [Phone.video], "named the second time, with another app in between: learned")
+
+// Not back to the app, or only later: nothing is learned.
+for how in [Phone.Start(), Phone.Start(onHome: 11)] {
+    start(learned: false)
+    Phone.shares = true
+    Phone.openAndStart(Phone.video, then: how.onHome > 0 ? Phone.video : nil, how)
+    Phone.wait(11)
+    Phone.open(Phone.video)
+    expect(Sunshine.sharing && CoveredApps.tokens.isEmpty, "not back within 10 s: not learned")
+}
+
+// An app the shortcut lacks stays blocked between shares, whatever was opened before and after it.
+start()
+Phone.shares = true
+for other in [nil, Phone.video, Phone.news] {
+    if let other { Phone.open(other) }
+    if Sunshine.sharing { Sunshine.endShare() }
+    Phone.openAndStart(Phone.shop, then: Phone.shop)
+    expect(Sunshine.sharing && allOpen, "an app the shortcut lacks: Start shares")
+    Phone.wait(other == Phone.video ? 2 : 11)
+    if let other { Phone.open(other) }
+    Sunshine.endShare()
+    expect(CoveredApps.tokens == [Phone.video, Phone.chat], "and nothing is learned")
+}
+Phone.leave()
+Phone.wait(15 * minute + 2)
+expect(atRest, "at rest it's still blocked")
+
+// The one coincidence that gets by: another app opened right before and right after, which the shortcut names both times.
+// The app is open with nobody asked, once, for a minute. Then Start on its block screen brings no name, and that settles it.
+start()
+Phone.shares = true
+Phone.open(Phone.news)
+Phone.openAndStart(Phone.shop, then: Phone.news)
+Sunshine.endShare()
+Phone.shares = false
+Phone.leave()
+Phone.wait(15 * minute + 2)
+expect(AskFirst.isResting && isOpen(Phone.video, Phone.chat, Phone.shop), "taken for the app opened before and after it: open")
+Phone.open(Phone.shop)
+Phone.wait(62)
+expect(allBlocked && AskFirst.shortcutSeenAt == nil && CoveredApps.ranAt == nil, "a minute of it: blocked")
+Phone.shares = true
+Phone.start(then: Phone.shop)
+Phone.wait(30)
+Sunshine.endShare()
+Phone.shares = false
+waitForRest()
+expect(atRest, "and from then on whenever there's no share")
+Phone.open(Phone.news)
+expect(AskFirst.isResting, "and nobody is asked for the other app")
+
+// An app chosen with its category: asked for at once, and blocked between shares.
+start()
+learn(Phone.forum)
+expect(CoveredApps.tokens == [Phone.video, Phone.chat], "a whole category: no app of it can be open by itself")
+waitForRest()
+expect(atRest, "so it's blocked at rest")
+Phone.shares = true
+Phone.open(Phone.forum)
+expect(Sunshine.sharing, "but asked for at once")
+
+// A phone that gives another token for the app than the picker did: the same.
+start(learned: false)
+Phone.shares = true
+Phone.openAndStart(Phone.video, then: Phone.video, Phone.Start(token: ApplicationToken(test: "video, another day")))
+Sunshine.endShare()
+Phone.wait(60 * minute)
+expect(allBlocked && CoveredApps.hasPairs && CoveredApps.tokens.isEmpty, "another token: blocked between shares")
+Phone.open(Phone.video)
+expect(Sunshine.sharing, "and asked for at once")
+
+// The user takes an app out of the shortcut: a minute of it, then it's blocked between shares, and the others aren't. Put
+// back, it's learned again. The same if it gets another name.
+for name in [nil, "Video Plus"] {
+    start()
+    waitForRest()
+    Phone.shortcut[Phone.video] = name
+    Phone.open(Phone.video)
+    Phone.wait(62)
+    expect(allBlocked && AskFirst.shortcutSeenAt == nil, "\(name ?? "out of the shortcut"): blocked after a minute")
+    Phone.shares = true
+    Phone.start(then: Phone.video)
+    Sunshine.endShare()
+    Phone.shares = false
+    if name == nil {
+        Phone.wait(60 * minute)
+        expect(allBlocked, "blocked until the shortcut asks for something")
+        Phone.open(Phone.chat)
+        Phone.leave()
+        Phone.wait(15 * minute + 2)
+        expect(AskFirst.isResting && isOpen(Phone.chat), "then only that app")
+        Phone.shortcut = Phone.ready
+        learn(Phone.video)
+    } else {
+        expect(!CoveredApps.tokens.contains(Phone.video), "under a new name: named once")
+        learn(Phone.video)
+    }
+    waitForRest()
+    expect(atRest, "\(name ?? "back in the shortcut"): learned again")
+}
+
+// Start pressed on the block screen of an app that Sunshine knows, after a skipped prompt, or before one: it stays known.
+start()
+Phone.open(Phone.video)
+Phone.wait(3 * minute)
+Phone.start(then: nil)
+expect(CoveredApps.tokens == [Phone.video, Phone.chat], "Start after a skipped prompt, and not back to the app: still known")
+Phone.openAndStart(Phone.chat, then: Phone.chat, Phone.Start(isQuick: true))
+expect(CoveredApps.tokens == [Phone.video, Phone.chat], "Start before the shortcut has asked, and back: still known")
+
+// Found missing, and there again during a share that was started in Sunshine: the block after it ends by itself.
+start()
+waitForRest()
+Phone.automation = false
+Phone.open(Phone.video)
+Phone.wait(62)
+expect(allBlocked && AskFirst.shortcutSeenAt == nil, "the automation is off: blocked")
+Phone.automation = true
+Sunshine.share()
+Phone.open(Phone.chat)
+Sunshine.endShare()
+Phone.leave()
+Phone.wait(15 * minute + 2)
+expect(atRest, "and on again: at rest after the share")
+
+// Other apps are chosen: the ones that stay are still known, and one taken out and put back isn't.
+start()
+learn(Phone.forum)
+let chosen = AppBlocker.shared.selection
+var fewer = chosen
+fewer.applicationTokens.remove(Phone.video)
+AppBlocker.shared.choose(fewer)
+expect(CoveredApps.tokens == [Phone.chat], "taken out: forgotten")
+AppBlocker.shared.choose(chosen)
+expect(CoveredApps.tokens == [Phone.chat], "put back: not known")
+Phone.shares = true
+Phone.open(Phone.forum)
+expect(Sunshine.sharing, "the same categories: that one still is")
+Sunshine.endShare()
+fewer.categoryTokens = []
+AppBlocker.shared.choose(fewer)
+Phone.open(Phone.forum)
+expect(!Sunshine.sharing, "its category taken out: not asked for")
+
+// A skipped share: blocked for 15 minutes, then only the website is, and the apps the shortcut doesn't ask for.
+start()
 Phone.open(Phone.video)
 expect(allBlocked, "a skipped share blocks")
 Phone.wait(14 * minute + 50)
 expect(allBlocked, "still blocked at 14:50")
 Phone.wait(12)
-expect(allOpen && AskFirst.isResting, "open at 15:02")
-expect(Phone.websiteBlocked, "a website picked by itself stays blocked: the automation can't cover it")
+expect(atRest, "open at 15:02")
+expect(Phone.websiteBlocked, "a website picked by itself stays blocked: the shortcut can't cover it")
 expect(Phone.isLive(AskFirst.watch), "and use is watched")
 Phone.leave()
 
@@ -103,7 +328,7 @@ for minutes in AskFirst.blockChoices {
     Phone.wait(minutes * minute - 10)
     expect(allBlocked, "\(minutes) min: blocked 10 s before the end")
     Phone.wait(12)
-    expect(allOpen && AskFirst.isResting, "\(minutes) min: open 2 s after it")
+    expect(atRest, "\(minutes) min: open 2 s after it")
 }
 AskFirst.blockMinutes = 7
 expect(AskFirst.blockMinutes == AskFirst.defaultBlockMinutes, "a length that isn't offered counts as the default")
@@ -115,7 +340,7 @@ start()
 AskFirst.blockMinutes = 5
 Phone.open(Phone.video)
 Phone.wait(5 * minute + 50)
-expect(allOpen && Phone.unasked == 50, "sat out: open, and used with nobody asked")
+expect(atRest && Phone.unasked == 50, "sat out: open, and used with nobody asked")
 Phone.wait(12)
 expect(allBlocked && AskFirst.shortcutSeenAt == nil, "until a minute of it")
 Phone.wait(24 * 60 * minute)
@@ -137,14 +362,14 @@ for (events, older) in [(Phone.ShortEvents.onTime, Phone.OlderUse.never), (.neve
     Phone.wait(25)
     expect(allBlocked, "left for 25 s: blocked \(which)")
     Phone.wait(67)
-    expect(allOpen && AskFirst.isResting, "left for 92 s: open \(which)")
+    expect(atRest, "left for 92 s: open \(which)")
     // The phone has shown that it counts, so the next block ends as soon.
     Phone.open(Phone.video)
     Phone.leave()
     Phone.wait(85)
     expect(allBlocked, "skipped again and left: blocked for 85 s \(which)")
     Phone.wait(7)
-    expect(allOpen && AskFirst.isResting, "and open after 92 \(which)")
+    expect(atRest, "and open after 92 \(which)")
 }
 
 // A shorter length is kept to, and the switch forgets what the phone has shown.
@@ -159,7 +384,7 @@ AskFirst.blockMinutes = 1
 Phone.open(Phone.video)
 Phone.leave()
 Phone.wait(62)
-expect(allOpen && AskFirst.isResting, "1 min chosen: open after 1 minute")
+expect(atRest, "1 min chosen: open after 1 minute")
 AskFirst.setOn(false)
 expect(!AskFirst.countsBlockScreen, "switched off: forgotten")
 
@@ -181,7 +406,7 @@ group.removeObject(forKey: "safariActiveUntil")
 Phone.leave()
 expect(allBlocked && !AskFirst.countsBlockScreen, "used in Safari during a block: the block's length is as chosen")
 Phone.wait(12)
-expect(allOpen && AskFirst.isResting, "and not longer")
+expect(atRest, "and not longer")
 
 // A minute of another app during a block is logged and changes nothing. At rest it isn't use of a monitored app.
 start()
@@ -194,9 +419,9 @@ expect(consoleLog().components(separatedBy: "block-any-use").count == anyUsesAbo
 Phone.wait(13 * minute + 48)
 expect(allBlocked && !AskFirst.countsBlockScreen, "and nothing more: blocked at 14:50")
 Phone.wait(12)
-expect(allOpen && AskFirst.isResting, "and open at 15:02")
+expect(atRest, "and open at 15:02")
 Phone.wait(60 * minute)
-expect(allOpen && AskFirst.isResting, "an hour of another app at rest: still at rest")
+expect(atRest, "an hour of another app at rest: still at rest")
 
 // Asked again and again, as when the shortcut opens the app after each skip: the windows of the blocks before, stopped
 // early, end too, one of them under the name that's in use again. That isn't the end of the block.
@@ -205,12 +430,12 @@ for _ in 1...3 { Phone.open(Phone.video) }
 Phone.wait(14 * minute + 50)
 expect(allBlocked, "asked three times: still blocked at 14:50")
 Phone.wait(12)
-expect(allOpen && AskFirst.isResting, "and open at 15:02")
+expect(atRest, "and open at 15:02")
 Phone.leave()
 
 // At rest for days, then asked: blocked from before the prompt, open with the share, and nothing left running.
 Phone.wait(26 * 60 * minute)
-expect(allOpen, "at rest the next day too")
+expect(atRest, "at rest the next day too")
 Phone.shares = true
 Phone.open(Phone.chat)
 expect(allOpen && Sunshine.sharing, "shared: open")
@@ -220,7 +445,7 @@ expect(allOpen, "open as long as the share lasts")
 Sunshine.endShare()
 expect(allBlocked, "the share ended: blocked")
 Phone.wait(15 * minute + 2)
-expect(allOpen && AskFirst.isResting, "and 15 minutes later nothing is")
+expect(atRest, "and 15 minutes later nothing is")
 
 // A lock ends the share: open while locked, blocked within 45 s of the unlock, then 15 minutes.
 start()
@@ -235,7 +460,7 @@ expect(allBlocked, "unlocked straight into the app: blocked")
 Phone.wait(14 * minute + 30)
 expect(allBlocked, "for 15 minutes")
 Phone.wait(40)
-expect(allOpen && AskFirst.isResting, "then nothing is")
+expect(atRest, "then nothing is")
 
 // Locked for up to a minute, within 25 s of the unlock; and at once if Sunshine is still running, as it is for the first
 // half minute.
@@ -261,7 +486,7 @@ for seconds in [1, 3, 9, 15, 28] {
     expect(allBlocked && !LockGrace.isActive, "unlocked: blocked at once")
     Phone.leave()
     Phone.wait(15 * minute + 2)
-    expect(allOpen && AskFirst.isResting, "for 15 minutes")
+    expect(atRest, "for 15 minutes")
 }
 
 // Listening through a lock, a look at the lock screen doesn't stop the audio, whenever it comes; the unlock after it
@@ -381,7 +606,7 @@ for wakes in [true, false] {
     Phone.wait(10 * minute)
     Phone.unlock()
     Phone.wait(5)
-    expect(allOpen && AskFirst.isResting, "2 minutes later it's over, locked or not (wakes \(wakes))")
+    expect(atRest, "2 minutes later it's over, locked or not (wakes \(wakes))")
 }
 
 // They run out seconds before the unlock, and iOS only says so then: the same (62 s late, field testing).
@@ -395,7 +620,7 @@ Phone.unlock()
 Phone.wait(2 * minute - 10)
 expect(allBlocked, "unlocked on the block screen 15 s after its time ran out: still blocked")
 Phone.wait(15)
-expect(allOpen && AskFirst.isResting, "for 2 minutes")
+expect(atRest, "for 2 minutes")
 
 // The automation is switched off: a minute of use nobody asked about, then blocked all day.
 start()
@@ -405,7 +630,7 @@ Phone.open(Phone.video)
 Phone.wait(30)
 Phone.open(Phone.chat)
 Phone.wait(28)
-expect(allOpen, "58 seconds of use at rest: open")
+expect(atRest, "58 seconds of use at rest: open")
 Phone.wait(3)
 expect(allBlocked && AskFirst.shortcutSeenAt == nil, "a minute of it: blocked")
 expect(consoleLog().contains("ask-first use-reached after="), "and logged")
@@ -415,29 +640,24 @@ Phone.automation = true
 Phone.open(Phone.video)
 Phone.leave()
 Phone.wait(15 * minute + 2)
-expect(allOpen && AskFirst.isResting, "until the automation runs again")
+expect(atRest, "until the automation runs again")
 
 // Blocked all day, the time on a block screen is counted too, and sets no end.
 for events in [Phone.ShortEvents.onTime, .never] {
-    for neverAsked in [true, false] {
-        start()
-        Phone.countsBlockScreen = true
-        Phone.shortEvents = events
-        if !neverAsked {
-            Phone.open(Phone.video)
-            Phone.leave()
-            Phone.wait(15 * minute + 2)
-        }
-        Phone.automation = false
-        Phone.open(Phone.video)
-        Phone.wait(neverAsked ? 62 : 124)
-        let which = "(short events \(events), \(neverAsked ? "never asked" : "the automation gone"))"
-        expect(allBlocked && AskFirst.shortcutSeenAt == nil, "blocked all day \(which)")
-        expect(AskFirst.countsBlockScreen && AskFirst.blockEndsAt == nil, "a minute on its block screen: counted, and no end \(which)")
-        Phone.leave()
-        Phone.wait(24 * 60 * minute)
-        expect(allBlocked && AskFirst.blockEndsAt == nil, "and still blocked a day later \(which)")
-    }
+    start()
+    Phone.countsBlockScreen = true
+    Phone.shortEvents = events
+    Phone.open(Phone.video)
+    Phone.leave()
+    Phone.wait(15 * minute + 2)
+    Phone.automation = false
+    Phone.open(Phone.video)
+    Phone.wait(124)
+    expect(allBlocked && AskFirst.shortcutSeenAt == nil, "the automation gone: blocked all day (short events \(events))")
+    expect(AskFirst.countsBlockScreen && AskFirst.blockEndsAt == nil, "a minute on its block screen: counted, and no end (short events \(events))")
+    Phone.leave()
+    Phone.wait(24 * 60 * minute)
+    expect(allBlocked && AskFirst.blockEndsAt == nil, "and still blocked a day later (short events \(events))")
 }
 
 // The event for 15 s of it blocks sooner if iOS sends one on time. Sent too soon, never sent or refused, the minute's does.
@@ -449,7 +669,7 @@ for (events, refused, seconds) in [(Phone.ShortEvents.onTime, false, 15), (.atOn
     Phone.automation = false
     Phone.open(Phone.video)
     Phone.wait(seconds - 2)
-    expect(allOpen, "short events \(events), refused \(refused): open for \(seconds - 2) s")
+    expect(atRest, "short events \(events), refused \(refused): open for \(seconds - 2) s")
     Phone.wait(3)
     expect(allBlocked && AskFirst.shortcutSeenAt == nil, "short events \(events), refused \(refused): blocked after \(seconds) s")
 }
@@ -461,7 +681,7 @@ Phone.shortEvents = .onTime
 Phone.countsOlderUse = .atArm
 rest()
 Phone.wait(60 * minute)
-expect(allOpen && AskFirst.isResting, "events for older use as the block ended: still at rest")
+expect(atRest, "events for older use as the block ended: still at rest")
 Phone.automation = false
 Phone.open(Phone.video)
 Phone.wait(16)
@@ -500,7 +720,7 @@ for events in Phone.ShortEvents.allCases {
     let before = consoleLog().components(separatedBy: "use-reached").count
     Phone.open(Phone.video)
     Phone.wait(10 * minute - 10)
-    expect(allOpen && Phone.isLive(AskFirst.watch), "used in Safari: watched on (short events \(events))")
+    expect(atRest && Phone.isLive(AskFirst.watch), "used in Safari: watched on (short events \(events))")
     let wakes = consoleLog().components(separatedBy: "use-reached").count - before
     expect(wakes <= 20, "and the extension isn't woken more than twice a minute (short events \(events): \(wakes) times)")
     group.removeObject(forKey: "safariActiveUntil")
@@ -528,7 +748,7 @@ expect(allOpen && !Phone.websiteBlocked && Phone.nothingTimed, "monitoring off: 
 AppBlocker.shared.setEnabled(true)
 expect(allBlocked, "monitoring on again: blocked")
 Phone.wait(15 * minute + 2)
-expect(allOpen && AskFirst.isResting, "for 15 minutes")
+expect(atRest, "for 15 minutes")
 var other = FamilyActivitySelection()
 other.applicationTokens = [Phone.chat]
 AppBlocker.shared.choose(other)
@@ -551,7 +771,7 @@ Phone.wait(4 * minute)
 expect(allBlocked, "killed while sharing: blocked")
 Phone.leave()
 Phone.wait(15 * minute + 60)
-expect(allOpen && AskFirst.isResting, "for 15 minutes")
+expect(atRest, "for 15 minutes")
 Sunshine.relaunch()
 
 // iOS refuses the watch: nothing would notice a missing automation, so the apps stay blocked until it takes one.
@@ -563,7 +783,7 @@ Phone.wait(60 * minute)
 expect(allBlocked && !AskFirst.isResting, "no watch, no rest")
 DeviceActivityCenter.refused = []
 Phone.wait(15 * minute + 2)
-expect(allOpen && AskFirst.isResting, "a watch, and rest")
+expect(atRest, "a watch, and rest")
 
 let refusedAbove = consoleLog().components(separatedBy: "arm-failed").count - 1
 
@@ -571,7 +791,7 @@ let refusedAbove = consoleLog().components(separatedBy: "arm-failed").count - 1
 Phone.forgetMonitors()
 DeviceActivityCenter().stopMonitoring()
 AppBlocker.shared.apply(sharingActive: false)
-expect(allOpen && Phone.isLive(AskFirst.watch), "at rest: watched again")
+expect(atRest && Phone.isLive(AskFirst.watch), "at rest: watched again")
 Phone.open(Phone.video)
 Phone.leave()
 Phone.forgetMonitors()
@@ -580,7 +800,7 @@ expect(allBlocked, "blocked: an end that never comes leaves it so")
 AppBlocker.shared.apply(sharingActive: false)
 expect(allBlocked, "and Sunshine opened an hour later doesn't open the apps")
 Phone.wait(2 * minute + 2)
-expect(allOpen && AskFirst.isResting, "but 2 minutes on they are")
+expect(atRest, "but 2 minutes on they are")
 
 // Developer's reset: as on a new phone.
 start()
@@ -599,13 +819,16 @@ Phone.leave()
 Phone.wait(24 * minute)
 expect(allBlocked, "23:50: blocked until 00:15")
 Phone.wait(3 * minute)
-expect(allOpen && AskFirst.isResting, "and not longer")
+expect(atRest, "and not longer")
 
-// The block screen's Start leaves its press for the app, once, and not for long.
-ShieldStart.press()
+// The block screen's Start leaves its press for the app, with the app it was pressed on, once, and not for long.
+ShieldStart.press(app: Data("app".utf8))
 Phone.wait(2)
-expect(ShieldStart.takePress() == 2000 && ShieldStart.takePress() == nil, "a press counts once")
-ShieldStart.press()
+let press = ShieldStart.takePress()
+expect(press?.ms == 2000 && press?.app == Data("app".utf8) && ShieldStart.takePress() == nil, "a press counts once")
+ShieldStart.press(app: nil)
+expect(ShieldStart.takePress().map { $0.app == nil } == true, "a website's has no app, nor the one before it")
+ShieldStart.press(app: nil)
 Phone.wait(20)
 expect(ShieldStart.takePress() == nil, "and not after 20 s")
 
@@ -652,17 +875,34 @@ for phone in 1...60 where failures == 0 {
         if Sunshine.sharing {
             expect(allOpen && !AskFirst.isResting && AskFirst.blockEndsAt == nil, "\(what): sharing, so ask first has nothing to do")
         } else if AskFirst.isResting {
-            expect(allOpen && Phone.isLive(AskFirst.watch), "\(what): at rest, open and watched")
-        } else if AskFirst.shortcutSeenAt != nil, !LockGrace.isActive, AppBlocker.shared.enabled {
-            expect(allBlocked && AskFirst.blockEndsAt != nil, "\(what): blocked, with an end")
+            let open = Set(Phone.monitored.filter { !Phone.isBlocked($0) })
+            expect(open == CoveredApps.tokens && Phone.isLive(AskFirst.watch), "\(what): at rest, the learned apps open and watched")
+        } else if !LockGrace.isActive {
+            let ends = AskFirst.shortcutSeenAt != nil && !CoveredApps.tokens.isEmpty
+            expect(allBlocked && (AskFirst.blockEndsAt != nil) == ends, "\(what): blocked, \(ends ? "with an" : "without") end")
         }
     }
     for _ in 0..<60 where failures == 0 {
-        let action = Int.random(in: 0..<18, using: &dice)
+        let action = Int.random(in: 0..<24, using: &dice)
         switch action {
-        case 0, 1: Phone.shares = true; if !Phone.locked { did.append("share"); Phone.open(apps.randomElement(using: &dice)!) }
-        case 2, 3, 4: Phone.shares = false; if !Phone.locked { did.append("skip"); Phone.open(apps.randomElement(using: &dice)!) }
-        case 5: Phone.automation = false; if !Phone.locked { did.append("open unasked"); Phone.open(apps.randomElement(using: &dice)!) }; Phone.automation = true
+        case 18...23:
+            guard !Phone.locked else { break }
+            Phone.shares = .random(using: &dice)
+            var app = [Phone.video, Phone.chat, Phone.shop, Phone.shop, Phone.forum].randomElement(using: &dice)!
+            let next = Bool.random(using: &dice) ? app : [Phone.video, Phone.news, Phone.shop, nil].randomElement(using: &dice)!
+            var how = Phone.Start()
+            how.isQuick = action == 18
+            how.isNameless = action == 19
+            how.inSunshine = [1, 4, 90].randomElement(using: &dice)!
+            how.onHome = [0, 0, 3, 12].randomElement(using: &dice)!
+            if action > 21 { Phone.open(Phone.news); did.append("open news"); Phone.wait(action == 22 ? 3 : 25) }
+            // Now and then the app isn't in the shortcut any more, or it's back.
+            if action == 20 { app = Phone.video; Phone.shortcut[app] = Phone.shortcut[app] == nil ? "Video" : nil }
+            did.append("Start on \(app), then \(next.map { "\($0)" } ?? "nothing"), \(how)")
+            Phone.openAndStart(app, then: next, how)
+        case 0, 1: Phone.shares = true; if !Phone.locked { did.append("share"); Phone.open(Phone.monitored.randomElement(using: &dice)!) }
+        case 2, 3, 4: Phone.shares = false; if !Phone.locked { did.append("skip"); Phone.open(Phone.monitored.randomElement(using: &dice)!) }
+        case 5: Phone.automation = false; if !Phone.locked { did.append("open unasked"); Phone.open(Phone.monitored.randomElement(using: &dice)!) }; Phone.automation = true
         case 6: did.append("leave"); Phone.leave()
         case 7, 8, 9: did.append("lock"); Phone.lock()
         case 10, 11, 12: did.append("unlock"); Phone.unlock()
@@ -672,14 +912,32 @@ for phone in 1...60 where failures == 0 {
         default:
             if Sunshine.killed { did.append("relaunch"); Sunshine.relaunch() } else if Sunshine.sharing { did.append("kill"); Sunshine.kill() }
         }
-        let seconds = [3, 20, 45, 100, 400, 1000, 3000].randomElement(using: &dice)!
+        var seconds = [3, 20, 45, 100, 400, 1000, 3000].randomElement(using: &dice)!
+        if Sunshine.sharing { seconds = min(seconds, 400) } // nothing else happens in a share, and it's slow
         did.append("\(seconds) s")
         Phone.wait(seconds)
     }
-    // And it always comes back to rest, whatever happened, once a share is skipped.
+    // Whatever happened: an app the shortcut has is asked for the third time it opens, at the latest. One that isn't asked
+    // for is blocked, or will be soon: still open after a lock, or taken for another app.
     if Sunshine.killed { Sunshine.relaunch() }
     Phone.unlock()
     if Sunshine.sharing { Sunshine.endShare() }
+    Phone.shortcut = Phone.ready
+    Phone.shares = true
+    for app in [Phone.video, Phone.chat] {
+        for opening in 1...3 {
+            Phone.open(app)
+            let asked = Sunshine.sharing
+            if !asked {
+                if !Phone.isBlocked(app) { Phone.wait(200) }
+                Phone.start(then: app)
+            }
+            expect(asked || opening < 3 && Sunshine.sharing, "phone \(phone): \(app) not asked for, opening \(opening)")
+            Sunshine.endShare()
+            if asked { break }
+        }
+    }
+    // And it always comes back to rest once a share is skipped.
     Phone.shares = false
     Phone.open(Phone.video)
     Phone.leave()
@@ -689,7 +947,8 @@ for phone in 1...60 where failures == 0 {
     let byMidnight = clock.hour == 23 && clock.minute! >= 45 || clock.hour == 0 && clock.minute! < 16
     expect(blockFor <= (byMidnight ? 31 : AskFirst.blockMinutes) * minute, "phone \(phone): \(blockFor) s")
     Phone.wait(blockFor + (punctual ? 2 : 5))
-    expect(AskFirst.isResting && allOpen, "phone \(phone): back at rest after a skipped share")
+    expect(AskFirst.isResting && !Phone.isBlocked(Phone.video) && !Phone.isBlocked(Phone.chat) && Phone.isBlocked(Phone.forum),
+           "phone \(phone): back at rest after a skipped share")
     Phone.everyStep = {}
 }
 let refusals = consoleLog().components(separatedBy: "arm-failed").count - 1

@@ -106,6 +106,7 @@ struct ScreenCaptureApp: App {
                         AppBlocker.shared.checkAccess()
                     }
                 } else if phase == .background {
+                    CoveredApps.leftSunshine()
                     // The swipe-back hint has done its job once the user is away.
                     manager.showSwipeBackHint = false
                     manager.appDidEnterBackground()
@@ -130,8 +131,9 @@ struct ScreenCaptureApp: App {
     /// `.active` pass shows the prompt.
     private static func takeShieldStart(auth: AuthSession) {
         // As the share link: before onboarding is done there's nothing to start.
-        guard auth.isSignedIn && auth.onboardingComplete, let ms = ShieldStart.takePress() else { return }
-        CaptureLog.line("shield-start opened ms=\(ms)")
+        guard auth.isSignedIn && auth.onboardingComplete, let press = ShieldStart.takePress() else { return }
+        CaptureLog.line("shield-start opened ms=\(press.ms)")
+        if let app = press.app { CoveredApps.pressed(app: app) }
         CaptureLaunch.backToPreviousApp = true
         CaptureLaunch.pendingShareConsent = true
     }

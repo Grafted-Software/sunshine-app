@@ -67,7 +67,7 @@ enum CaptureDefaults {
             CaptureDefaultsKeys.safariActiveUntil,
             CaptureDefaultsKeys.safariSeenSentAt, CaptureDefaultsKeys.safariEpisodes,
             CaptureDefaultsKeys.safariHolds, CaptureDefaultsKeys.safariReportedImages,
-            CaptureDefaultsKeys.shortcutAskedAt, CaptureDefaultsKeys.shortcutApps,
+            CaptureDefaultsKeys.shortcutAskedAt,
             CaptureDefaultsKeys.safariSetupStartedAt, CaptureDefaultsKeys.developerThresholds,
             CaptureDefaultsKeys.developerEpisodeWindow, CaptureDefaultsKeys.lastScoreLine,
             CaptureDefaultsKeys.developerStage2Mode, CaptureDefaultsKeys.developerStage2Model,
@@ -244,14 +244,6 @@ enum CaptureDefaults {
     static var shortcutAskedAt: Date? {
         get { defaults.object(forKey: CaptureDefaultsKeys.shortcutAskedAt) as? Date }
         set { defaults.set(newValue, forKey: CaptureDefaultsKeys.shortcutAskedAt) }
-    }
-
-    /// Whether the user monitors each app the ready-made shortcut has asked about, by the name Shortcuts hands over. It
-    /// covers popular apps, chosen in App Monitoring or not, and Sunshine can't tell which were, so it asks once
-    /// (`ShortcutQuestion`). Settings → Share automation changes the answers.
-    static var shortcutApps: [String: Bool] {
-        get { defaults.dictionary(forKey: CaptureDefaultsKeys.shortcutApps) as? [String: Bool] ?? [:] }
-        set { defaults.set(newValue, forKey: CaptureDefaultsKeys.shortcutApps) }
     }
 
     /// Last `safari_seen_at` the extension delivered (sent at most hourly).

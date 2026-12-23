@@ -15,11 +15,19 @@ enum Thread {
 enum Phone {
     static let video = ApplicationToken(test: "video")
     static let chat = ApplicationToken(test: "chat")
-    /// `chat` is in this category.
+    /// Monitored too, but the user's shortcut lacks it.
+    static let shop = ApplicationToken(test: "shop")
+    /// Monitored with its whole category.
+    static let forum = ApplicationToken(test: "forum")
     static let social = ActivityCategoryToken(test: "social")
     static let website = WebDomainToken(test: "website")
-    /// Not monitored.
+    /// Not monitored. The shortcut runs for the first.
+    static let news = ApplicationToken(test: "news")
     static let mail = ApplicationToken(test: "mail")
+    static let monitored = [video, chat, shop, forum]
+    /// The apps that run the user's shortcut, and what it calls them.
+    static let ready = [video: "Video", chat: "Chat", forum: "Forum", news: "News"]
+    static var shortcut = ready
 
     static private(set) var now = Foundation.Date(timeIntervalSince1970: 0)
     static private(set) var locked = false
@@ -107,7 +115,7 @@ enum Phone {
     static func isBlocked(_ app: ApplicationToken) -> Bool {
         let shield = ManagedSettingsStore(named: LockGrace.storeName).shield
         if shield.applications?.contains(app) == true { return true }
-        guard app == chat, case .specific(let categories, let except)? = shield.applicationCategories else { return false }
+        guard app == forum, case .specific(let categories, let except)? = shield.applicationCategories else { return false }
         return categories.contains(social) && !except.contains(app)
     }
 
@@ -117,10 +125,54 @@ enum Phone {
 
     // MARK: - The user
 
-    /// Opens an app: the automation runs first, blocked or not.
+    /// Opens an app, which runs the user's shortcut if it's one of its apps, blocked or not. After Start Sharing the
+    /// shortcut opens the app again, and that runs it once more.
     static func open(_ app: ApplicationToken) {
         front = app
-        if automation { Sunshine.startSharing(answer: shares) }
+        guard runsShortcut(app) else { return }
+        Sunshine.startSharing(answer: shares)
+        _ = runsShortcut(app)
+    }
+
+    /// Whether the shortcut goes on to Start Sharing.
+    private static func runsShortcut(_ app: ApplicationToken) -> Bool {
+        guard automation, let name = shortcut[app] else { return false }
+        let asks = CoveredApps.opened(name)
+        return asks && !Sunshine.sharing
+    }
+
+    /// Start on the block screen of the app in front, then the prompt, then another app or the same. How that can go:
+    struct Start {
+        /// The shortcut names the app only after Start.
+        var isQuick = false
+        /// The shortcut finds no name behind a block screen.
+        var isNameless = false
+        /// The token that iOS gives Sunshine, if it isn't the picker's.
+        var token: ApplicationToken?
+        /// Seconds in Sunshine, and on the Home Screen on the way back. With 0 there the shortcut names the app before
+        /// iOS says that Sunshine is off the screen, as in field testing.
+        var inSunshine = 3, onHome = 0
+    }
+    static func openAndStart(_ app: ApplicationToken, then next: ApplicationToken?, _ how: Start = Start()) {
+        if how.isQuick || how.isNameless { front = app } else { open(app) }
+        if how.isNameless, automation, shortcut[app] != nil { _ = CoveredApps.opened("") }
+        wait(1)
+        start(then: next, how)
+    }
+    static func start(then next: ApplicationToken?, _ how: Start = Start()) {
+        guard let app = front, isBlocked(app) else { return }
+        ShieldStart.press(app: app == forum ? Data() : try! JSONEncoder().encode(how.token ?? app))
+        front = nil
+        if let press = ShieldStart.takePress(), let pressed = press.app { CoveredApps.pressed(app: pressed) }
+        AppBlocker.shared.apply(sharingActive: false)
+        if how.isQuick { _ = runsShortcut(app) }
+        if shares { Sunshine.share() }
+        asked()
+        wait(how.inSunshine)
+        if how.onHome > 0 { CoveredApps.leftSunshine() }
+        wait(how.onHome)
+        if let next { open(next) }
+        CoveredApps.leftSunshine()
     }
 
     static func leave() { front = nil }
@@ -228,7 +280,7 @@ enum Phone {
     private static var callsEnds: Bool { !losesEnds && (!locked || wakesWhileLocked) }
 
     private static func screenTime(after seconds: Int) {
-        if inUse != nil, front != mail, !Sunshine.sharing { unasked += seconds }
+        if let inUse, monitored.contains(inUse), !Sunshine.sharing { unasked += seconds }
         let counted = counted
         var reached: [(DeviceActivityEvent.Name, DeviceActivityName)] = []
         for name in monitors.keys {
@@ -276,7 +328,7 @@ enum Phone {
     private static func counts(_ event: DeviceActivityEvent, _ app: ApplicationToken?) -> Bool {
         guard let app else { return false }
         if event.applications.isEmpty && event.categories.isEmpty && event.webDomains.isEmpty { return true }
-        return event.applications.contains(app) || app == chat && event.categories.contains(social)
+        return event.applications.contains(app) || app == forum && event.categories.contains(social)
     }
 }
 
@@ -330,8 +382,9 @@ enum Sunshine {
 
     static func heartbeat() {
         guard sharing, !killed else { return }
-        defaults.set(ISO8601DateFormatter().string(from: Phone.now), forKey: "lastHeartbeatAt")
+        defaults.set(formatter.string(from: Phone.now), forKey: "lastHeartbeatAt")
     }
+    private static let formatter = ISO8601DateFormatter()
 
     private static func set(_ state: String) { defaults.set(state, forKey: "broadcastState") }
 }

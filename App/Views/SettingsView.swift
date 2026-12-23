@@ -591,6 +591,10 @@ private struct AppBlockingCard: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Text("You should decide these with your accountability partner. They should know which apps are not being monitored.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             ChipRow(chip: chip) {
                 if blocker.approved {
                     Text(status)

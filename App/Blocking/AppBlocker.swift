@@ -106,6 +106,7 @@ final class AppBlocker {
     func choose(_ new: FamilyActivitySelection) {
         guard new != selection else { return }
         let previous = enabled ? count : nil
+        CoveredApps.chose(new, insteadOf: selection)
         selection = new
         ShareBackstop.disarm() // re-armed below with the new selection
         AskFirst.stopWatch() // and so is this
@@ -131,6 +132,7 @@ final class AppBlocker {
         defaults?.removeObject(forKey: CaptureDefaultsKeys.blockedApps)
         accessReported = false
         AskFirst.reset()
+        CoveredApps.reset()
         save(enabled: false)
     }
 

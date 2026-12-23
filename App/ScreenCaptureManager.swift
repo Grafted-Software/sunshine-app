@@ -47,8 +47,6 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
     private(set) var shortcutCover = false
     /// Which Start Sharing the cover belongs to, so an older one's timer leaves a newer one's cover.
     @ObservationIgnored private var shortcutCoverID = UUID()
-    /// The app `ShortcutQuestion` asks about, over the cover, before Start Sharing's first prompt for it.
-    private(set) var shortcutQuestion: String?
     /// When the share last started, to log how long Sunshine stayed in front after it.
     @ObservationIgnored private var shareStartedAt: Date?
     private(set) var lastHeartbeatAt: Date?
@@ -318,8 +316,6 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
 
     func applyStickyOnIfNeeded() {
         precondition(Thread.isMainThread, "Capture UI API must run on the main thread")
-        // Start Sharing asks about the app first, and opens the prompt itself after a yes.
-        guard shortcutQuestion == nil, newShortcutApp == nil else { return }
         if consumeLaunchIntents() {
             return
         }
@@ -923,9 +919,6 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
         let before = broadcastState.rawValue
         var outcome = "timeout"
         var sharedAfter: Int?
-        // With the shortcut there twice, the second Start Sharing waits for the same answer.
-        let newApp = newShortcutApp ?? shortcutQuestion
-        CaptureLaunch.shortcutApp = nil
         if isCapturing {
             outcome = "already"
         } else if CaptureDefaults.serverConfig == nil || Keychain.token() == nil || !CaptureDefaults.onboardingComplete {
@@ -933,33 +926,16 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
             outcome = "not-ready"
             askFirstCheckIn(from: "start-sharing", canAsk: false)
         } else {
-            shortcutCover = true
-            let cover = UUID()
-            shortcutCoverID = cover
-            defer { endShortcutCover(cover) }
-            var firstStep = 0
-            if let newApp {
-                firstStep = await askIfMonitored(newApp)
-                let monitored = CaptureDefaults.shortcutApps[newApp]
-                CaptureLog.line(
-                    "shortcut-question \(monitored.map { $0 ? "yes" : "no" } ?? "unanswered") ms=\(Int(Date().timeIntervalSince(started) * 1000))"
-                )
-                // Back to the app: nothing was skipped, so nothing is blocked.
-                if monitored == false { return false }
-                if monitored == nil, broadcastState != .starting, !isCapturing {
-                    // Left, or no answer in time: as a skipped share.
-                    askFirstCheckIn(from: "start-sharing")
-                    CaptureLaunch.shareSkippedAt = Date()
-                    return false
-                }
-            }
             askFirstCheckIn(from: "start-sharing")
             CaptureDefaults.shortcutAskedAt = started
             CaptureLaunch.backToPreviousApp = true
             CaptureLaunch.pendingShareConsent = true
+            shortcutCover = true
+            let cover = UUID()
+            shortcutCoverID = cover
             var asked = false
             var cameForward = false
-            for step in firstStep..<Self.shortcutWaitSteps {
+            for step in 0..<Self.shortcutWaitSteps {
                 if isCapturing {
                     outcome = "sharing"
                     break
@@ -997,6 +973,17 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
                     try? await Task.sleep(nanoseconds: Self.shortcutStepNanoseconds)
                 }
             }
+            // The shortcut opens the app it came from next. If nothing has taken
+            // Sunshine to the background 2 s on, no Open App followed: the hint.
+            // After a skipped share, Home 1 s on.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (isCapturing ? 2 : 1)) { [weak self] in
+                guard let self, self.shortcutCover, self.shortcutCoverID == cover else { return }
+                self.shortcutCover = false
+                if self.isCapturing, UIApplication.shared.applicationState == .active {
+                    self.showSwipeBackHint = true
+                    CaptureLog.line("shortcut-start-sharing stayed")
+                }
+            }
         }
         if !isCapturing {
             CaptureLaunch.shareSkippedAt = Date()
@@ -1007,52 +994,6 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
                 + (sharedAfter.map { " shared-ms=\($0)" } ?? "")
         )
         return isCapturing
-    }
-
-    /// The shortcut opens the app it came from next. If nothing has taken
-    /// Sunshine to the background 2 s on, no Open App followed: the hint.
-    /// After a skipped share, Home 1 s on.
-    private func endShortcutCover(_ cover: UUID) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + (isCapturing ? 2 : 1)) { [weak self] in
-            guard let self, self.shortcutCover, self.shortcutCoverID == cover else { return }
-            self.shortcutCover = false
-            if self.isCapturing, UIApplication.shared.applicationState == .active {
-                self.showSwipeBackHint = true
-                CaptureLog.line("shortcut-start-sharing stayed")
-            }
-        }
-    }
-
-    /// The app the ready-made shortcut has just run for, until the user has said whether they monitor it.
-    private var newShortcutApp: String? {
-        CaptureLaunch.shortcutApp.flatMap { CaptureDefaults.shortcutApps[$0] == nil ? $0 : nil }
-    }
-
-    /// The ready-made shortcut runs for popular apps, and Screen Time never tells Sunshine
-    /// which of them were chosen in App Monitoring. So it asks, once for each (Dec 23,
-    /// `ShortcutQuestion`), and again next time when there was no answer. Returns how
-    /// many of `shortcutWaitSteps` it took.
-    @MainActor
-    private func askIfMonitored(_ app: String) async -> Int {
-        shortcutQuestion = app
-        defer { shortcutQuestion = nil }
-        var cameForward = false
-        for step in 0..<Self.shortcutWaitSteps {
-            // Answered, or a prompt that was on its way is up.
-            if shortcutQuestion == nil || broadcastState == .starting || isCapturing { return step }
-            let inFront = UIApplication.shared.applicationState != .background
-            if !inFront && (cameForward || step >= Self.shortcutForwardSteps) { return step }
-            cameForward = cameForward || inFront
-            try? await Task.sleep(nanoseconds: Self.shortcutStepNanoseconds)
-        }
-        return Self.shortcutWaitSteps
-    }
-
-    /// Yes and No on `ShortcutQuestion`.
-    func answerShortcutQuestion(monitored: Bool) {
-        guard let app = shortcutQuestion else { return }
-        CaptureDefaults.shortcutApps[app] = monitored
-        shortcutQuestion = nil
     }
 
     /// Ask first (`AskFirst`): a shortcut's action ran with no share on.

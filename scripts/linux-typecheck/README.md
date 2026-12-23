@@ -26,10 +26,9 @@ when all are clean:
    and `Core`). So a use of an app-only type from `Core/` or the handler fails here.
 2. **`Stage2Classifier` and screen share's scoring:** `App/Capture/FrameScorer.swift` (Dec 7: `detect`, `deciding`,
    `runStage2`, `stage2Crops`, `overrule`, `neutralRule` and the rest, moved out of the iOS manager so the Mac client
-   shares them), compiled whole, plus the Start Sharing shortcut's `shortcutStartSharing` with its question
-   (`askIfMonitored`), `askFirstCheckIn` and `appDidEnterBackground`, lifted out of `App/ScreenCaptureManager.swift` by
-   `extract.py` (the class itself needs UIKit, ScreenCaptureKit and Objective-C selectors; `LIFT` in `check.sh` has the
-   whole list), with `Shared/CaptureLaunch.swift`, `ScreenTime/`, `AppBlocker`, a
+   shares them), compiled whole, plus the Start Sharing shortcut's `shortcutStartSharing`, `askFirstCheckIn` and
+   `appDidEnterBackground`, lifted out of `App/ScreenCaptureManager.swift` by `extract.py` (the class itself needs UIKit,
+   ScreenCaptureKit and Objective-C selectors), with `Shared/CaptureLaunch.swift`, `ScreenTime/`, `AppBlocker`, a
    `UIApplication` stub, Core, the handler and `App/Detection/Stage2Classifier.swift`. `screen-members.swift` declares
    what the lifted members use from the rest of the class. An error names a line in
    `.superpowers/sdd/typecheck/Lifted.swift` or in `FrameScorer.swift`; the `// MARK:` line above each lifted member

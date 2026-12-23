@@ -4,16 +4,18 @@ import ManagedSettings
 
 /// Ask first, block if skipped (Dec 22, 2026; for everyone since Dec 23, Developer can
 /// switch it off). Blocking the monitored apps all day is what hides them from Spotlight
-/// and silences their notifications. With this on nothing is blocked at rest: the user's
-/// Shortcuts automation runs Start Sharing when a monitored app opens, and the apps are
-/// blocked for `blockMinutes` once a share is skipped or ends, or until the user has left
-/// the block screen, if the phone can tell (`countsBlockScreen`).
+/// and silences their notifications. With this on, the apps that the user's Shortcuts
+/// automation asks for (`CoveredApps`) aren't blocked at rest: it runs Start Sharing when
+/// one opens, and all of them are blocked for `blockMinutes` once a share is skipped or
+/// ends, or until the user has left the block screen, if the phone can tell
+/// (`countsBlockScreen`).
 ///
 /// That's safe only while the automation runs, and nothing says when it's switched
-/// off. So the apps stay blocked all day until Start Sharing has run on this phone
-/// (`checkIn`), so nothing changes for whoever has no automation, and again once Screen
-/// Time counts up to `watchSeconds` of their use at rest, which means nobody was asked
-/// (`useReached`). Fails closed: blocked unless `resting`.
+/// off. So the apps stay blocked all day until it has asked on this phone (`checkIn`), so
+/// nothing changes for whoever has no automation, and again once Screen Time counts up to
+/// `watchSeconds` of their use at rest, which means nobody was asked (`useReached`). An
+/// app it doesn't cover is blocked whenever there's no share. Fails closed: blocked
+/// unless `resting`.
 ///
 /// Compiled into the app and the activity monitor extension, as `LockGrace` is, which
 /// sets the shields and says here what it set (`shieldsSet`). State is in the App Group.
@@ -99,8 +101,8 @@ enum AskFirst {
         set { defaults?.set(newValue, forKey: Keys.resting) }
     }
 
-    /// Nothing is blocked: the automation asks when a monitored app opens.
-    static var isResting: Bool { isOn && resting && shortcutSeenAt != nil }
+    /// The covered apps are open: the automation asks when one of them opens.
+    static var isResting: Bool { isOn && resting && shortcutSeenAt != nil && !CoveredApps.tokens.isEmpty }
 
     /// The block's time ran out while the phone was locked, so it comes back once, for
     /// `blockAfterUnlockSeconds` after the unlock (`blockEnded`).
@@ -157,11 +159,12 @@ enum AskFirst {
         }
     }
 
-    /// Start Sharing or Check Monitoring ran with no share on, so the automation works on
-    /// this phone. The block starts here, before the prompt, so however the prompt is
-    /// skipped (cancelled, left, Sunshine killed) the apps are blocked. `canAsk` false:
-    /// signed out, so nothing will ask, and they're blocked all day. The caller applies
-    /// the shields next. Returns what was going on until now, for the log; nil when off.
+    /// Start Sharing or Check Monitoring ran with no share on, or the shortcut has just
+    /// shown that it covers an app (`CoveredApps`), so the automation works on this phone.
+    /// The block starts here, before the prompt, so however the prompt is skipped
+    /// (cancelled, left, Sunshine killed) the apps are blocked. `canAsk` false: signed out,
+    /// so nothing will ask, and they're blocked all day. The caller applies the shields
+    /// next. Returns what was going on until now, for the log; nil when off.
     static func checkIn(canAsk: Bool) -> String? {
         guard isOn else { return nil }
         let before = isResting ? "rest" : LockGrace.isActive ? "locked-open" : shortcutSeenAt != nil ? "blocked" : "all-day"
@@ -182,8 +185,8 @@ enum AskFirst {
         } else if isResting {
             startWatch()
         } else if up {
-            // Blocked all day, only the automation ends it.
-            if shortcutSeenAt == nil { stopBlockEnd() } else { startBlockEnd() }
+            // Blocked all day, only the automation ends it. The same with no app it covers.
+            if shortcutSeenAt == nil || CoveredApps.tokens.isEmpty { stopBlockEnd() } else { startBlockEnd() }
             startWatch() // of the time on a block screen (`useReached`)
         } else {
             stopBlockEnd() // open while locked
@@ -198,8 +201,8 @@ enum AskFirst {
         stopWatch()
     }
 
-    /// The extension's own changes.
-    private static func applyShields() {
+    /// Without `AppBlocker`: the extension's own changes, and `CoveredApps`'.
+    static func applyShields() {
         LockGrace.applyShields(
             to: ManagedSettingsStore(named: LockGrace.storeName),
             selection: LockGrace.blockedSelection,
@@ -283,14 +286,13 @@ enum AskFirst {
 
     // MARK: - The watch
 
-    /// Watches the use of the chosen apps, every day until stopped, on the schedule of
+    /// Watches the use of the covered apps, every day until stopped, on the schedule of
     /// the share's and the lock grace's backstops, whose event comes (`LockGrace.armBackstop`).
     /// Each event comes once per start.
     @discardableResult
     private static func startWatch() -> Bool {
-        let selection = LockGrace.blockedSelection
-        // Only websites chosen: they stay blocked, and an event with no app counts everything.
-        guard !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty else { return true }
+        let apps = CoveredApps.tokens
+        guard !apps.isEmpty else { return true } // nothing opens, and an event with no app counts everything
         let center = DeviceActivityCenter()
         if watchArmedAt != nil, center.activities.contains(watch) { return true }
         let schedule = DeviceActivitySchedule(
@@ -304,8 +306,7 @@ enum AskFirst {
             for name in names {
                 let seconds = name == shortWatchEvent ? shortWatchSeconds : watchSeconds
                 events[name] = DeviceActivityEvent(
-                    applications: name == anyWatchEvent ? [] : selection.applicationTokens,
-                    categories: name == anyWatchEvent ? [] : selection.categoryTokens,
+                    applications: name == anyWatchEvent ? [] : apps,
                     threshold: DateComponents(minute: seconds / 60, second: seconds % 60),
                     includesPastActivity: false
                 )
@@ -338,8 +339,8 @@ enum AskFirst {
 
     /// The extension: the apps were used for `watchSeconds` (or `shortWatchSeconds`).
     ///
-    /// At rest nobody was asked, so the automation is switched off or doesn't cover one of
-    /// them: blocked all day until it runs again.
+    /// At rest nobody was asked, so the automation is switched off or no longer covers one
+    /// of them: blocked all day until it runs again.
     ///
     /// During a block an app can only be in front behind its block screen, so somebody is
     /// still there and the block goes on, or the app would open with nobody asked. Once
@@ -400,6 +401,7 @@ enum AskFirst {
         stopWatch()
         resting = false
         shortcutSeenAt = nil
+        CoveredApps.ranAt = nil
         applyShields()
         log("\(about) blocked-all-day")
     }

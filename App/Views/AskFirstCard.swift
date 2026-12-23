@@ -12,7 +12,7 @@ struct AskFirstCard: View {
 
     var body: some View {
         DevCard(title: "Fewer steps to share", systemImage: "hand.tap") {
-            DevSetting(note: "Your automation's Start Sharing asks when a monitored app opens, and the apps are blocked only after a skipped or ended share. They stay blocked all day until Start Sharing has run once, and again after a minute or less of use it didn't ask about. Default: on.") {
+            DevSetting(note: "The apps with a ✓ in Share automation are blocked only after a skipped or ended share, as the shortcut asks when one opens. The others are blocked whenever you don't share, and so are all of them after a minute or less of use it didn't ask about, until it asks again. Default: on.") {
                 Toggle("Ask first, block if skipped", isOn: $askFirst)
                     .tint(Theme.sage)
             }
@@ -53,7 +53,7 @@ struct AskFirstCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 DevReadout(title: "Monitored apps", text: Self.stateText)
                 DevReadout(
-                    title: "Start Sharing last asked",
+                    title: "The shortcut last asked",
                     text: AskFirst.shortcutSeenAt?.formatted(date: .abbreviated, time: .standard) ?? "not yet"
                 )
                 DevReadout(title: "Time on a block screen", text: AskFirst.countsBlockScreen ? "counted" : "not counted yet")
@@ -64,11 +64,11 @@ struct AskFirstCard: View {
 
     private static var stateText: String {
         if LockGrace.sharing { return "open, sharing" }
-        if AskFirst.isResting { return "open" }
+        if AskFirst.isResting { return "open, \(CoveredApps.tokens.count) of \(AppBlocker.shared.count)" }
         if LockGrace.isActive { return "open while locked" }
         if let end = AskFirst.blockEndsAt {
             return "blocked until \(end.formatted(date: .omitted, time: .shortened))"
         }
-        return AskFirst.shortcutSeenAt == nil ? "blocked until Start Sharing asks" : "blocked"
+        return AskFirst.shortcutSeenAt == nil ? "blocked until the shortcut asks" : "blocked"
     }
 }
