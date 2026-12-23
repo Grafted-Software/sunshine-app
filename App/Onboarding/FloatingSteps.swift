@@ -5,7 +5,7 @@ import UIKit
 
 /// Safari setup's steps in a Picture in Picture window, over Settings while the user follows them (Dec 23, the owner's
 /// idea). October's first one (1.4.0) drew them into a sample-buffer layer and never showed on an iPhone. This one is
-/// the plain way: a short movie of the steps (`SafariStepsCard`) in a player on the page, and a controller made only once
+/// the plain way: a short movie of the steps (`StepsCard`) in a player on the page, and a controller made only once
 /// that player shows its first picture. Settings opens with or without the window; the log says how it went
 /// (`safari-steps`).
 @MainActor @Observable
@@ -17,7 +17,8 @@ final class FloatingSteps: NSObject {
     let view = PlayerView()
 
     @ObservationIgnored private let player = AVPlayer()
-    @ObservationIgnored private var movie: URL?
+    @ObservationIgnored private var movies: [URL] = []
+    @ObservationIgnored private var shown = 0
     @ObservationIgnored private var controller: AVPictureInPictureController?
     @ObservationIgnored private var phase = Phase.closed
     @ObservationIgnored private var isPreparing = false
@@ -28,26 +29,34 @@ final class FloatingSteps: NSObject {
 
     // MARK: The page
 
-    /// Makes the steps' movie and then the controller, so all is ready before Open Settings. Runs again when the steps or
-    /// their colors change.
-    func prepare(byHand: Bool, dark: Bool) async {
+    /// Makes a movie of each card and then the controller, so all is ready before Open Settings. The first card shows.
+    /// Runs again when the colors change.
+    func prepare(_ cards: [StepsCard], dark: Bool) async {
         isPreparing = true
         defer { isPreparing = false }
         let appeared = ContinuousClock.now
         // The page slides in first: drawing the steps would hold it up.
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
+        var made: [URL] = []
         do {
-            let made = try await Self.movie(of: SafariStepsCard(byHand: byHand), dark: dark)
-            guard !Task.isCancelled else {
-                try? FileManager.default.removeItem(at: made)
-                return
+            for card in cards {
+                made.append(try await Self.movie(of: card, dark: dark))
             }
-            show(made)
         } catch {
             CaptureLog.line("safari-steps no-movie \(error)")
+        }
+        guard made.count == cards.count, !Task.isCancelled else {
+            Self.remove(made)
             return
         }
+        Self.remove(movies)
+        movies = made
+        player.isMuted = true
+        player.allowsExternalPlayback = false
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        view.playerLayer.player = player
+        show(0)
         guard controller == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
         openSession()
         let began = ContinuousClock.now
@@ -63,13 +72,26 @@ final class FloatingSteps: NSObject {
         CaptureLog.line("safari-steps ready=\(controller == nil ? 0 : 1) after=\(appeared.duration(to: .now))")
     }
 
+    /// One of the cards, in the window too while it's up.
+    func show(_ card: Int) {
+        guard movies.indices.contains(card) else { return }
+        shown = card
+        player.replaceCurrentItem(with: AVPlayerItem(url: movies[card]))
+        if isUp {
+            player.play()
+        }
+    }
+
     /// The page is gone.
     func close() {
         controller?.stopPictureInPicture()
         controller = nil
         phase = .closed
         isUp = false
-        show(nil)
+        player.replaceCurrentItem(with: nil)
+        view.playerLayer.player = nil
+        Self.remove(movies)
+        movies = []
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         try? session.setCategory(.soloAmbient)
@@ -117,20 +139,17 @@ final class FloatingSteps: NSObject {
         phase = .closed
         player.pause()
         isUp = false
+        if shown != 0 {
+            show(0)
+        }
     }
 
     // MARK: The movie
 
-    private func show(_ next: URL?) {
-        player.isMuted = true
-        player.allowsExternalPlayback = false
-        player.preventsDisplaySleepDuringVideoPlayback = false
-        player.replaceCurrentItem(with: next.map(AVPlayerItem.init(url:)))
-        view.playerLayer.player = next == nil ? nil : player
-        if let movie {
+    private static func remove(_ movies: [URL]) {
+        for movie in movies {
             try? FileManager.default.removeItem(at: movie)
         }
-        movie = next
     }
 
     /// Picture in Picture needs a playback session, though nothing here makes a sound. Someone's music plays on.
@@ -145,7 +164,7 @@ final class FloatingSteps: NSObject {
     }
 
     /// The card as a movie: one picture, held for ten minutes.
-    private static func movie(of card: SafariStepsCard, dark: Bool) async throws -> URL {
+    private static func movie(of card: StepsCard, dark: Bool) async throws -> URL {
         let renderer = ImageRenderer(content: card.environment(\.colorScheme, dark ? .dark : .light))
         renderer.scale = 4 // the window can be pinched to nearly the phone's width
         renderer.isOpaque = true
@@ -239,25 +258,16 @@ final class PlayerView: UIView {
     }
 }
 
-/// The steps as the window shows them: it's about 230 points wide on an iPhone, so few words, one line each.
-struct SafariStepsCard: View {
-    /// Settings opened on Sunshine's own page, so the list of extensions is still to be found.
-    let byHand: Bool
-
-    private var steps: [(icon: String, words: LocalizedStringKey)] {
-        let switches: [(icon: String, words: LocalizedStringKey)] = [
-            ("sun.max.fill", "Tap **Sunshine**"),
-            ("switch.2", "Turn on **Allow Extension**"),
-            ("hand.raised.fill", "Turn on **Private Browsing**"),
-            ("globe", "**All Websites** → **Allow**")
-        ]
-        return byHand
-            ? [("safari.fill", "Apps → Safari → **Extensions**")] + switches
-            : switches + [("arrow.uturn.backward", "Go back to **Sunshine**")]
+/// Steps as the window shows them: it's about 230 points wide on an iPhone, so few words, one line each.
+struct StepsCard: View {
+    struct Step {
+        let icon: String
+        let words: LocalizedStringKey
     }
 
+    let steps: [Step]
+
     var body: some View {
-        let steps = steps
         VStack(alignment: .leading, spacing: 10) {
             ForEach(steps.indices, id: \.self) { index in
                 HStack(spacing: 12) {
@@ -284,7 +294,7 @@ struct SafariStepsCard: View {
             }
         }
         .padding(.horizontal, 18)
-        .frame(width: 300, height: 244, alignment: .leading)
+        .frame(width: 300, height: CGFloat(steps.count) * 44 + 24, alignment: .leading)
         .background(Theme.card)
     }
 }

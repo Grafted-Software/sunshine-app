@@ -14,9 +14,9 @@ private window more than it needs.
   moves on the page as they leave it. The extension says itself whether it may run in Private tabs
   (`isAllowedIncognitoAccess`). The Mac has the same two steps, with Safari's Extensions settings. The rules are
   `Core/Capture/SafariSetup.swift`, with tests. The page needs the server's `/safari-check?v=2` (live Dec 23); on an older
-  self-hosted server the old page shows, and the check in Sunshine works all the same. Files:
-  `App/Onboarding/SafariSetupPage.swift`, `mac/Sources/Views/SafariViews.swift`, `Safari/SafariWebExtensionHandler.swift`,
-  `Safari/Resources/`.
+  self-hosted server the old page shows, and the check in Sunshine works all the same. For Sunshine's own server it opens
+  on freesunshine.app, the address the apps show (`ServerConfig.pagesURL`). Files: `App/Onboarding/SafariSetupPage.swift`,
+  `mac/Sources/Views/SafariViews.swift`, `Safari/SafariWebExtensionHandler.swift`, `Safari/Resources/`.
 - **A film shows the switches, and the steps float over Settings while the user follows them** (iPhone and iPad). The
   film (12 s, looping, no sound, light and dark) is the real Settings app, with every other extension's row left blank.
   Open Settings puts the steps in a Picture in Picture window, which goes away on the way back. October's floating guide
@@ -27,6 +27,9 @@ private window more than it needs.
 - **Open Settings can stop on the list of extensions** instead of Sunshine's own page there (field testing; FB21458882),
   so the film and the steps start with "Tap Sunshine". It can also throw with Settings open, which no longer counts as
   Settings not opening.
+- **iOS opens Safari's extensions for an app twice a minute and refuses the third** (field testing). Then Open Settings
+  goes to Sunshine's own page in Settings, and the floating steps start from there. The next tap tries Safari's extensions
+  again.
 - **Permissions: one Continue asks for both** (Screen Time, then notifications) and goes on, whatever was chosen. Each had
   its own button above the page's.
 - **Nothing asks for Sensitive Content Warning any more** (onboarding's third permission and a card in Settings). Root

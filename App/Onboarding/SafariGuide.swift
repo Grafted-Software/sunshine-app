@@ -10,7 +10,6 @@ struct SafariGuide: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     let floating: FloatingSteps
-    let byHand: Bool
     @State private var part = 0
 
     /// The film's parts: the second each starts at, and its words.
@@ -55,13 +54,29 @@ struct SafariGuide: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("In Safari's settings, tap Sunshine. Turn on Allow Extension and Allow in Private Browsing. Tap All Websites, then Allow.")
-        .task(id: [byHand, dark]) {
-            await floating.prepare(byHand: byHand, dark: dark)
+        .task(id: dark) {
+            await floating.prepare([.safari, .safariByHand], dark: dark)
         }
         .onDisappear {
             floating.close()
         }
     }
+}
+
+extension StepsCard {
+    /// From Safari's list of extensions, where Open Settings leads.
+    static let safari = StepsCard(steps: [
+        Step(icon: "sun.max.fill", words: "Tap **Sunshine**"),
+        Step(icon: "switch.2", words: "Turn on **Allow Extension**"),
+        Step(icon: "switch.2", words: "Turn on **Private Browsing**"),
+        Step(icon: "globe", words: "**All Websites** → **Allow**"),
+        Step(icon: "arrow.uturn.backward", words: "Reopen **Sunshine**")
+    ])
+
+    /// From Sunshine's own page in Settings, when iOS won't open that list.
+    static let safariByHand = StepsCard(steps: [
+        Step(icon: "safari.fill", words: "Back → Safari → **Extensions**")
+    ] + safari.steps)
 }
 
 /// The floating steps' own player, in the page.

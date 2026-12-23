@@ -20,7 +20,7 @@ enum SafariExtension {
     /// `/safari-check` on the signed-in server, which shows what the extension answers there. Any page proves setup;
     /// this one also says so. In Safari itself: extensions don't run in an app's own Safari view.
     static func checkPage(_ config: ServerConfig?) -> URL {
-        guard let base = config?.baseURL,
+        guard let base = config?.pagesURL,
               var parts = URLComponents(url: base, resolvingAgainstBaseURL: false),
               let scheme = parts.scheme?.lowercased() else {
             return URL(string: "x-safari-https://www.apple.com")!
@@ -81,12 +81,12 @@ struct SafariSteps: View {
                         ErrorText("Private tabs aren't monitored yet. Turn on Allow in Private Browsing.")
                     }
                     if flow.safariByHand {
-                        Text("Tap Open Settings, go back to Apps, then tap Safari → Extensions.")
+                        Text("If Settings opens on Sunshine's page, go back to Apps, then tap Safari → Extensions.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    SafariGuide(floating: floating, byHand: flow.safariByHand)
+                    SafariGuide(floating: floating)
                     Button("Open Settings", action: openSettings)
                         .buttonStyle(SunButtonStyle())
                 } else if !done {
@@ -124,14 +124,18 @@ struct SafariSteps: View {
         }
     }
 
-    /// The steps go up to float over Settings, then Settings opens.
+    /// The steps go up to float over Settings, then Settings opens: on Safari's extensions, or if iOS won't, on
+    /// Sunshine's own page there, with the steps from that page.
     private func openSettings() {
         guard !isLeaving else { return }
         isLeaving = true
         Task {
             await floating.start()
             isLeaving = false
-            await flow.openSafariSettings()
+            if await !flow.openSafariSettings() {
+                floating.show(1)
+                openAppSettings()
+            }
         }
     }
 

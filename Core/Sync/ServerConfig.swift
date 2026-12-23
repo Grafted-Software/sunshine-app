@@ -28,6 +28,14 @@ struct ServerConfig: Codable, Equatable {
         mode == .managed ? Self.managedDisplayHost : baseURL.absoluteString
     }
 
+    /// Where Safari's check page opens (`/safari-check`): the website for Sunshine's own server (Dec 23, the owner's),
+    /// which is the same Worker, so Safari shows the address the apps do.
+    var pagesURL: URL {
+        mode == .managed ? Self.managedPagesURL : baseURL
+    }
+
+    static let managedPagesURL = URL(string: "https://freesunshine.app")!
+
     /// The landing page's policy and help (1.7.13), linked from Settings.
     /// Fixed to the managed site, whatever server is used. `from=app` (1.7.14)
     /// shows the app's view, without Donate or Pricing (App Store 3.1.1).

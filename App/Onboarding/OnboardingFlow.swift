@@ -10,7 +10,7 @@ import UserNotifications
 final class OnboardingFlow {
     private(set) var checks = OnboardingChecks()
     private(set) var safari = SafariSetup()
-    /// Settings wouldn't open on Safari's extensions, so the step says the way there.
+    /// iOS didn't open Safari's extensions the last time, so the step says the way there.
     private(set) var safariByHand = false
     @ObservationIgnored private var timesLeft = 0
     /// Developer → See onboarding again: ContentView shows the pages from the first, and nothing is undone.
@@ -77,28 +77,26 @@ final class OnboardingFlow {
         }
     }
 
-    /// Safari's extensions in Settings. If iOS won't open them, the step says the way there, and from then on this opens
-    /// Sunshine's own page in Settings, where that way starts.
-    func openSafariSettings() async {
+    /// Safari's extensions in Settings. False if iOS didn't open them: it does so for an app twice a minute and refuses
+    /// the third (field testing, Dec 23), so the next time can be fine again.
+    func openSafariSettings() async -> Bool {
         safari.trip = SafariSetup.Trip(step: .turnOn, at: Date())
-        if safariByHand {
-            openAppSettings()
-            return
-        }
         let before = timesLeft
+        var opened = false
         do {
             try await SafariExtension.openSettings()
+            opened = true
         } catch {
             CaptureLog.line("safari-settings-failed \(error)")
             // It can throw with Settings open or about to be, and say so only once the user is back. Only an app that
             // never left has gone nowhere.
-            for _ in 0..<30 {
-                guard timesLeft == before, UIApplication.shared.applicationState == .active else { return }
+            for _ in 0..<10 where !opened {
                 try? await Task.sleep(for: .milliseconds(100))
+                opened = timesLeft != before || UIApplication.shared.applicationState != .active
             }
-            safariByHand = true
-            safari.trip = nil
         }
+        safariByHand = !opened
+        return opened
     }
 
     /// One page in Safari, which says at once whether Safari is monitored.

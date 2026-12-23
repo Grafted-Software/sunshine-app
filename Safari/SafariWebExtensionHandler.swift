@@ -321,7 +321,7 @@ actor SafariChecker {
     /// What the signed-in server's setup page shows (`safari-check.ts` there), for that page alone: an answer tells
     /// a page that Sunshine is here.
     private static func checkAnswer(_ message: SafariMessage) -> String? {
-        guard !message.check.isEmpty, let server = CaptureDefaults.serverConfig?.baseURL,
+        guard !message.check.isEmpty, let server = CaptureDefaults.serverConfig?.pagesURL,
               SafariSetup.isCheckPage(origin: message.check, server: server) else { return nil }
         func said(_ answer: Bool?) -> String { answer.map { $0 ? "1" : "0" } ?? "?" }
         CaptureLog.line("safari-check incognito=\(said(message.incognito)) private=\(said(message.privateTabs)) all-sites=\(said(message.allSites))")

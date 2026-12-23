@@ -27,7 +27,7 @@ enum MacSafari {
 
     /// The server's `/safari-check` page, which shows what the extension answers there.
     static func openCheckPage(_ config: ServerConfig?) {
-        let base = config?.baseURL ?? ServerConfig.managedURL
+        let base = config?.pagesURL ?? ServerConfig.managedPagesURL
         var parts = URLComponents(url: base, resolvingAgainstBaseURL: false)
         parts?.path = "/safari-check"
         parts?.query = "on=mac&v=2" // an older self-hosted server shows the Mac's steps
