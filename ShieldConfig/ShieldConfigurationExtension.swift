@@ -5,26 +5,22 @@ import UIKit
 /// The block screen for every shielded app, category and web domain, in
 /// Sunshine's cream and amber. Literal dynamic colors: the extension has no asset catalog.
 final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
-    // Nothing this extension wrote to the log ever arrived (1.7.15's `shield-web` lines,
-    // Dec 22's `shield-shown`; Apple sandboxes it), so it leaves the time in the defaults.
+    // It can't tell the app that iOS asked for a block screen: Apple sandboxes it, and nothing
+    // it wrote to the log or to the App Group's defaults ever arrived (field testing, Dec 22).
     override func configuration(shielding application: Application) -> ShieldConfiguration {
-        ShieldStart.shown()
-        return Self.sunshine
+        Self.sunshine
     }
 
     override func configuration(shielding application: Application, in category: ActivityCategory) -> ShieldConfiguration {
-        ShieldStart.shown()
-        return Self.sunshine
+        Self.sunshine
     }
 
     override func configuration(shielding webDomain: WebDomain) -> ShieldConfiguration {
-        ShieldStart.shown()
-        return Self.sunshine
+        Self.sunshine
     }
 
     override func configuration(shielding webDomain: WebDomain, in category: ActivityCategory) -> ShieldConfiguration {
-        ShieldStart.shown()
-        return Self.sunshine
+        Self.sunshine
     }
 
     /// Dynamic colors (light, dark) so the text reads in both modes.

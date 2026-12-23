@@ -30,9 +30,10 @@ enum AskFirst {
     /// A block ends this long after the last use counted on a block screen: more than the
     /// minute's event takes with somebody there all along (field testing: 60 to 70 s).
     private static let leftSeconds: TimeInterval = 90
-    /// A block's end that comes this late waited for an unlock: the ends seen so far
-    /// came at most 38 s late (field testing).
-    private static let lateSeconds: TimeInterval = 90
+    /// A block's end that comes later than this on an unlocked phone waited for the
+    /// unlock: with the phone in use they came at most 2 s late, and one that fell due
+    /// before an unlock 62 s late (field testing).
+    private static let lateSeconds: TimeInterval = 10
 
     /// A block ends with a Screen Time window, which wakes the extension even with
     /// Sunshine frozen. Two names in turn: one armed again in the callback of its own
@@ -41,6 +42,8 @@ enum AskFirst {
     static let watch = DeviceActivityName("sunshine.askFirst.use")
     private static let watchEvent = DeviceActivityEvent.Name("sunshine.askFirst.use")
     private static let shortWatchEvent = DeviceActivityEvent.Name("sunshine.askFirst.use.short")
+    /// A minute of any app at all, only logged (`useReached`).
+    private static let anyWatchEvent = DeviceActivityEvent.Name("sunshine.askFirst.use.any")
 
     static func isBlockEnd(_ activity: DeviceActivityName) -> Bool { blockEnds.contains(activity) }
 
@@ -242,9 +245,7 @@ enum AskFirst {
         guard LockGrace.blockingEnabled, !LockGrace.sharing, !LockGrace.isActive else { return }
         let locked = LockGrace.lockedState
         let late = Date().timeIntervalSince(end)
-        // `shown`: how long ago iOS last asked for a block screen, if that extension can say.
-        let shown = ShieldStart.shownAt.map { "\(Int(Date().timeIntervalSince($0)))s" } ?? "never"
-        let about = "block-end late=\(Int(late))s locked=\(locked) after-unlock=\(afterUnlock ? 1 : 0) shown=\(shown)"
+        let about = "block-end late=\(Int(late))s locked=\(locked) after-unlock=\(afterUnlock ? 1 : 0)"
         if !afterUnlock, locked == "1" || late > lateSeconds {
             afterUnlock = true
             if locked == "1", LockGrace.beginWhileLocked() {
@@ -285,12 +286,14 @@ enum AskFirst {
             intervalEnd: DateComponents(hour: 23, minute: 59, second: 59),
             repeats: true
         )
-        // Without the short one, should iOS refuse it.
-        for lengths in [[watchEvent: watchSeconds, shortWatchEvent: shortWatchSeconds], [watchEvent: watchSeconds]] {
-            let events = lengths.mapValues { seconds in
-                DeviceActivityEvent(
-                    applications: selection.applicationTokens,
-                    categories: selection.categoryTokens,
+        // Only the one that's needed, should iOS refuse the others.
+        for names in [[watchEvent, shortWatchEvent, anyWatchEvent], [watchEvent]] {
+            var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+            for name in names {
+                let seconds = name == shortWatchEvent ? shortWatchSeconds : watchSeconds
+                events[name] = DeviceActivityEvent(
+                    applications: name == anyWatchEvent ? [] : selection.applicationTokens,
+                    categories: name == anyWatchEvent ? [] : selection.categoryTokens,
                     threshold: DateComponents(minute: seconds / 60, second: seconds % 60),
                     includesPastActivity: false
                 )
@@ -340,6 +343,12 @@ enum AskFirst {
         let seconds = short ? shortWatchSeconds : watchSeconds
         let after = Int(Date().timeIntervalSince(armedAt).rounded())
         let onTime = after >= seconds - 1
+        if event == anyWatchEvent {
+            // Should time on a block screen not count, a minute of anything else during a
+            // block would say that the user has left it. Nothing acts on it yet.
+            if !atRest { log("block-any-use after=\(after)s") }
+            return
+        }
         // Apple counts an app's own website as use of the app. Safari has its own
         // monitoring (the extension, which pings while a page is on screen).
         let safari = (defaults?.object(forKey: Keys.safariActiveUntil) as? Date).map { $0 > Date() } ?? false

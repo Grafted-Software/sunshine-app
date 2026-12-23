@@ -37,8 +37,8 @@ enum LockGrace {
     /// offset at the grace's start, and from the first on the extension chains more,
     /// alternating two names (Dec 20: a window re-armed under the name that had just
     /// ended never fired, and the apps stayed open for 2 h 24 m). Close together at
-    /// first: Sunshine itself is awake for about 30 s, and the automation ran at an
-    /// unlock only after a lock of 44 s or more (Dec 22, field testing).
+    /// first: Sunshine itself is awake for about 30 s, and the automation rarely runs at
+    /// an unlock soon after a lock (field testing).
     static let unlockCheckOffsets: [TimeInterval] = [30, 40, 50, 60, 90, 120, 180, 240, 300, 480, 600, 900]
     static let unlockChecks = unlockCheckOffsets.indices.map { DeviceActivityName("sunshine.lockGrace.unlockCheck.\($0)") }
     static let unlockChain = [DeviceActivityName("sunshine.lockGrace.unlockCheck.a"), DeviceActivityName("sunshine.lockGrace.unlockCheck.b")]

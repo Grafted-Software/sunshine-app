@@ -27,9 +27,9 @@ Shared/CaptureLaunch.swift, App/AppIntents/SunshineShortcuts.swift):
   shield-start pressed          shield-start opened ms=                                  (the block screen, Dec 22)
   shortcut-start-sharing OUTCOME sharing= state=          picker-closed after-start       developer-close-picker 0|1
   ask-first check-in from= was=rest|blocked|all-day|locked-open can-ask=0|1 ms=          (ask first, Dec 22)
-  ask-first blocked for=Ns      ask-first block-end late=Ns locked= after-unlock=0|1 shown=Ns|never rest|open-while-locked|blocked-again
-                                (shown=: how long ago iOS last asked for a block screen, if its extension can say)
+  ask-first blocked for=Ns      ask-first block-end late=Ns locked= after-unlock=0|1 rest|open-while-locked|blocked-again
   ask-first block-use after=Ns event=15s|60s safari=0|1 still-there|too-soon|ignored            (blocked, and Screen Time counted use)
+  ask-first block-any-use after=Ns                       (blocked, and a minute of any app at all: has the user left the block screen?)
   ask-first use-reached after=Ns event=15s|60s safari=0|1 blocked-all-day|too-soon|watching|ignored   ask-first on|off | ... arm-failed
                                 (too-soon: a minute counted at once is the day's earlier use, so it's counted again)
   resume-failed reason=error|watchdog|missing-filter launch=0|1 [show-picker | app=]   (1.7.2; launch= 1.7.4)

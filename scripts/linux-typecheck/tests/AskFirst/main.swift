@@ -34,6 +34,7 @@ func start(askFirst: Bool = true, at time: String = "2026-12-22T10:00:00Z") {
     Phone.shares = false
     Phone.wakesWhileLocked = true
     Phone.lateness = { 0 }
+    Phone.latenessLocked = { 0 }
     Phone.losesEnds = false
     Phone.countsAudio = false
     Phone.countsBlockScreen = false
@@ -179,14 +180,20 @@ expect(allBlocked && !AskFirst.countsBlockScreen, "used in Safari during a block
 Phone.wait(12)
 expect(allOpen && AskFirst.isResting, "and not longer")
 
-// What the block screen's own extension leaves behind is in the line at the block's end.
+// A minute of another app during a block is logged and changes nothing. At rest it isn't use of a monitored app.
 start()
-group.removeObject(forKey: "shieldShownAt")
-rest()
-expect(AskFirst.lastLine?.contains("shown=never rest") == true, "no block screen: said so")
-ShieldStart.shown()
-rest()
-expect(AskFirst.lastLine?.contains("shown=900s rest") == true, "a block screen as the block began")
+Phone.shortEvents = .onTime
+let anyUsesAbove = consoleLog().components(separatedBy: "block-any-use").count
+Phone.open(Phone.video)
+Phone.openMail()
+Phone.wait(62)
+expect(consoleLog().components(separatedBy: "block-any-use").count == anyUsesAbove + 1, "a minute of another app during a block: logged")
+Phone.wait(13 * minute + 48)
+expect(allBlocked && !AskFirst.countsBlockScreen, "and nothing more: blocked at 14:50")
+Phone.wait(12)
+expect(allOpen && AskFirst.isResting, "and open at 15:02")
+Phone.wait(60 * minute)
+expect(allOpen && AskFirst.isResting, "an hour of another app at rest: still at rest")
 
 // Asked again and again, as when the shortcut opens the app after each skip: the windows of the blocks before, stopped
 // early, end too, one of them under the name that's in use again. That isn't the end of the block.
@@ -373,6 +380,19 @@ for wakes in [true, false] {
     Phone.wait(5)
     expect(allOpen && AskFirst.isResting, "2 minutes later it's over, locked or not (wakes \(wakes))")
 }
+
+// They run out seconds before the unlock, and iOS only says so then: the same (62 s late, field testing).
+start()
+Phone.wakesWhileLocked = false
+Phone.open(Phone.video)
+Phone.wait(14 * minute)
+Phone.lock()
+Phone.wait(minute + 15)
+Phone.unlock()
+Phone.wait(2 * minute - 10)
+expect(allBlocked, "unlocked on the block screen 15 s after its time ran out: still blocked")
+Phone.wait(15)
+expect(allOpen && AskFirst.isResting, "for 2 minutes")
 
 // The automation is switched off: a minute of use nobody asked about, then blocked all day.
 start()
@@ -569,7 +589,8 @@ for phone in 1...60 where failures == 0 {
     Phone.sunshineAwake = Bool.random(using: &dice) ? 29 : 0
     Phone.audio = .random(using: &dice)
     let punctual = phone % 2 == 0
-    Phone.lateness = { punctual ? 0 : Int.random(in: 0...40, using: &dice) }
+    Phone.lateness = { punctual ? 0 : Int.random(in: 0...3, using: &dice) }
+    Phone.latenessLocked = { punctual ? 0 : Int.random(in: 0...62, using: &dice) }
     // What a lock does with the apps (Developer): open, and on some phones blocked, or open but for one.
     LockGrace.mode = phone % 5 == 1 ? .off : phone % 5 == 2 ? .picked : .all
     var picked = FamilyActivitySelection()
@@ -623,7 +644,7 @@ for phone in 1...60 where failures == 0 {
     let clock = Calendar.current.dateComponents([.hour, .minute], from: Phone.now)
     let byMidnight = clock.hour == 23 && clock.minute! >= 45 || clock.hour == 0 && clock.minute! < 16
     expect(blockFor <= (byMidnight ? 31 : AskFirst.blockMinutes) * minute, "phone \(phone): \(blockFor) s")
-    Phone.wait(blockFor + (punctual ? 2 : 42))
+    Phone.wait(blockFor + (punctual ? 2 : 5))
     expect(AskFirst.isResting && allOpen, "phone \(phone): back at rest after a skipped share")
     Phone.everyStep = {}
 }

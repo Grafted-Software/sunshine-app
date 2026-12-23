@@ -145,7 +145,7 @@ Windows keeps counting Freepik's P(low): it has no swimsuit label.
   - `app-background after-share-start ms= cover=`, how long Sunshine stayed in front after any share started.
 - **Share Screen** still returns at once, for Control Center and Siri.
 - **The floor iOS sets:** one Sunshine appearance and one tap on the prompt per share, after every lock (LEARNINGS). Developer → Put Apple's share card away (Dec 22, off by default) makes the picker inactive once the share is on, to save the tap that closes it (`picker-closed after-start`).
-- **The block screen's logs:** `shield-start pressed` from ShieldAction, `shield-start opened ms=` in the app. ShieldConfig can't write the log (Apple's sandbox); it leaves a date in the App Group's defaults, which `ask-first block-end … shown=` logs if it arrives.
+- **The block screen's logs:** `shield-start pressed` from ShieldAction, `shield-start opened ms=` in the app. ShieldConfig can write neither the log nor the App Group's defaults (Apple's sandbox; LEARNINGS).
 
 **Backoff:** a serious thermal state or Low Power Mode samples 2.5x slower and gives stage 2 one crop. **Compute units (Dec 7):** `stage1.neuralEngineOnly` (and `stage2.neuralEngineOnly` for stage 2) loads Marqo and the add-on with `.cpuAndNeuralEngine` instead of `.all`; off by default until a measurement shows which costs less battery. **Model updates:** with stage 2 on, the app asks `GET /v1/model` once per launch and fetches a new version by itself.
 

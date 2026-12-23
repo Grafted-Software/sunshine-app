@@ -14,14 +14,18 @@ enum Phone {
     /// `chat` is in this category.
     static let social = ActivityCategoryToken(test: "social")
     static let website = WebDomainToken(test: "website")
+    /// Not monitored.
+    static let mail = ApplicationToken(test: "mail")
 
     static private(set) var now = Foundation.Date(timeIntervalSince1970: 0)
     static private(set) var locked = false
     /// Whether Screen Time's callbacks come while the phone is locked. Seen up to 4.5 minutes into a lock; Apple
     /// says only with the device in use, so with this off they wait for the unlock.
     static var wakesWhileLocked = true
-    /// Seconds a window's end comes late: at most 38 so far.
+    /// Seconds a window's end comes late: with the phone in use at most 2 so far, and one that falls due with the phone
+    /// locked at most 62.
     static var lateness: () -> Int = { 0 }
+    static var latenessLocked: () -> Int = { 0 }
     /// Windows end and iOS doesn't say so.
     static var losesEnds = false
     /// Whether Screen Time counts an app's audio through a lock as its use. Not known.
@@ -51,8 +55,9 @@ enum Phone {
     static var everyStep: () -> Void = {}
 
     private struct Monitor {
-        /// When iOS says that the window ended.
+        /// When iOS says that the window ended; `isDue`: how late it says so is in it.
         var end: Foundation.Date
+        var isDue = false
         let repeats: Bool
         let events: [DeviceActivityEvent.Name: DeviceActivityEvent]
         var used: [DeviceActivityEvent.Name: Int] = [:]
@@ -75,7 +80,6 @@ enum Phone {
             let seconds = (time.hour ?? 0) * 3600 + (time.minute ?? 0) * 60 + (time.second ?? 0)
             var end = Calendar.current.startOfDay(for: now).addingTimeInterval(Double(seconds))
             if end <= now { end += 24 * 3600 }
-            end += Double(lateness())
             // On a schedule that doesn't repeat, a use event never came (Dec 11 to 22, field testing).
             let coming = events.filter { schedule.repeats && (shortEvents != .never || threshold($0.value) >= 60) }
             monitors[name] = Monitor(end: end, repeats: schedule.repeats, events: coming, dead: name == ending)
@@ -116,6 +120,9 @@ enum Phone {
     }
 
     static func leave() { front = nil }
+
+    /// Goes to an app that isn't monitored.
+    static func openMail() { front = mail }
 
     static func lock() {
         guard !locked else { return }
@@ -174,7 +181,8 @@ enum Phone {
     static func wait(_ seconds: Int) {
         var left = seconds
         while left > 0 {
-            let soon = !strayEnds.isEmpty || monitors.values.contains(where: \.atOnce)
+            let waiting = callsEnds && monitors.values.contains { $0.end <= now && !$0.dead }
+            let soon = waiting || !strayEnds.isEmpty || monitors.values.contains(where: \.atOnce)
             let step = soon ? 1 : [left, nextCall, protectedIn, wakesIn].compactMap { $0 }.filter { $0 > 0 }.min()!
             now += Double(step)
             left -= step
@@ -196,7 +204,7 @@ enum Phone {
         FileManager.appGroupFolder!.appendingPathComponent("Logs/lock-probe")
     }
 
-    /// The monitored app in use: in front, unlocked and not behind its block screen.
+    /// The app in use: in front, unlocked and not behind its block screen.
     private static var inUse: ApplicationToken? { locked ? nil : front.flatMap { isBlocked($0) ? nil : $0 } }
     /// And what Screen Time counts as in use.
     private static var counted: ApplicationToken? {
@@ -212,8 +220,10 @@ enum Phone {
         }.filter { $0 > 0 }.min()
     }
 
+    private static var callsEnds: Bool { !losesEnds && (!locked || wakesWhileLocked) }
+
     private static func screenTime(after seconds: Int) {
-        if inUse != nil, !Sunshine.sharing { unasked += seconds }
+        if inUse != nil, front != mail, !Sunshine.sharing { unasked += seconds }
         let counted = counted
         var reached: [(DeviceActivityEvent.Name, DeviceActivityName)] = []
         for name in monitors.keys {
@@ -226,13 +236,18 @@ enum Phone {
             }
         }
         for (event, name) in reached { monitorExtension.eventDidReachThreshold(event, activity: name) }
-        guard !losesEnds, !locked || wakesWhileLocked else { return }
+        guard callsEnds else { return }
         let strays = strayEnds
         strayEnds = []
         for name in strays { end(name) }
         for name in monitors.keys {
+            if let monitor = monitors[name], monitor.end <= now, !monitor.isDue {
+                monitors[name]?.isDue = true
+                monitors[name]?.end += Double(locked ? latenessLocked() : lateness())
+            }
             guard let monitor = monitors[name], monitor.end <= now, !monitor.dead else { continue }
             if monitor.repeats {
+                monitors[name]?.isDue = false
                 monitors[name]?.end += 24 * 3600
                 monitors[name]?.used = [:]
             } else {
