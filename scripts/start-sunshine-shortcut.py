@@ -16,10 +16,12 @@ import uuid
 
 BUNDLE = "com.graftedsoftware.sunshine"
 TEAM = "75JK4JUR43"
+APPLE = "0000000000"
 
 # Name, bundle ID and team ID, from each App Store page and the maker's website (apple-app-site-association; for
-# Chrome and Brave the maker's team ID). An app that isn't installed does no harm: it asks once it is.
-# No messengers: people open those too often to be asked unless they chose them.
+# Chrome and Brave the maker's team ID; Apple's own apps have none). An app that isn't installed does no harm.
+# Sunshine asks once per app whether it's monitored (`ShortcutQuestion`), so one too many costs one No. Not here: other
+# messengers and shops, which nearly everyone would have to answer for, and Safari, which has its extension.
 APPS = [
     ("Instagram", "com.burbn.instagram", "MH9GU9K5PX"),
     ("YouTube", "com.google.ios.youtube", "EQHXZ8M8AV"),
@@ -31,6 +33,7 @@ APPS = [
     ("Threads", "com.burbn.barcelona", "MH9GU9K5PX"),
     ("Pinterest", "pinterest", "RFSNDFBV8N"),
     ("Tumblr", "com.tumblr.tumblr", "84Q69XA6W4"),
+    ("Bluesky", "xyz.blueskyweb.app", "B3LX46C5HS"),
     ("Twitch", "tv.twitch", "K6AZ33YM5B"),
     ("Discord", "com.hammerandchisel.discord", "53Q6R32WPB"),
     ("Telegram", "ph.telegra.Telegraph", "C67CF9S4VU"),
@@ -40,6 +43,13 @@ APPS = [
     ("DuckDuckGo", "com.duckduckgo.mobile.ios", "HKE973VLUW"),
     ("Edge", "com.microsoft.msedge", "SGGM6D27TK"),
     ("Brave", "com.brave.ios.browser", "KL8N8XSYF4"),
+    ("Netflix", "com.netflix.Netflix", "GN37K848D7"),
+    ("Hulu", "com.hulu.plus", "ZUW57S6CYF"),
+    ("HBO Max", "com.wbd.stream", "72XN96Y3B5"),
+    ("Prime Video", "com.amazon.aiv.AIVApp", "J7P34ALZ5R"),
+    ("TV", "com.apple.tv", APPLE),
+    ("iTunes Store", "com.apple.MobileStore", APPLE),
+    ("App Store", "com.apple.AppStore", APPLE),
 ]
 SETUP = "Turn on Automation, so Sunshine asks to share your screen when you open apps like Instagram and YouTube."
 

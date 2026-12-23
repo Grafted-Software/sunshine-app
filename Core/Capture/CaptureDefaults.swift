@@ -246,20 +246,12 @@ enum CaptureDefaults {
         set { defaults.set(newValue, forKey: CaptureDefaultsKeys.shortcutAskedAt) }
     }
 
-    /// The apps the ready-made shortcut has run for, by the names Shortcuts hands over, and whether to ask for each
-    /// (Settings → Share automation). It covers popular apps, chosen in App Monitoring or not, and Sunshine can't tell
-    /// which ones are, so the user can turn one off.
+    /// Whether the user monitors each app the ready-made shortcut has asked about, by the name Shortcuts hands over. It
+    /// covers popular apps, chosen in App Monitoring or not, and Sunshine can't tell which were, so it asks once
+    /// (`ShortcutQuestion`). Settings → Share automation changes the answers.
     static var shortcutApps: [String: Bool] {
         get { defaults.dictionary(forKey: CaptureDefaultsKeys.shortcutApps) as? [String: Bool] ?? [:] }
         set { defaults.set(newValue, forKey: CaptureDefaultsKeys.shortcutApps) }
-    }
-
-    /// Whether to ask for the app the shortcut runs for. One it hasn't run for before is asked for.
-    static func shortcutAsks(for app: String) -> Bool {
-        guard !app.isEmpty else { return true }
-        if let asks = shortcutApps[app] { return asks }
-        shortcutApps[app] = true
-        return true
     }
 
     /// Last `safari_seen_at` the extension delivered (sent at most hourly).

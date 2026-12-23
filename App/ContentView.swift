@@ -33,7 +33,9 @@ struct ContentView: View {
             // Over the whole stack, so a screen left pushed (Reports, Settings) doesn't
             // show around the share prompt either. Home, as the root swap below, and
             // the page where the shortcut is tried.
-            if (currentRoute == .home || currentRoute == .shareAutomation) && showShareOnly {
+            if let app = manager.shortcutQuestion {
+                ShortcutQuestion(app: app) { manager.answerShortcutQuestion(monitored: $0) }
+            } else if (currentRoute == .home || currentRoute == .shareAutomation) && showShareOnly {
                 ShareConsentBackdrop(quiet: manager.shortcutCover)
             } else if manager.showSwipeBackHint {
                 SwipeBackHint()

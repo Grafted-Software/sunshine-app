@@ -80,7 +80,7 @@ optimised "The Safari extension target" safari-opt SafariExtension "${SAFARI[@]}
 
 # 3. Screen share's scoring (App/Capture/FrameScorer.swift, shared with the Mac since Dec 7) whole, and the iOS
 #    manager's shortcut members lifted out of their class, with Core, the handler and the stage 2 classifier.
-LIFT="shortcutStartSharing askFirstCheckIn appDidEnterBackground"
+LIFT="shortcutStartSharing endShortcutCover newShortcutApp askIfMonitored answerShortcutQuestion askFirstCheckIn appDidEnterBackground"
 SCREEN=($CORE "$ROOT/Safari/SafariWebExtensionHandler.swift" "$ROOT/App/Detection/Stage2Classifier.swift" "$ROOT/Shared/CaptureLaunch.swift"
         "$ROOT/App/Capture/FrameScorer.swift" "$ROOT"/ScreenTime/*.swift "$ROOT/App/Blocking/AppBlocker.swift"
         "$HERE/shims/Shims.swift" "$HERE/shims-screen/ScreenShims.swift" "$OUT/Lifted.swift")

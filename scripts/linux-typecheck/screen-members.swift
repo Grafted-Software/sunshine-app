@@ -21,6 +21,7 @@
     var showSwipeBackHint = false
     private(set) var shortcutCover = false
     private var shortcutCoverID = UUID()
+    private(set) var shortcutQuestion: String?
     private var shareStartedAt: Date?
     // appDidEnterBackground (1.7.13).
     private var stream: AnyObject?

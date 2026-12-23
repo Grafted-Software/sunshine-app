@@ -5,11 +5,11 @@ import AppIntents
 /// Is Screen Shared → If false → Start Sharing → Open [app]". Runs without
 /// opening the app. Yes also right after a skipped Start Sharing, so that
 /// opening the app doesn't ask again (`CaptureLaunch.shareSkippedAt`), and for
-/// an app the user turned off (`CaptureDefaults.shortcutApps`).
+/// an app the user doesn't monitor (`CaptureDefaults.shortcutApps`).
 struct IsScreenSharedIntent: AppIntent {
     static var title: LocalizedStringResource = "Is Screen Shared"
     static var description = IntentDescription(
-        "Whether Sunshine is sharing your screen right now. Also yes for 5 seconds after you skip Start Sharing's prompt, so an automation doesn't ask again at once, and for an app you turned off in Settings → Share automation."
+        "Whether Sunshine is sharing your screen right now. Also yes for 5 seconds after you skip Start Sharing's prompt, so an automation doesn't ask again at once, and for an app you don't monitor (Settings → Share automation)."
     )
     static var openAppWhenRun = false
 
@@ -20,18 +20,20 @@ struct IsScreenSharedIntent: AppIntent {
     }
 
     /// The ready-made shortcut fills it in. Without it Sunshine answers for every app alike.
-    @Parameter(title: "App", description: "The app that was opened, so that you can turn it off in Settings → Share automation.")
+    @Parameter(title: "App", description: "The app that was opened. Sunshine asks once whether you monitor it.")
     var app: String?
 
     func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
         let sharing = CaptureDefaults.isSharing
         let skipped = !sharing && CaptureLaunch.shareJustSkipped
-        // Asked with a share on too: that's how Settings gets to know the app.
-        let turnedOff = !(app.map(CaptureDefaults.shortcutAsks) ?? true)
+        let notMonitored = app.flatMap { CaptureDefaults.shortcutApps[$0] } == false
+        let answer = sharing || skipped || notMonitored
+        // For Start Sharing, which comes next after a no.
+        CaptureLaunch.shortcutApp = answer ? nil : app.flatMap { $0.isEmpty ? nil : $0 }
         CaptureLog.line(
-            "shortcut-is-screen-shared \(sharing ? 1 : 0)\(skipped ? " just-skipped" : "")\(turnedOff ? " turned-off" : "")"
+            "shortcut-is-screen-shared \(sharing ? 1 : 0)\(skipped ? " just-skipped" : "")\(notMonitored ? " not-monitored" : "")"
         )
-        return .result(value: sharing || skipped || turnedOff)
+        return .result(value: answer)
     }
 }
 

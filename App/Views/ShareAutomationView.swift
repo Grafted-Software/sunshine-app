@@ -6,7 +6,7 @@ import SwiftUI
 struct ShareAutomationView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var askedAt = ShareAutomationSteps.lastAsked
-    /// `CaptureDefaults.shortcutApps`, which grows while other apps are in front.
+    /// `CaptureDefaults.shortcutApps`, answered as the apps open (`ShortcutQuestion`).
     @State private var apps = CaptureDefaults.shortcutApps
     private var large = LargeScreen()
 
@@ -31,7 +31,7 @@ struct ShareAutomationView: View {
         }
     }
 
-    /// The apps the shortcut has run for. It brings the popular ones, chosen or not.
+    /// The apps the shortcut has asked about.
     private var switches: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {

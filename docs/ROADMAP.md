@@ -13,7 +13,7 @@ See the issues on GitHub.
 ## Ask first's next steps (Dec 22, iOS only: no other client blocks apps)
 For everyone since Dec 23. In use on a phone for a day and an evening (field testing, Dec 22 and 23) the automation asked
 as the monitored apps opened, and every lock and every stopped share was followed by a block that ended by itself.
-- The ready-made shortcut asks for popular apps, chosen in App Monitoring or not, because Screen Time never says which were: the user turns the others off in Settings → Share automation, and adds what's missing in Shortcuts. Its iCloud link is built into the app: should it ever stop working, only an app update replaces it, unless the tuning file can carry a new one.
+- The ready-made shortcut runs for 27 popular apps, chosen in App Monitoring or not, because Screen Time never says which were: Sunshine asks once for each, and the user adds what's missing in Shortcuts. Its iCloud link is built into the app: should it ever stop working, only an app update replaces it, unless the tuning file can carry a new one.
 - Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app. Only if Start Sharing doesn't run within a minute of it: iOS can count the day's earlier use just as an app opens.
 - Use counted at once is counted again after a second, up to 4 times (`too-soon`). See in the logs whether a second is enough: at rest the fifth in a row blocks the apps all day.
 - "Always block" stays, as a setting.

@@ -78,6 +78,8 @@ struct ScreenshotRoot: View {
             BlockedAppsPage(nav: Self.nav(4))
         case "automation":
             ShareAutomationPage(nav: Self.nav(5))
+        case "question":
+            ShortcutQuestion(app: "YouTube") { _ in }
         case "change":
             ChangePage(nav: Self.nav(6)) {}
         case "shield":

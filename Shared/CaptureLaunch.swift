@@ -23,6 +23,13 @@ enum CaptureLaunch {
         guard let shareSkippedAt else { return false }
         return Date().timeIntervalSince(shareSkippedAt) < skipSeconds
     }
+    /// The app the ready-made shortcut has just run for, from its Is Screen Shared to its Start Sharing right after, which
+    /// asks about an app it doesn't know yet (`ScreenCaptureManager.askIfMonitored`). In memory only, as above.
+    static var shortcutApp: String? {
+        get { shortcutRun.flatMap { Date().timeIntervalSince($0.at) < skipSeconds ? $0.app : nil } }
+        set { shortcutRun = newValue.map { ($0, Date()) } }
+    }
+    private static var shortcutRun: (app: String, at: Date)?
     /// The Home Screen quick action (long-press the icon → Share Screen), 1.7.4.
     static let shareQuickActionType = "com.graftedsoftware.sunshine.share"
 
