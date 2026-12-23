@@ -13,6 +13,16 @@ enum CaptureLaunch {
     /// returns to that app. Otherwise it leaves for the Home Screen. In memory
     /// only: it resets when the app backgrounds.
     static var backToPreviousApp = false
+    /// When a shortcut's Start Sharing last came back without a share. The shortcut goes on to open the app it came
+    /// from, which counts as opening it and runs the automation again, and a prompt then would come back for ever
+    /// (field testing, Dec 21: 2 s after a cancel). So Is Screen Shared says yes until `skipSeconds` later, once the
+    /// app is behind its block screen. In memory only: the shortcut's next steps find Sunshine still running.
+    static var shareSkippedAt: Date?
+    private static let skipSeconds: TimeInterval = 5
+    static var shareJustSkipped: Bool {
+        guard let shareSkippedAt else { return false }
+        return Date().timeIntervalSince(shareSkippedAt) < skipSeconds
+    }
     /// The Home Screen quick action (long-press the icon → Share Screen), 1.7.4.
     static let shareQuickActionType = "com.graftedsoftware.sunshine.share"
 

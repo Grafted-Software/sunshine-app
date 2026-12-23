@@ -172,11 +172,12 @@ enum AskFirst {
             clear()
         } else if isResting {
             startWatch()
-        } else if up && shortcutSeenAt != nil {
-            startBlockEnd()
+        } else if up {
+            // Blocked all day, only the automation ends it.
+            if shortcutSeenAt == nil { stopBlockEnd() } else { startBlockEnd() }
             startWatch() // of the time on a block screen (`useReached`)
         } else {
-            stopBlockEnd() // open while locked, or blocked all day
+            stopBlockEnd() // open while locked
             stopWatch()
         }
     }
@@ -377,7 +378,7 @@ enum AskFirst {
             let there = onTime && !safari
             if there {
                 countsBlockScreen = true
-                armBlockEnd()
+                if shortcutSeenAt != nil { armBlockEnd() }
             }
             if after >= 5 { _ = watchAgain() }
             log("\(about) \(there ? "still-there" : "ignored")")

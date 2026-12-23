@@ -414,6 +414,29 @@ Phone.leave()
 Phone.wait(15 * minute + 2)
 expect(allOpen && AskFirst.isResting, "until the automation runs again")
 
+// Blocked all day, the time on a block screen is counted too, and sets no end.
+for events in [Phone.ShortEvents.onTime, .never] {
+    for neverAsked in [true, false] {
+        start()
+        Phone.countsBlockScreen = true
+        Phone.shortEvents = events
+        if !neverAsked {
+            Phone.open(Phone.video)
+            Phone.leave()
+            Phone.wait(15 * minute + 2)
+        }
+        Phone.automation = false
+        Phone.open(Phone.video)
+        Phone.wait(neverAsked ? 62 : 124)
+        let which = "(short events \(events), \(neverAsked ? "never asked" : "the automation gone"))"
+        expect(allBlocked && AskFirst.shortcutSeenAt == nil, "blocked all day \(which)")
+        expect(AskFirst.countsBlockScreen && AskFirst.blockEndsAt == nil, "a minute on its block screen: counted, and no end \(which)")
+        Phone.leave()
+        Phone.wait(24 * 60 * minute)
+        expect(allBlocked && AskFirst.blockEndsAt == nil, "and still blocked a day later \(which)")
+    }
+}
+
 // The event for 15 s of it blocks sooner if iOS sends one on time. Sent too soon, never sent or refused, the minute's does.
 for (events, refused, seconds) in [(Phone.ShortEvents.onTime, false, 15), (.atOnce, false, 60), (.never, false, 60), (.onTime, true, 60)] {
     start()

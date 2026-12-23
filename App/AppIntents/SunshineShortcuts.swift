@@ -2,16 +2,21 @@ import AppIntents
 
 /// Shortcuts: whether Sunshine is sharing the screen right now, so an
 /// automation only brings Sunshine up when it isn't: "When [app] is opened →
-/// Is Screen Shared → If false → Share Screen". Runs without opening the app.
+/// Is Screen Shared → If false → Start Sharing → Open [app]". Runs without
+/// opening the app. Yes also right after a skipped Start Sharing, so that
+/// opening the app doesn't ask again (`CaptureLaunch.shareSkippedAt`).
 struct IsScreenSharedIntent: AppIntent {
     static var title: LocalizedStringResource = "Is Screen Shared"
-    static var description = IntentDescription("Whether Sunshine is sharing your screen right now.")
+    static var description = IntentDescription(
+        "Whether Sunshine is sharing your screen right now. Also yes for 5 seconds after you skip Start Sharing's prompt, so an automation doesn't ask again at once."
+    )
     static var openAppWhenRun = false
 
     func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
         let sharing = CaptureDefaults.isSharing
-        CaptureLog.line("shortcut-is-screen-shared \(sharing ? 1 : 0)")
-        return .result(value: sharing)
+        let skipped = !sharing && CaptureLaunch.shareJustSkipped
+        CaptureLog.line("shortcut-is-screen-shared \(sharing ? 1 : 0)\(skipped ? " just-skipped" : "")")
+        return .result(value: sharing || skipped)
     }
 }
 
@@ -42,8 +47,8 @@ struct CheckMonitoringIntent: AppIntent {
 }
 
 /// Shortcuts (1.7.7): Share Screen that waits for the answer, for "When [app]
-/// is opened → Is Screen Shared → If false → Start Sharing → If true → Open
-/// [app]". Share Screen itself returns at once (Control Center, Siri). Opens
+/// is opened → Is Screen Shared → If false → Start Sharing → Open [app]".
+/// Share Screen itself returns at once (Control Center, Siri). Opens
 /// the app, which shows the share prompt.
 struct StartSharingIntent: AppIntent {
     static var title: LocalizedStringResource = "Start Sharing"
