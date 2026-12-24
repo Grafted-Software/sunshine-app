@@ -112,7 +112,7 @@ struct StepsCard: View {
     /// The window has a button back to the app of its own, at the top right, which shows after a tap on the window. So the
     /// arrow leads there, to a drawing of it in the same place: its middle is 26 points in on the screen, about 28 here.
     private var wayBack: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Text("Return to **Sunshine**")
                     .font(.system(size: 20, design: .rounded))
@@ -125,9 +125,8 @@ struct StepsCard: View {
             }
             .frame(height: 34)
             .padding(.trailing, -7)
-            Text("once **Private Browsing** and **All Websites** are on")
+            Text("**Private Browsing** and **All Websites** on?")
                 .font(.system(size: 14, design: .rounded))
-                .lineLimit(2)
         }
         .padding(.top, 11)
         .frame(maxHeight: .infinity, alignment: .top)
