@@ -33,9 +33,6 @@ extension CoveredApps {
     // In memory only: Sunshine keeps running from the app's opening to the way back.
     private static var press: Press?
     private static var last: (name: String, at: Date)?
-    /// Start was pressed on a block screen since Sunshine started, or since the page began to wait for the shortcut
-    /// (`ShareAutomationSteps`).
-    static var startPressed = false
 
     /// Is Screen Shared: the shortcut ran as `name` was opened, sharing or not. Returns whether it's to ask. The name is
     /// empty if the shortcut found none, and Sunshine's own if Start on the block screen was quicker.
@@ -75,7 +72,6 @@ extension CoveredApps {
 
     /// Start on an app's block screen has opened Sunshine. `app`: its token as JSON, or empty (`ShieldStart.press`).
     static func pressed(app: Data) {
-        startPressed = true
         let given = try? JSONDecoder().decode(ApplicationToken.self, from: app)
         // Some phones are said to give another token here than in the picker: that one opens nothing.
         let token = given.flatMap { LockGrace.blockedSelection.applicationTokens.contains($0) ? $0 : nil }
@@ -96,7 +92,10 @@ extension CoveredApps {
 
     /// Sunshine is off the screen.
     static func leftSunshine() {
-        if press?.leftAt == nil { press?.leftAt = Date() }
+        guard let press, press.leftAt == nil else { return }
+        self.press?.leftAt = Date()
+        // Opening the app would have made it run by now.
+        if shortcut == .turnedOn { shortcut = .missing }
     }
 
     /// Other apps are chosen: those no longer there are forgotten, and of the ones only known by category all, if the

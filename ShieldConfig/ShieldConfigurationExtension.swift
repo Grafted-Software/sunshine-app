@@ -28,8 +28,10 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
     /// (field testing, Dec 24).
     private static func afterStart(_ app: Application) -> String {
         switch CoveredApps.shortcut {
-        case .missing:
-            return " The Start Sunshine shortcut didn't ask: check its switch in Shortcuts, under Automation."
+        case .missing where isInShortcut(app) || isLearned(app):
+            return " The Start Sunshine shortcut hasn't run: check its switch in Shortcuts, under Automation."
+        case .turnedOn where isInShortcut(app):
+            return " From then on, Sunshine asks right away. If Shortcuts asks for permission, tap Always Allow."
         case .runs where isInShortcut(app) && !isLearned(app):
             return " From then on, Sunshine asks right away."
         default:

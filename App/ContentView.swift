@@ -32,8 +32,8 @@ struct ContentView: View {
         .overlay {
             // Over the whole stack, so a screen left pushed (Reports, Settings) doesn't
             // show around the share prompt either. Home, as the root swap below, and
-            // the page where the shortcut is tried.
-            if (currentRoute == .home || currentRoute == .shareAutomation) && showShareOnly {
+            // the page where the shortcut is set up, which can ask from then on.
+            if (currentRoute == .home || currentRoute == .quickStart) && showShareOnly {
                 ShareConsentBackdrop(quiet: manager.shortcutCover)
             } else if manager.showSwipeBackHint {
                 SwipeBackHint()
@@ -94,9 +94,9 @@ struct ContentView: View {
             SafariSetupPage(nav: nav)
         case .blockedApps:
             BlockedAppsPage(nav: nav)
-        case .shareAutomation:
+        case .quickStart:
             // All that monitoring needs is set up by now, so the shortcut can already ask.
-            ShareAutomationPage(nav: nav)
+            QuickStartPage(nav: nav)
                 .onAppear { auth.completeOnboarding() }
         case .demo:
             DemoPage(nav: nav)
@@ -118,7 +118,7 @@ struct ContentView: View {
     /// Back and Continue for the guided page on screen. The last page has no
     /// Continue (Begin), so `next` stops there.
     private var nav: OnboardingNav {
-        let pages = AppRoute.guided.filter { $0 != .shareAutomation || $0 == currentRoute || AppBlocker.shared.hasApps }
+        let pages = AppRoute.guided.filter { $0 != .quickStart || $0 == currentRoute || AppBlocker.shared.hasApps }
         let index = pages.firstIndex(of: currentRoute) ?? 0
         return OnboardingNav(
             step: AppRoute.guided.firstIndex(of: currentRoute) ?? 0,

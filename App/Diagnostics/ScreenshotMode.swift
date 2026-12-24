@@ -77,7 +77,7 @@ struct ScreenshotRoot: View {
         case "apps":
             BlockedAppsPage(nav: Self.nav(4))
         case "automation":
-            ShareAutomationPage(nav: Self.nav(5))
+            QuickStartPage(nav: Self.nav(5))
         case "change":
             ChangePage(nav: Self.nav(6)) {}
         case "shield":

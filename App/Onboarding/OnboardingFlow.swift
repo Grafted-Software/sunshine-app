@@ -12,8 +12,6 @@ final class OnboardingFlow {
     private(set) var safari = SafariSetup()
     /// iOS didn't open Safari's extensions the last time, so the step says the way there.
     private(set) var safariByHand = false
-    /// Shortcuts was opened on the ready-made shortcut, so its automation may be there to turn on (`ShareAutomationSteps`).
-    var shortcutOpened = false
     @ObservationIgnored private var timesLeft = 0
     /// Developer → See onboarding again: ContentView shows the pages from the first, and nothing is undone.
     var showsAgain = false

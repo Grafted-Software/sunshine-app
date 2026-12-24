@@ -55,7 +55,7 @@ struct StepRow<Action: View>: View {
     }
 }
 
-/// A numbered step in a card of its own, grey while it waits for the one before: Safari setup's and Share automation's.
+/// A numbered step in a card of its own, grey while it waits for the one before: Safari setup's and Quick-Start's.
 struct StepCard<Content: View>: View {
     let number: Int
     let title: String

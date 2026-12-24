@@ -170,6 +170,23 @@ Phone.open(Phone.video)
 CoveredApps.openedUnnamed()
 expect(CoveredApps.shortcut == .runs, "beside one with names: it runs")
 
+// Set up in Shortcuts, which says nothing of its switch: that shows by the time the user starts from a block screen.
+for isOn in [true, false] {
+    start(learned: false)
+    CoveredApps.shortcut = .turnedOn
+    Phone.automation = isOn
+    Phone.shares = true
+    Phone.leave()
+    expect(CoveredApps.shortcut == .turnedOn, "set up, and no app opened yet: not known")
+    Phone.openAndStart(Phone.video, then: Phone.video)
+    expect(CoveredApps.shortcut == (isOn ? .runs : .missing), "its switch \(isOn ? "on: it ran" : "still off: it didn't run")")
+    expect(CoveredApps.tokens == (isOn ? [Phone.video] : []), "its switch \(isOn ? "on: learned" : "still off: nothing learned")")
+    Sunshine.endShare()
+}
+Phone.automation = true
+Phone.open(Phone.video)
+expect(CoveredApps.shortcut == .runs && !Sunshine.sharing, "switched on after that: it runs")
+
 // Not back to the app, or only later: nothing is learned.
 for how in [Phone.Start(), Phone.Start(onHome: 11)] {
     start(learned: false)

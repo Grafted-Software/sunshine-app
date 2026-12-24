@@ -12,7 +12,7 @@ struct AskFirstCard: View {
 
     var body: some View {
         DevCard(title: "Fewer steps to share", systemImage: "hand.tap") {
-            DevSetting(note: "The apps with a ✓ in Share automation are blocked only after a skipped or ended share, as the shortcut asks when one opens. The others are blocked whenever you don't share, and so are all of them after a minute or less of use it didn't ask about, until it asks again. Default: on.") {
+            DevSetting(note: "The apps with a ✓ in Quick-Start Sunshine are blocked only after a skipped or ended share, as the shortcut asks when one opens. The others are blocked whenever you don't share, and so are all of them after a minute or less of use it didn't ask about, until it asks again. Default: on.") {
                 Toggle("Ask first, block if skipped", isOn: $askFirst)
                     .tint(Theme.sage)
             }

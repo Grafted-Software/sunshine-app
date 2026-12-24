@@ -15,7 +15,8 @@ For everyone since Dec 23. In use on a phone for a day and an evening (field tes
 as the monitored apps opened, and every lock and every stopped share was followed by a block that ended by itself.
 - The ready-made shortcut runs for 113 popular apps, and the user adds what's missing in Shortcuts. Its iCloud link is built into the app: should it ever stop working, only an app update replaces it, unless the tuning file can carry a new one.
 - Sunshine learns each app the first time it's opened without a share, from its block screen (`CoveredApps`). It could also learn while a share is on: a Screen Time event of 15 s for each chosen app that it doesn't know yet, joined with the name the shortcut gave last. Then most apps would never show that first block screen.
-- The shortcut's automation switched off is what people miss, and only use with nobody asked shows it. The block screen says so after that (Dec 24). Home could too.
+- The shortcut's automation switched off is what people miss. It shows once they've started from a block screen, or after use with nobody asked: the block screen says so then (Dec 24). Home could too.
+- **Seeing the switch from the setup page itself:** with Sunshine in the shortcut's own list of apps, going back to Sunshine is opening it, so a run that names Sunshine would say that the automation is on, right on the page. iOS would ask its question about sharing there and then, not at the first block screen. The rest is in LEARNINGS ("An automation for Sunshine itself"). Needs a try on an iPhone, as automations for apps don't fire in the simulator, and then a newly signed shortcut and a new link.
 - An app chosen with its whole category stays blocked between shares, because iOS only gives the category's token. `FamilyActivitySelection(includeEntireCategory: true)` would give the tokens of its apps too.
 - One use event watches all the apps that are open between shares, so when one of them is used with nobody asked, all of them are blocked all day. An event per app would say which one the shortcut no longer has, and only that one would have to be blocked.
 - Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app. Only if Start Sharing doesn't run within a minute of it: iOS can count the day's earlier use just as an app opens.
@@ -25,7 +26,7 @@ as the monitored apps opened, and every lock and every stopped share was followe
 - After a lock with no audio on, nothing has to stay open but for the apps' notifications: Sunshine could block the apps while it's still awake, so no unlock finds one open, and stop the checks (one every 30 s, for as long as the phone is locked). It needs iOS to say whether audio is on while the phone is locked (`lock-wait audio=`, logged since Dec 22).
 - An unlock straight into an app is noticed within about 45 s by time. If the 15 s event comes on time, the lock grace's backstop can have one too: a look at the lock screen isn't use.
 - With ask first on, opening Sunshine after a lock ended the share still brings the share prompt up by itself, though the apps ask for themselves now (field testing: dismissed four times on the way to Settings). Without it Home has to say Not Active there instead of Paused: its switch is on while paused, so starting the share from Home would take two taps and report an off.
-- Whoever skips the Share automation page finds it again only in Settings: Home could have a card for it, as for Safari, until the shortcut has asked.
+- Whoever skips the Quick-Start Sunshine page finds it again only in Settings: Home could have a card for it, as for Safari, until the shortcut has asked.
 
 ## Deferred bugs and polish
 - **Screen Time denied** never shows "Open Settings": `AppBlocker` only exposes `approved`.
@@ -50,7 +51,7 @@ Audited Dec 6 for the first release; 1.7.13 fixed the code side (CHANGELOG). The
 - ~~**Developer in App Review:** it showed to every sandbox build, App Review's included.~~ 1.7.13: by account (`DEVELOPER_EMAILS`). **Parity gap:** Windows' Developer page and test mode don't read the flag (not on a store yet).
 - **Donations:** none in the app (guideline 3.2.2: only approved nonprofits collect in an app). The landing page carries the Donate link.
 - **Family Controls `.individual`:** review the guideline 2.5.x wording.
-- **Background mode `audio`** (Dec 23): only for Safari setup's steps, which float over Settings in Picture in Picture. The review notes have to say so and where to see it (2.5.4).
+- **Background mode `audio`** (Dec 23): only for setup's steps, which float over Settings (Safari) and Shortcuts (Quick-Start Sunshine) in Picture in Picture. The review notes have to say so and where to see it (2.5.4).
 - ~~**Notification-based "Start"** from a shield: make sure the copy is clear.~~ No notification since Dec 22.
 - **Sign-in before Screen Time (5.1.1(v), raised Dec 12 on 1.7.13):** answered in the 1.7.14 reply (partner reporting is the account-based core). If Apple asks again, build account-less use: each device its own server user, a first name only when adding a partner, sign-in to sync (all clients).
 - ~~**Allow buttons, required notifications, price words in screenshots (Dec 12).**~~ 1.7.14 and the listing (CHANGELOG).

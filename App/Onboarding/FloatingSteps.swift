@@ -3,26 +3,35 @@ import CoreVideo
 import SwiftUI
 import UIKit
 
-/// Safari setup's steps in a Picture in Picture window, over Settings while the user follows them (Dec 23, the owner's
-/// idea). October's first one (1.4.0) drew them into a sample-buffer layer and never showed on an iPhone. This one is
-/// the plain way: a short movie of the steps (`StepsCard`) in a player on the page, and a controller made only once
+/// Setup's steps in a Picture in Picture window, over Settings or Shortcuts while the user follows them there (Dec 23, the
+/// owner's idea). October's first one (1.4.0) drew them into a sample-buffer layer and never showed on an iPhone. This one
+/// is the plain way: a short movie of the steps (`StepsCard`) in a player on the page, and a controller made only once
 /// that player shows its first picture. Settings opens with or without the window; the log says how it went
-/// (`safari-steps`).
+/// (`floating-steps`).
 ///
-/// It follows along (Dec 24, the owner's): two steps, the next two once Safari says that the extension is on, and then the
-/// way back. An app runs on while its window is up, so it can ask Safari and turn the page.
+/// It follows along (Dec 24, the owner's), as an app runs on while its window is up: in Safari setup two steps, the next
+/// two once Safari says that the extension is on, and then the way back.
 @MainActor @Observable
 final class FloatingSteps: NSObject {
-    /// What the window shows (`StepsCard`), in the movie's order.
-    enum Card: Int, CaseIterable {
-        /// From Safari's list of extensions, where Open Settings leads.
+    /// What the window shows (`StepsCard`).
+    enum Card {
+        /// Safari setup: from Safari's list of extensions, where Open Settings leads.
         case turnOn
         /// The extension is on. Its other two switches may not be.
         case rest
         case back
         /// From Sunshine's own page in Settings, when iOS won't open that list.
         case byHand
+        /// Quick-Start: the shortcut's page in Shortcuts, and the way back.
+        case add, added
+        /// Its automation's switch there, and the way back.
+        case automation, switched
     }
+
+    static let safari: [Card] = [.turnOn, .rest, .back, .byHand]
+
+    /// In the movie's order. The first is what the window opens with.
+    private let cards: [Card]
 
     /// From Open Settings until the window is back in the page, which shows the steps meanwhile, not the film.
     private(set) var isUp = false
@@ -32,7 +41,7 @@ final class FloatingSteps: NSObject {
 
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private var movie: URL?
-    @ObservationIgnored private var shown = Card.turnOn
+    @ObservationIgnored private var shown: Card
     @ObservationIgnored private var shownAt = ContinuousClock.now
     @ObservationIgnored private var following: Task<Void, Never>?
     /// Safari's last answer on the extension (`follow`).
@@ -41,8 +50,16 @@ final class FloatingSteps: NSObject {
     @ObservationIgnored private var phase = Phase.closed
     @ObservationIgnored private var isPreparing = false
 
+    /// Whose audio session it is: one step's guide comes as the one before it goes.
+    private static weak var current: FloatingSteps?
+
     private enum Phase {
         case closed, opening, open
+    }
+
+    init(_ cards: [Card]) {
+        self.cards = cards
+        shown = cards[0]
     }
 
     // MARK: The page
@@ -56,7 +73,7 @@ final class FloatingSteps: NSObject {
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
         do {
-            let made = try await Self.movie(dark: dark)
+            let made = try await Self.movie(of: cards, dark: dark)
             guard !Task.isCancelled else {
                 try? FileManager.default.removeItem(at: made)
                 return
@@ -64,7 +81,7 @@ final class FloatingSteps: NSObject {
             removeMovie()
             movie = made
         } catch {
-            CaptureLog.line("safari-steps no-movie \(error)")
+            CaptureLog.line("floating-steps no-movie \(error)")
             return
         }
         player.isMuted = true
@@ -72,7 +89,7 @@ final class FloatingSteps: NSObject {
         player.preventsDisplaySleepDuringVideoPlayback = false
         view.playerLayer.player = player
         player.replaceCurrentItem(with: movie.map { AVPlayerItem(url: $0) })
-        show(isUp ? shown : .turnOn)
+        show(isUp ? shown : cards[0])
         if isUp {
             player.play()
         }
@@ -88,7 +105,7 @@ final class FloatingSteps: NSObject {
             controller?.requiresLinearPlayback = true
             controller?.delegate = self
         }
-        CaptureLog.line("safari-steps ready=\(controller == nil ? 0 : 1) after=\(appeared.duration(to: .now))")
+        CaptureLog.line("floating-steps ready=\(controller == nil ? 0 : 1) after=\(appeared.duration(to: .now))")
     }
 
     /// The page is gone.
@@ -101,6 +118,7 @@ final class FloatingSteps: NSObject {
         player.replaceCurrentItem(with: nil)
         view.playerLayer.player = nil
         removeMovie()
+        guard Self.current === self else { return }
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         try? session.setCategory(.soloAmbient)
@@ -108,7 +126,7 @@ final class FloatingSteps: NSObject {
 
     // MARK: The window
 
-    /// Open Settings was tapped. Returns once the window is up, or after 1.5 s without one.
+    /// The way to Settings or Shortcuts was tapped. Returns once the window is up, or after 1.5 s without one.
     func start() async {
         guard !isUp, view.window != nil, controller != nil || isPreparing else { return }
         openSession()
@@ -132,7 +150,7 @@ final class FloatingSteps: NSObject {
         // One more chance: iOS opens the window itself as the app leaves.
         controller?.canStartPictureInPictureAutomaticallyFromInline = phase != .open
         let possible = controller?.isPictureInPicturePossible == true
-        CaptureLog.line("safari-steps up=\(phase == .open ? 1 : 0) asked=\(asked) possible=\(possible ? 1 : 0) after=\(began.duration(to: .now))")
+        CaptureLog.line("floating-steps up=\(phase == .open ? 1 : 0) asked=\(asked) possible=\(possible ? 1 : 0) after=\(began.duration(to: .now))")
         guard isUp else { return }
         shownAt = .now
         following = Task { await follow() }
@@ -143,8 +161,19 @@ final class FloatingSteps: NSObject {
         show(.byHand)
     }
 
-    /// Nothing says when the other two switches are on (iOS 27), so from there it goes by time.
     private func follow() async {
+        if cards == Self.safari {
+            await followInSafari()
+        } else {
+            // Nothing says what the user does in Shortcuts, so there it goes by time alone.
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            show(cards[1])
+        }
+    }
+
+    /// Nothing says when the other two switches are on (iOS 27), so from there it goes by time.
+    private func followInSafari() async {
         var wasOff = false
         while !Task.isCancelled {
             // Not waited for, should Safari not answer an app behind Settings.
@@ -166,9 +195,10 @@ final class FloatingSteps: NSObject {
     private func show(_ card: Card) {
         shown = card
         shownAt = .now
-        player.seek(to: Self.start(of: card), toleranceBefore: .zero, toleranceAfter: .zero)
+        player.seek(to: Self.start(of: cards.firstIndex(of: card) ?? 0), toleranceBefore: .zero, toleranceAfter: .zero)
         if isUp {
-            CaptureLog.line("safari-steps card=\(card) extension=\(isOn.map { $0 ? "on" : "off" } ?? "no-answer")")
+            let safari = cards == Self.safari ? " extension=\(isOn.map { $0 ? "on" : "off" } ?? "no-answer")" : ""
+            CaptureLog.line("floating-steps card=\(card)\(safari)")
         }
     }
 
@@ -176,7 +206,7 @@ final class FloatingSteps: NSObject {
     func stop() async {
         guard isUp else { return }
         following?.cancel()
-        CaptureLog.line("safari-steps back up=\(phase == .open ? 1 : 0)")
+        CaptureLog.line("floating-steps back up=\(phase == .open ? 1 : 0)")
         controller?.canStartPictureInPictureAutomaticallyFromInline = false
         controller?.stopPictureInPicture()
         let began = ContinuousClock.now
@@ -186,7 +216,7 @@ final class FloatingSteps: NSObject {
         phase = .closed
         player.pause()
         isUp = false
-        show(.turnOn)
+        show(cards[0])
     }
 
     // MARK: The movie
@@ -198,22 +228,23 @@ final class FloatingSteps: NSObject {
 
     /// Picture in Picture needs a playback session, though nothing here makes a sound. Someone's music plays on.
     private func openSession() {
+        Self.current = self
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .moviePlayback, options: session.isOtherAudioPlaying ? .mixWithOthers : [])
             try session.setActive(true)
         } catch {
-            CaptureLog.line("safari-steps no-session \(error)")
+            CaptureLog.line("floating-steps no-session \(error)")
         }
     }
 
     /// Each card is a still picture for ten minutes of the movie.
-    private static func start(of card: Card) -> CMTime {
-        CMTime(value: CMTimeValue(card.rawValue) * 600, timescale: 1)
+    private static func start(of index: Int) -> CMTime {
+        CMTime(value: CMTimeValue(index) * 600, timescale: 1)
     }
 
-    private static func movie(dark: Bool) async throws -> URL {
-        let url = URL.temporaryDirectory.appending(path: "safari-steps-\(UUID().uuidString).mp4")
+    private static func movie(of cards: [Card], dark: Bool) async throws -> URL {
+        let url = URL.temporaryDirectory.appending(path: "floating-steps-\(UUID().uuidString).mp4")
         let writer = try AVAssetWriter(url: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -228,11 +259,10 @@ final class FloatingSteps: NSObject {
         let frames = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil)
         try writer.start()
         writer.startSession(atSourceTime: .zero)
-        for card in Card.allCases {
-            try await frames.append(picture(of: card, dark: dark), with: start(of: card))
-        }
         // The last one again is only the end.
-        try await frames.append(picture(of: .byHand, dark: dark), with: CMTime(value: CMTimeValue(Card.allCases.count) * 600, timescale: 1))
+        for (index, card) in (cards + cards.suffix(1)).enumerated() {
+            try await frames.append(picture(of: card, dark: dark), with: start(of: index))
+        }
         frames.finish()
         await writer.finishWriting()
         if let error = writer.error { throw error }
@@ -279,13 +309,13 @@ extension FloatingSteps: AVPictureInPictureControllerDelegate {
     }
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: any Error) {
-        CaptureLog.line("safari-steps failed \(error)")
+        CaptureLog.line("floating-steps failed \(error)")
         Task { @MainActor in phase = .closed }
     }
 
     /// Put back here, by its own button, or closed.
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        CaptureLog.line("safari-steps closed")
+        CaptureLog.line("floating-steps closed")
         Task { @MainActor in phase = .closed }
     }
 
@@ -323,11 +353,7 @@ struct StepsList: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(steps.indices, id: \.self) { index in
                 HStack(spacing: 12) {
-                    Image(systemName: steps[index].icon)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 34, height: 34)
-                        .background(Theme.accent.opacity(0.18), in: Circle())
+                    StepIcon(name: steps[index].icon)
                         // The line down to the next step.
                         .overlay(alignment: .bottom) {
                             if index < steps.count - 1 {
@@ -335,13 +361,27 @@ struct StepsList: View {
                                     .fill(Color.primary.opacity(0.15))
                                     .frame(width: 1.5, height: 10)
                                     .offset(y: 10)
+                                    .accessibilityHidden(true)
                             }
                         }
-                        .accessibilityHidden(true)
                     Text(steps[index].words)
                         .foregroundStyle(.primary)
                 }
             }
         }
+    }
+}
+
+/// A step's icon, in amber.
+struct StepIcon: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(Theme.accent)
+            .frame(width: 34, height: 34)
+            .background(Theme.accent.opacity(0.18), in: Circle())
+            .accessibilityHidden(true)
     }
 }

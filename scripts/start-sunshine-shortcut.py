@@ -1,4 +1,4 @@
-"""Writes "Start Sunshine", the ready-made shortcut that Share automation adds (docs/PROJECT.md), unsigned:
+"""Writes "Start Sunshine", the ready-made shortcut that Quick-Start Sunshine adds (docs/PROJECT.md), unsigned:
 
     When any app in ShieldConfig/ShortcutApps.txt is opened (iOS adds it switched off: the user turns it on in Shortcuts)
     Get Current App
@@ -7,7 +7,7 @@
 
 Usage: python3 start-sunshine-shortcut.py unsigned.shortcut
 Then on a Mac: shortcuts sign --mode anyone --input unsigned.shortcut --output "Start Sunshine.shortcut" (Apple gets a
-copy), open it, Add Shortcut, Share, Copy iCloud Link. That link goes into `ShareAutomationSteps.shortcut`. It's a copy:
+copy), open it, Add Shortcut, Share, Copy iCloud Link. That link goes into `QuickStartSteps.shortcut`. It's a copy:
 changing the shortcut takes a new link, and the link ends when its owner stops sharing it.
 """
 import plistlib

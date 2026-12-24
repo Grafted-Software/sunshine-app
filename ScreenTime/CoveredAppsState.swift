@@ -5,13 +5,17 @@ import ManagedSettings
 /// finds it out. Apart from that, because the block screen's extension (ShieldConfig) reads it too and has no use for the
 /// other Screen Time frameworks. No log line has a name in it.
 enum CoveredApps {
-    /// How the user's shortcut has shown itself. Nil until it has run as an app opened.
+    /// How the user's shortcut has shown itself. Nil until its setup (`QuickStartSteps`), or until it has run.
     enum Shortcut: String {
+        /// The user has been to Shortcuts to add it, and then to turn its automation on. Nothing says whether they did
+        /// before an app opens.
+        case added, turnedOn
         /// It says which app was opened, so it's there and its automation is on.
         case runs
         /// It asks and doesn't say for which app, so no app can be left open: one made by hand, or an older ready-made one.
         case unnamed
-        /// An app that it asked for was used with nobody asked (`AskFirst.useReached`), so its automation is off, or it's gone.
+        /// It should have run and didn't, so its automation is off, or it's gone: not once since its setup, though an app
+        /// was opened (`leftSunshine`), or an app that it asked for was used with nobody asked (`AskFirst.useReached`).
         case missing
     }
 

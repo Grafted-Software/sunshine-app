@@ -62,7 +62,7 @@ struct SafariSteps: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Settings: prove setup again from when the sheet opened.
     var restart = false
-    @State private var floating = FloatingSteps()
+    @State private var floating = FloatingSteps(FloatingSteps.safari)
     /// From the tap on Open Settings until Settings opens.
     @State private var isLeaving = false
     /// False for the first second, when what is already on isn't news: no animation, no haptic.
@@ -86,7 +86,7 @@ struct SafariSteps: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    SafariGuide(floating: floating)
+                    SetupGuide(film: .safari, floating: floating)
                     Button("Open Settings", action: openSettings)
                         .buttonStyle(SunButtonStyle())
                 } else if !done {

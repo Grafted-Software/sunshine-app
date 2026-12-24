@@ -39,8 +39,8 @@ struct SettingsView: View {
                 flaggedEventsCard
                 sensitivityCard
                 ScreenShareCard()
-                pageLink("Share automation", systemImage: "bolt.fill") {
-                    ShareAutomationView()
+                pageLink("Quick-Start Sunshine", systemImage: "bolt.fill") {
+                    QuickStartView()
                 }
                 SafariMonitoringCard(alwaysShowsSetup: true)
                 AppBlockingCard()

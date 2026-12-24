@@ -4,7 +4,7 @@
 # isn't installed does no harm, and one that isn't chosen in App Monitoring is never asked about: the shortcut runs and
 # does nothing (CoveredApps). Not here: Safari, which has its extension, and Messages and Mail.
 # scripts/start-sunshine-shortcut.py puts them in the shortcut. The block screen says of them that Sunshine will ask from
-# then on, so an app comes in here together with a new link in ShareAutomationSteps.
+# then on, so an app comes in here together with a new link in QuickStartSteps.
 
 # Social and messages
 Instagram	com.burbn.instagram	MH9GU9K5PX

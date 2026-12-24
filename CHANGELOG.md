@@ -11,20 +11,22 @@ All dates are 2026. New entries go at the top.
   app. From then on the shortcut asks as soon as the app opens, and the app is open between shares. For an app that wasn't
   chosen it does nothing. One that was chosen and isn't in the shortcut stays blocked until the user shares: before, all
   apps were open between shares, and only a minute of its use, asked by nobody, showed that it was missing. A name has to
-  come twice, so an app opened just before or after isn't taken for the one behind the block screen. Share automation has
-  a ✓ next to each app that asks. An app chosen with its whole category is asked for as well, but stays blocked between
-  shares: iOS only says which category it is. Files: `ScreenTime/CoveredApps.swift` (what it knows is in
+  come twice, so an app opened just before or after isn't taken for the one behind the block screen. Settings →
+  Quick-Start Sunshine has a ✓ next to each app that asks. An app chosen with its whole category is asked for as well, but
+  stays blocked between shares: iOS only says which category it is. Files: `ScreenTime/CoveredApps.swift` (what it knows is in
   `CoveredAppsState.swift`), `ScreenTime/AskFirst.swift`, `ScreenTime/LockGrace.swift` (`applyShields`),
   `Shared/CaptureLaunch.swift` (`ShieldStart`), `ShieldAction/ShieldActionExtension.swift`,
-  `App/AppIntents/SunshineShortcuts.swift`, `App/Onboarding/ShareAutomationPage.swift`.
+  `App/AppIntents/SunshineShortcuts.swift`, `App/Onboarding/QuickStartPage.swift`.
 - **The block screen says what a Start does for the shortcut** (Dec 24). Root cause: the shortcut runs behind the block
   screen too, but for an app that Sunshine hasn't learned yet it does nothing, so it looked broken (field
   testing). Now the block screen of an app that's in the ready-made shortcut goes
-  on "From then on, Sunshine asks right away." until the app is learned. And once an app was used with nobody asked, which
-  blocks all of them all day, every app's says that the shortcut didn't ask and where its switch is. Files:
-  `ShieldConfig/ShieldConfigurationExtension.swift`, `ShieldConfig/ShortcutApps.txt`, `project.yml`.
-- **App Monitoring says to decide the apps with the accountability partner** (the owner's words), in onboarding and in
-  Settings. Files: `App/Onboarding/BlockedAppsPage.swift`, `App/Views/SettingsView.swift`.
+  on "From then on, Sunshine asks right away." until the app is learned, and before the shortcut's first run also what to
+  answer when Shortcuts asks for permission. When the shortcut should have run and didn't, it says so and where its switch
+  is: once the user has started from a block screen after setting it up, or once an app was used with nobody asked, which
+  blocks all of them all day. Files: `ShieldConfig/ShieldConfigurationExtension.swift`, `ShieldConfig/ShortcutApps.txt`,
+  `ScreenTime/CoveredAppsState.swift`, `ScreenTime/CoveredApps.swift` (`leftSunshine`), `project.yml`.
+- **Settings' App Monitoring says to decide the apps with the accountability partner** (the owner's words). Onboarding's
+  page says it in words of its own already. File: `App/Views/SettingsView.swift`.
 - **The ready-made shortcut covers 113 popular apps, and adding it takes one tap in Shortcuts, its switch another.** Root
   cause: its setup asked which apps, but such a question takes a single app, and the automation arrived switched off with
   nothing to say so (tried on iOS 27.2). Now the apps are in it and one automation covers them all. The setup page can ask
@@ -33,18 +35,18 @@ All dates are 2026. New entries go at the top.
   its own, which opens Shortcuts' list of automations. Any other app is added from the same list. It goes back to the app
   that was opened whatever the answer. A script writes it, for the next change. Files:
   `scripts/start-sunshine-shortcut.py` (the apps are in `ShieldConfig/ShortcutApps.txt`),
-  `App/Onboarding/ShareAutomationPage.swift`.
-- **Onboarding has a page for the shortcut, after App Monitoring** (skipped when no apps are chosen). It was only in
-  Settings → Share automation, where a new user doesn't look. Its steps are like the Safari page's: add the shortcut, turn
-  on its automation, open one of the chosen apps. They're done once the shortcut has run and one app asks, because
-  Sunshine can't look into Shortcuts.
-  Onboarding counts as complete from this page on, so the shortcut can already ask there: before, Start Sharing did nothing
-  until **Begin**. **Not now** leaves things as they are, and **Continue** comes once the shortcut has run. Settings has
-  the same steps.
-  The page says what's wrong when there's no ✓ (Dec 24, after a test that got stuck there): that iOS adds the automation
-  switched off, that an app was opened and the shortcut didn't run, or that it's one that gives no app's name (an older
-  one, or the user's own) and has to go before this one comes. Files:
-  `App/Onboarding/ShareAutomationPage.swift`, `App/ContentView.swift`, `App/Onboarding/StepRow.swift` (`StepCard`).
+  `App/Onboarding/QuickStartPage.swift`.
+- **Onboarding has a page for the shortcut after App Monitoring: Quick-Start Sunshine** (skipped when no apps are chosen).
+  It was only in Settings → Share automation, where a new user doesn't look; that page has the new name too. Two steps like
+  the Safari page's: add the shortcut, turn on its automation. In each a short film of what to tap plays, and the same
+  steps float over Shortcuts, and then say to come back (Dec 24, the owner's). Sunshine can't look into Shortcuts, so a
+  step is done once the user is back from there. A third step, to open one of the chosen apps as proof, went again: it was
+  confusing and could hold people up (field testing). If the shortcut hasn't run by the time the user has started from a
+  block screen, that and the page say so. Onboarding counts as complete from this page on, so the shortcut can already ask
+  there: before, Start Sharing did nothing until **Begin**. **Not now** leaves things as they are. In Settings the apps are
+  chosen on the page as well, and a shortcut that gives no app's name (an older one, or the user's own) has to go before
+  this one comes. Files: `App/Onboarding/QuickStartPage.swift`, `App/Onboarding/SetupGuide.swift` and the films beside it,
+  `App/Onboarding/FloatingSteps.swift`, `App/ContentView.swift`, `App/Onboarding/StepRow.swift` (`StepCard`).
 - **Ask first is on for everyone** (a Developer switch until now). Whoever has the shortcut keeps the monitored apps that
   it asks for open between shares, so they show in search and can notify: Sunshine asks as one opens and blocks them after
   a skipped or ended share. Until the shortcut has asked for the first time they're blocked all day, as before, and again
@@ -77,12 +79,12 @@ private window more than it needs.
   film (12 s, looping, no sound, light and dark) is the real Settings app, with every other extension's row left blank.
   Open Settings puts the steps in a Picture in Picture window, which goes away on the way back. The window follows along
   (Dec 24, the owner's): two steps, the next two as soon as Safari says that the extension is on, and 12 s later "Return to
-  Sunshine", with an arrow to the window's own button at its top right, which does that. With all five steps it lay over
-  the switches; now it's little more than half as high. October's floating guide
-  never showed on an iPhone; this one is an ordinary player on the page (`docs/LEARNINGS.md`, "iOS platform"). Settings
-  opens with or without the window, and the log says how it went (`safari-steps`). It needs the background mode `audio`
-  (Audio, AirPlay, and Picture in Picture). With Reduce Motion the steps show in the film's place. Files:
-  `App/Onboarding/FloatingSteps.swift`, `App/Onboarding/SafariGuide.swift` and the two films beside it.
+  Sunshine", with an arrow to the window's own button at its top right, which does that. That one looks like the others:
+  all in amber it was odd. With all five steps the window lay over the switches; now it's little more than half as high.
+  October's floating guide never showed on an iPhone; this one is an ordinary player on the page (`docs/LEARNINGS.md`,
+  "iOS platform"). Settings opens with or without the window, and the log says how it went (`floating-steps`). It needs the
+  background mode `audio` (Audio, AirPlay, and Picture in Picture). With Reduce Motion the steps show in the film's place.
+  Files: `App/Onboarding/FloatingSteps.swift`, `App/Onboarding/SetupGuide.swift` and the two films beside it.
 - **Open Settings can stop on the list of extensions** instead of Sunshine's own page there (field testing; FB21458882),
   so the film and the steps start with "Tap Sunshine". It can also throw with Settings open, which no longer counts as
   Settings not opening.
@@ -105,8 +107,8 @@ private window more than it needs.
   turn the automation on, tap Add Shortcut. Sunshine can't read the names of the monitored apps or hand them to
   Shortcuts, so the page draws them, to choose the same ones. Its steps are checked off once the shortcut has asked, with
   when it last did: `shortcutAskedAt`, or ask first's own record while that's on, which is forgotten when the automation
-  goes missing. Files: `App/Views/ShareAutomationView.swift`, `App/ScreenCaptureManager.swift` (`shortcutStartSharing`),
-  `Core/Capture/CaptureDefaults.swift`.
+  goes missing. The page is Quick-Start Sunshine now (above). Files: `App/ScreenCaptureManager.swift`
+  (`shortcutStartSharing`), `Core/Capture/CaptureDefaults.swift`.
 - **After a cancelled prompt the shortcut goes back to the app and its block screen.** Root cause: Start Sharing has to
   bring Sunshine forward for Apple's prompt, and going back to the app is opening it, which runs the automation again: the
   prompt came back after 2 s, so the shortcut opened Sunshine instead. Fix: Is Screen Shared also says yes for 5 s after a

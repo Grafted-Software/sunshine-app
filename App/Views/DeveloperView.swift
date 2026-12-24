@@ -92,6 +92,7 @@ struct DeveloperView: View {
             DevSetting(note: "Shows onboarding's pages again, from the first. You stay signed in, and nothing is cleared.") {
                 Button("See onboarding again") {
                     CaptureDefaults.safariSetupStartedAt = nil
+                    CoveredApps.shortcut = nil
                     flow.showsAgain = true
                 }
                 .buttonStyle(SunButtonStyle(prominent: false, compact: true))
