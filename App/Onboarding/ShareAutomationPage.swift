@@ -20,7 +20,7 @@ struct ShareAutomationPage: View {
         } footer: {
             if shown.runs || shown.shortcut == .unnamed {
                 Button("Continue", action: nav.next)
-                    .buttonStyle(SunButtonStyle())
+                    .buttonStyle(SunButtonStyle(prominent: shown.runs))
             } else {
                 Button("Not now", action: nav.next)
                     .buttonStyle(SunButtonStyle(prominent: false))

@@ -32,9 +32,9 @@ struct SafariGuide: View {
                 } else {
                     StepsList(steps: Self.parts.map(\.step))
                         .font(.subheadline)
-                        .padding(.vertical, 8)
+                        .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.card)
+                        .background(Theme.background)
                 }
             }
             .opacity(floating.isUp ? 0 : 1)
