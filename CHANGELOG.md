@@ -192,7 +192,12 @@ away Apple's card, go back. And blocking the apps all day hides them from Spotli
 - iOS only: no other client blocks apps. In use on a phone for a day and an evening (field testing, Dec 22 and
   23): one tap to share, on about 2 s after the app is opened, and a block after every lock and every stopped share.
 
-## Unreleased
+## 0.3.5 (Dec 23: Mac build 16, Windows, and Android versionCode 10)
+Built from 2dc2e32 and published on freesunshine.app. It has the entries below that name the Mac, Windows, Android or
+every client, down to 0.3.4: the second look 5 s after the first, the head (logged only), Upload flagged captures, and
+Freepik's suggestive part. Release notes: `docs/releases/0.3.5.md`.
+
+## Every client (Dec 18): the second look
 - **The second look is 5 s after the first, on every client (Dec 18).** Root cause: iOS reported a shirtless man on
   screen about 4 s (field testing): screen share held the first capture and confirmed it with a capture 4.1 s later,
   and any flagged capture inside the window could confirm, however soon. Fix: a held capture is confirmed only by a
