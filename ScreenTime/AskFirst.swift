@@ -401,7 +401,7 @@ enum AskFirst {
         stopWatch()
         resting = false
         shortcutSeenAt = nil
-        CoveredApps.ranAt = nil
+        CoveredApps.shortcut = .missing
         applyShields()
         log("\(about) blocked-all-day")
     }

@@ -157,7 +157,8 @@ targets:
     platform: iOS
     deploymentTarget: "27.0"
     sources:
-      - ShieldConfig
+      - ShieldConfig # with the ready-made shortcut's list of apps
+      - ScreenTime/CoveredAppsState.swift # Foundation and ManagedSettings only
     info:
       path: ShieldConfig/Info.plist
       properties:

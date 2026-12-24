@@ -3,8 +3,8 @@ import SwiftUI
 import UIKit
 
 /// The guide in Safari setup's first step: a 12-second film of the switches being turned on, again and again, with each
-/// part's words under it. The steps that float over Settings lie behind it, in the same place. They show in its stead
-/// from Open Settings on, and always with Reduce Motion or with videos set not to play by themselves.
+/// part's words under it. With Reduce Motion, or with videos set not to play by themselves, a list of the steps. What
+/// floats over Settings lies behind it, and shows in its stead from Open Settings on.
 struct SafariGuide: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -12,34 +12,42 @@ struct SafariGuide: View {
     let floating: FloatingSteps
     @State private var part = 0
 
-    /// The film's parts: the second each starts at, and its words.
-    fileprivate static let parts: [(start: Double, words: LocalizedStringKey)] = [
-        (0, "Tap **Sunshine**"),
-        (1.85, "Turn on **Allow Extension**"),
-        (4.25, "Turn on **Allow in Private Browsing**"),
-        (6.65, "Tap **All Websites**, then **Allow**")
+    /// The film's parts: the second each starts at, and its step.
+    fileprivate static let parts: [(start: Double, step: StepsList.Step)] = [
+        (0, .init(icon: "sun.max.fill", words: "Tap **Sunshine**")),
+        (1.85, .init(icon: "switch.2", words: "Turn on **Allow Extension**")),
+        (4.25, .init(icon: "switch.2", words: "Turn on **Allow in Private Browsing**")),
+        (6.65, .init(icon: "globe", words: "Tap **All Websites**, then **Allow**"))
     ]
 
     var body: some View {
         let dark = colorScheme == .dark
         let plays = !reduceMotion && UIAccessibility.isVideoAutoplayEnabled
         VStack(spacing: 10) {
-            ZStack {
-                StepsLayer(view: floating.view)
+            Group {
                 if plays {
                     SafariFilm(dark: dark, plays: scenePhase == .active && !floating.isUp, part: $part)
                         .id(dark)
-                        .opacity(floating.isUp ? 0 : 1)
+                        .aspectRatio(1.5, contentMode: .fit)
+                } else {
+                    StepsList(steps: Self.parts.map(\.step))
+                        .font(.subheadline)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.card)
                 }
             }
-            .aspectRatio(1.5, contentMode: .fit)
+            .opacity(floating.isUp ? 0 : 1)
+            .background {
+                StepsLayer(view: floating.view)
+            }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             if plays {
                 // All of them, one showing, so the page keeps its height.
                 ZStack {
                     ForEach(Self.parts.indices, id: \.self) { index in
                         let shows = index == part && !floating.isUp
-                        Text(Self.parts[index].words)
+                        Text(Self.parts[index].step.words)
                             .multilineTextAlignment(.center)
                             .opacity(shows ? 1 : 0)
                             // One is gone before the next comes: over each other they can't be read.
@@ -55,7 +63,7 @@ struct SafariGuide: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("In Safari's settings, tap Sunshine. Turn on Allow Extension and Allow in Private Browsing. Tap All Websites, then Allow.")
         .task(id: dark) {
-            await floating.prepare([.safari, .safariByHand], dark: dark)
+            await floating.prepare(dark: dark)
         }
         .onDisappear {
             floating.close()
@@ -63,20 +71,68 @@ struct SafariGuide: View {
     }
 }
 
-extension StepsCard {
-    /// From Safari's list of extensions, where Open Settings leads.
-    static let safari = StepsCard(steps: [
-        Step(icon: "sun.max.fill", words: "Tap **Sunshine**"),
-        Step(icon: "switch.2", words: "Turn on **Allow Extension**"),
-        Step(icon: "switch.2", words: "Turn on **Private Browsing**"),
-        Step(icon: "globe", words: "**All Websites** → **Allow**"),
-        Step(icon: "arrow.uturn.backward", words: "Reopen **Sunshine**")
-    ])
+/// What floats over Settings: two steps at a time, in few words, and then the way back. iOS opens the window 3/4 as wide
+/// as an iPhone's screen and at least 96 points high, in the corner where a floating video was last left. So the cards
+/// are flat, to lie on as little of Settings as they can, and all of one shape, or the window would change its own.
+struct StepsCard: View {
+    static let size = CGSize(width: 300, height: 112)
 
-    /// From Sunshine's own page in Settings, when iOS won't open that list.
-    static let safariByHand = StepsCard(steps: [
-        Step(icon: "safari.fill", words: "Back → Safari → **Extensions**")
-    ] + safari.steps)
+    let card: FloatingSteps.Card
+
+    var body: some View {
+        Group {
+            switch card {
+            case .turnOn:
+                StepsList(steps: [
+                    .init(icon: "sun.max.fill", words: "Tap **Sunshine**"),
+                    .init(icon: "switch.2", words: "Turn on **Allow Extension**")
+                ])
+            case .rest:
+                StepsList(steps: [
+                    .init(icon: "switch.2", words: "Turn on **Private Browsing**"),
+                    .init(icon: "globe", words: "**All Websites** → **Allow**")
+                ])
+            case .byHand:
+                StepsList(steps: [
+                    .init(icon: "safari.fill", words: "Back → Safari → **Extensions**"),
+                    .init(icon: "sun.max.fill", words: "**Sunshine** → **Allow Extension**")
+                ])
+            case .back:
+                wayBack
+            }
+        }
+        .font(.system(size: 17, design: .rounded))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .padding(.horizontal, 18)
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .leading)
+        .background(card == .back ? Theme.accent : Theme.card)
+    }
+
+    /// The window has a button back to the app of its own, at the top right, which shows after a tap on the window. So the
+    /// arrow leads there, to a drawing of it in the same place: its middle is 26 points in on the screen, about 28 here.
+    private var wayBack: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Return to **Sunshine**")
+                    .font(.system(size: 20, design: .rounded))
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.right")
+                    .fontWeight(.bold)
+                Image(systemName: "pip.exit")
+                    .frame(width: 34, height: 34)
+                    .background(Theme.ink.opacity(0.14), in: Circle())
+            }
+            .frame(height: 34)
+            .padding(.trailing, -7)
+            Text("once **Private Browsing** and **All Websites** are on")
+                .font(.system(size: 14, design: .rounded))
+                .lineLimit(2)
+        }
+        .padding(.top, 11)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .foregroundStyle(Theme.ink)
+    }
 }
 
 /// The floating steps' own player, in the page.

@@ -8,8 +8,22 @@ import UIKit
 /// the plain way: a short movie of the steps (`StepsCard`) in a player on the page, and a controller made only once
 /// that player shows its first picture. Settings opens with or without the window; the log says how it went
 /// (`safari-steps`).
+///
+/// It follows along (Dec 24, the owner's): two steps, the next two once Safari says that the extension is on, and then the
+/// way back. An app runs on while its window is up, so it can ask Safari and turn the page.
 @MainActor @Observable
 final class FloatingSteps: NSObject {
+    /// What the window shows (`StepsCard`), in the movie's order.
+    enum Card: Int, CaseIterable {
+        /// From Safari's list of extensions, where Open Settings leads.
+        case turnOn
+        /// The extension is on. Its other two switches may not be.
+        case rest
+        case back
+        /// From Sunshine's own page in Settings, when iOS won't open that list.
+        case byHand
+    }
+
     /// From Open Settings until the window is back in the page, which shows the steps meanwhile, not the film.
     private(set) var isUp = false
 
@@ -17,8 +31,12 @@ final class FloatingSteps: NSObject {
     let view = PlayerView()
 
     @ObservationIgnored private let player = AVPlayer()
-    @ObservationIgnored private var movies: [URL] = []
-    @ObservationIgnored private var shown = 0
+    @ObservationIgnored private var movie: URL?
+    @ObservationIgnored private var shown = Card.turnOn
+    @ObservationIgnored private var shownAt = ContinuousClock.now
+    @ObservationIgnored private var following: Task<Void, Never>?
+    /// Safari's last answer on the extension (`follow`).
+    @ObservationIgnored private var isOn: Bool?
     @ObservationIgnored private var controller: AVPictureInPictureController?
     @ObservationIgnored private var phase = Phase.closed
     @ObservationIgnored private var isPreparing = false
@@ -29,34 +47,35 @@ final class FloatingSteps: NSObject {
 
     // MARK: The page
 
-    /// Makes a movie of each card and then the controller, so all is ready before Open Settings. The first card shows.
-    /// Runs again when the colors change.
-    func prepare(_ cards: [StepsCard], dark: Bool) async {
+    /// Makes the movie and then the controller, so all is ready before Open Settings. Runs again when the colors change.
+    func prepare(dark: Bool) async {
         isPreparing = true
         defer { isPreparing = false }
         let appeared = ContinuousClock.now
         // The page slides in first: drawing the steps would hold it up.
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
-        var made: [URL] = []
         do {
-            for card in cards {
-                made.append(try await Self.movie(of: card, dark: dark))
+            let made = try await Self.movie(dark: dark)
+            guard !Task.isCancelled else {
+                try? FileManager.default.removeItem(at: made)
+                return
             }
+            removeMovie()
+            movie = made
         } catch {
             CaptureLog.line("safari-steps no-movie \(error)")
-        }
-        guard made.count == cards.count, !Task.isCancelled else {
-            Self.remove(made)
             return
         }
-        Self.remove(movies)
-        movies = made
         player.isMuted = true
         player.allowsExternalPlayback = false
         player.preventsDisplaySleepDuringVideoPlayback = false
         view.playerLayer.player = player
-        show(0)
+        player.replaceCurrentItem(with: movie.map { AVPlayerItem(url: $0) })
+        show(isUp ? shown : .turnOn)
+        if isUp {
+            player.play()
+        }
         guard controller == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
         openSession()
         let began = ContinuousClock.now
@@ -72,26 +91,16 @@ final class FloatingSteps: NSObject {
         CaptureLog.line("safari-steps ready=\(controller == nil ? 0 : 1) after=\(appeared.duration(to: .now))")
     }
 
-    /// One of the cards, in the window too while it's up.
-    func show(_ card: Int) {
-        guard movies.indices.contains(card) else { return }
-        shown = card
-        player.replaceCurrentItem(with: AVPlayerItem(url: movies[card]))
-        if isUp {
-            player.play()
-        }
-    }
-
     /// The page is gone.
     func close() {
+        following?.cancel()
         controller?.stopPictureInPicture()
         controller = nil
         phase = .closed
         isUp = false
         player.replaceCurrentItem(with: nil)
         view.playerLayer.player = nil
-        Self.remove(movies)
-        movies = []
+        removeMovie()
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         try? session.setCategory(.soloAmbient)
@@ -124,11 +133,49 @@ final class FloatingSteps: NSObject {
         controller?.canStartPictureInPictureAutomaticallyFromInline = phase != .open
         let possible = controller?.isPictureInPicturePossible == true
         CaptureLog.line("safari-steps up=\(phase == .open ? 1 : 0) asked=\(asked) possible=\(possible ? 1 : 0) after=\(began.duration(to: .now))")
+        guard isUp else { return }
+        shownAt = .now
+        following = Task { await follow() }
+    }
+
+    /// iOS won't open Safari's extensions, so the way there comes first.
+    func showByHand() {
+        show(.byHand)
+    }
+
+    /// Nothing says when the other two switches are on (iOS 27), so from there it goes by time.
+    private func follow() async {
+        var wasOff = false
+        while !Task.isCancelled {
+            // Not waited for, should Safari not answer an app behind Settings.
+            isOn = nil
+            Task { isOn = await SafariExtension.isOn() }
+            try? await Task.sleep(for: .milliseconds(500))
+            wasOff = wasOff || isOn == false
+            if isOn == true && wasOff { break }
+            // On from the start, or no answer: as long as it takes to get there.
+            if isOn != false && shownAt.duration(to: .now) > .seconds(8) { break }
+        }
+        guard !Task.isCancelled else { return }
+        show(.rest)
+        try? await Task.sleep(for: .seconds(12))
+        guard !Task.isCancelled else { return }
+        show(.back)
+    }
+
+    private func show(_ card: Card) {
+        shown = card
+        shownAt = .now
+        player.seek(to: Self.start(of: card), toleranceBefore: .zero, toleranceAfter: .zero)
+        if isUp {
+            CaptureLog.line("safari-steps card=\(card) extension=\(isOn.map { $0 ? "on" : "off" } ?? "no-answer")")
+        }
     }
 
     /// Back in the app: the window goes back into the page, then the film shows again.
     func stop() async {
         guard isUp else { return }
+        following?.cancel()
         CaptureLog.line("safari-steps back up=\(phase == .open ? 1 : 0)")
         controller?.canStartPictureInPictureAutomaticallyFromInline = false
         controller?.stopPictureInPicture()
@@ -139,17 +186,14 @@ final class FloatingSteps: NSObject {
         phase = .closed
         player.pause()
         isUp = false
-        if shown != 0 {
-            show(0)
-        }
+        show(.turnOn)
     }
 
     // MARK: The movie
 
-    private static func remove(_ movies: [URL]) {
-        for movie in movies {
-            try? FileManager.default.removeItem(at: movie)
-        }
+    private func removeMovie() {
+        if let movie { try? FileManager.default.removeItem(at: movie) }
+        movie = nil
     }
 
     /// Picture in Picture needs a playback session, though nothing here makes a sound. Someone's music plays on.
@@ -163,19 +207,18 @@ final class FloatingSteps: NSObject {
         }
     }
 
-    /// The card as a movie: one picture, held for ten minutes.
-    private static func movie(of card: StepsCard, dark: Bool) async throws -> URL {
-        let renderer = ImageRenderer(content: card.environment(\.colorScheme, dark ? .dark : .light))
-        renderer.scale = 4 // the window can be pinched to nearly the phone's width
-        renderer.isOpaque = true
-        guard let image = renderer.cgImage, let picture = pixels(of: image) else { throw CocoaError(.fileWriteUnknown) }
+    /// Each card is a still picture for ten minutes of the movie.
+    private static func start(of card: Card) -> CMTime {
+        CMTime(value: CMTimeValue(card.rawValue) * 600, timescale: 1)
+    }
 
+    private static func movie(dark: Bool) async throws -> URL {
         let url = URL.temporaryDirectory.appending(path: "safari-steps-\(UUID().uuidString).mp4")
         let writer = try AVAssetWriter(url: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: image.width,
-            AVVideoHeightKey: image.height,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
                 AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB,
@@ -185,32 +228,41 @@ final class FloatingSteps: NSObject {
         let frames = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil)
         try writer.start()
         writer.startSession(atSourceTime: .zero)
-        // The second frame is only the end: each takes the encoder a while (0.2 s in a simulator).
-        for time in [CMTime.zero, CMTime(value: 600, timescale: 1)] {
-            try await frames.append(picture, with: time)
+        for card in Card.allCases {
+            try await frames.append(picture(of: card, dark: dark), with: start(of: card))
         }
+        // The last one again is only the end.
+        try await frames.append(picture(of: .byHand, dark: dark), with: CMTime(value: CMTimeValue(Card.allCases.count) * 600, timescale: 1))
         frames.finish()
         await writer.finishWriting()
         if let error = writer.error { throw error }
         return url
     }
 
-    private static func pixels(of image: CGImage) -> CVReadOnlyPixelBuffer? {
+    /// Four pixels to a point: the window can be pinched to nearly the phone's width.
+    private static let width = Int(StepsCard.size.width) * 4
+    private static let height = Int(StepsCard.size.height) * 4
+
+    private static func picture(of card: Card, dark: Bool) throws -> CVReadOnlyPixelBuffer {
+        let renderer = ImageRenderer(content: StepsCard(card: card).environment(\.colorScheme, dark ? .dark : .light))
+        renderer.scale = 4
+        renderer.isOpaque = true
         var made: CVPixelBuffer?
         let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary
-        guard CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA, attributes, &made) == kCVReturnSuccess,
-              let made else { return nil }
+        guard let image = renderer.cgImage,
+              CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, attributes, &made) == kCVReturnSuccess,
+              let made else { throw CocoaError(.fileWriteUnknown) }
         CVPixelBufferLockBaseAddress(made, [])
         let context = CGContext(
             data: CVPixelBufferGetBaseAddress(made),
-            width: image.width,
-            height: image.height,
+            width: width,
+            height: height,
             bitsPerComponent: 8,
             bytesPerRow: CVPixelBufferGetBytesPerRow(made),
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         )
-        context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        context?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         CVPixelBufferUnlockBaseAddress(made, [])
         return CVReadOnlyPixelBuffer(unsafeBuffer: made)
     }
@@ -291,22 +343,5 @@ struct StepsList: View {
                 }
             }
         }
-    }
-}
-
-/// Steps as the window shows them: it's about 230 points wide on an iPhone, so few words, one line each.
-struct StepsCard: View {
-    typealias Step = StepsList.Step
-
-    let steps: [Step]
-
-    var body: some View {
-        StepsList(steps: steps)
-            .font(.system(size: 17, design: .rounded))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .padding(.horizontal, 18)
-            .frame(width: 300, height: CGFloat(steps.count) * 44 + 24, alignment: .leading)
-            .background(Theme.card)
     }
 }

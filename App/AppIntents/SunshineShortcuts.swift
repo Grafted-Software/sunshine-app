@@ -33,6 +33,7 @@ struct IsScreenSharedIntent: AppIntent {
         // shortcut writes "app:" before the name, which tells it from one that leaves App empty even when it has
         // no name to give.
         let asks = app.map { CoveredApps.opened($0.hasPrefix("app:") ? String($0.dropFirst(4)) : $0) }
+        if app == nil { CoveredApps.openedUnnamed() }
         let known = asks.map { $0 ? " asks=1" : " asks=0" } ?? ""
         CaptureLog.line("shortcut-is-screen-shared \(sharing ? 1 : 0)\(skipped ? " just-skipped" : "")\(known)")
         return .result(value: sharing || skipped || asks == false)

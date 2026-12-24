@@ -112,7 +112,7 @@ expect(AskFirst.blockEndsAt == nil, "with no end")
 Phone.shares = true
 Phone.open(Phone.video)
 expect(allBlocked && !Sunshine.sharing, "opened for the first time: its block screen, and no prompt")
-expect(CoveredApps.ranAt != nil && !CoveredApps.hasPairs, "the shortcut has shown that it runs, and no more")
+expect(CoveredApps.shortcut == .runs && !CoveredApps.hasPairs, "the shortcut has shown that it runs, and no more")
 Phone.wait(3)
 Phone.start(then: Phone.video)
 expect(Sunshine.sharing && allOpen && CoveredApps.tokens == [Phone.video], "Start, shared, and back: learned")
@@ -162,6 +162,14 @@ Sunshine.endShare()
 Phone.openAndStart(Phone.video, then: Phone.video, Phone.Start(isNameless: true))
 expect(CoveredApps.tokens == [Phone.video], "named the second time, with another app in between: learned")
 
+// A shortcut that never says which app was opened: known as such, unless there's one that does.
+start(learned: false)
+CoveredApps.openedUnnamed()
+expect(CoveredApps.shortcut == .unnamed, "without a name: nothing to learn from")
+Phone.open(Phone.video)
+CoveredApps.openedUnnamed()
+expect(CoveredApps.shortcut == .runs, "beside one with names: it runs")
+
 // Not back to the app, or only later: nothing is learned.
 for how in [Phone.Start(), Phone.Start(onHome: 11)] {
     start(learned: false)
@@ -202,7 +210,7 @@ Phone.wait(15 * minute + 2)
 expect(AskFirst.isResting && isOpen(Phone.video, Phone.chat, Phone.shop), "taken for the app opened before and after it: open")
 Phone.open(Phone.shop)
 Phone.wait(62)
-expect(allBlocked && AskFirst.shortcutSeenAt == nil && CoveredApps.ranAt == nil, "a minute of it: blocked")
+expect(allBlocked && AskFirst.shortcutSeenAt == nil && CoveredApps.shortcut == .missing, "a minute of it: blocked")
 Phone.shares = true
 Phone.start(then: Phone.shop)
 Phone.wait(30)
@@ -279,9 +287,11 @@ Phone.automation = false
 Phone.open(Phone.video)
 Phone.wait(62)
 expect(allBlocked && AskFirst.shortcutSeenAt == nil, "the automation is off: blocked")
+expect(CoveredApps.shortcut == .missing, "which the block screen says")
 Phone.automation = true
 Sunshine.share()
 Phone.open(Phone.chat)
+expect(CoveredApps.shortcut == .runs, "until it runs again")
 Sunshine.endShare()
 Phone.leave()
 Phone.wait(15 * minute + 2)

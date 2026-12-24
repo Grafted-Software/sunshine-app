@@ -133,7 +133,7 @@ struct SafariSteps: View {
             await floating.start()
             isLeaving = false
             if await !flow.openSafariSettings() {
-                floating.show(1)
+                floating.showByHand()
                 openAppSettings()
             }
         }

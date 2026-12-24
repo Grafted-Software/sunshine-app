@@ -14,34 +14,13 @@ import ManagedSettings
 /// A wrong pair would leave an app open that nobody is asked about. So a name has to come twice, and a Start on a paired
 /// app's block screen that the shortcut hasn't named puts the pair in doubt. `AskFirst.useReached` is behind all of it.
 ///
-/// Compiled into the app, which pairs, and the activity monitor extension, which reads the pairs. They stay in the App
-/// Group on this phone, and no log line has a name in it.
-enum CoveredApps {
+/// Compiled into the app, which pairs, and the activity monitor extension, which reads the pairs (`CoveredAppsState.swift`).
+extension CoveredApps {
     /// Going back to an app runs the shortcut again, at most 1 s after Sunshine left the screen (field testing, 48
     /// times), and a little later by way of the Home Screen. After this it's another opening.
     private static let returnSeconds: TimeInterval = 10
     /// A name from before a press on a block screen is that app's if it's no older than this.
     private static let recentSeconds: TimeInterval = 20
-
-    private enum Keys {
-        static let apps = "coveredApps"
-        static let ranAt = "coveredAppsRanAt"
-    }
-
-    private static var defaults: UserDefaults? { UserDefaults(suiteName: "group.com.graftedsoftware.sunshine") }
-
-    private struct App: Codable {
-        /// Nil when iOS only gave its category: the shortcut asks for it, but it can't be left open by itself.
-        var token: ApplicationToken?
-        /// False while the name has come once, or the pair is in doubt.
-        var isPaired: Bool
-    }
-
-    /// By the name the shortcut gives.
-    private static var apps: [String: App] {
-        get { defaults?.data(forKey: Keys.apps).flatMap { try? JSONDecoder().decode([String: App].self, from: $0) } ?? [:] }
-        set { defaults?.set(try? JSONEncoder().encode(newValue), forKey: Keys.apps) }
-    }
 
     /// Start was pressed on an app's block screen, and the user hasn't been back to the app yet.
     private struct Press {
@@ -54,29 +33,15 @@ enum CoveredApps {
     // In memory only: Sunshine keeps running from the app's opening to the way back.
     private static var press: Press?
     private static var last: (name: String, at: Date)?
-
-    // MARK: - State
-
-    /// The chosen apps that can be open between shares.
-    static var tokens: Set<ApplicationToken> { Set(apps.values.filter(\.isPaired).compactMap(\.token)) }
-
-    /// The shortcut asks for at least one app.
-    static var hasPairs: Bool { apps.values.contains(where: \.isPaired) }
-
-    /// When the shortcut last ran as an app opened, so it's there and its automation is on. Nil until then, and again
-    /// once ask first finds it missing.
-    static var ranAt: Date? {
-        get { defaults?.object(forKey: Keys.ranAt) as? Date }
-        set { defaults?.set(newValue, forKey: Keys.ranAt) }
-    }
-
-    // MARK: - The app
+    /// Start was pressed on a block screen since Sunshine started, or since the page began to wait for the shortcut
+    /// (`ShareAutomationSteps`).
+    static var startPressed = false
 
     /// Is Screen Shared: the shortcut ran as `name` was opened, sharing or not. Returns whether it's to ask. The name is
     /// empty if the shortcut found none, and Sunshine's own if Start on the block screen was quicker.
     static func opened(_ name: String) -> Bool {
         let now = Date()
-        ranAt = now
+        shortcut = .runs
         guard !name.isEmpty, name != "Sunshine" else { return false }
         last = (name, now)
         if apps[name]?.isPaired == true {
@@ -103,8 +68,14 @@ enum CoveredApps {
         return false
     }
 
+    /// Is Screen Shared without a name: the shortcut asks for every app alike.
+    static func openedUnnamed() {
+        if shortcut != .runs { shortcut = .unnamed }
+    }
+
     /// Start on an app's block screen has opened Sunshine. `app`: its token as JSON, or empty (`ShieldStart.press`).
     static func pressed(app: Data) {
+        startPressed = true
         let given = try? JSONDecoder().decode(ApplicationToken.self, from: app)
         // Some phones are said to give another token here than in the picker: that one opens nothing.
         let token = given.flatMap { LockGrace.blockedSelection.applicationTokens.contains($0) ? $0 : nil }
@@ -139,7 +110,8 @@ enum CoveredApps {
 
     /// Developer's reset.
     static func reset() {
-        for key in [Keys.apps, Keys.ranAt] { defaults?.removeObject(forKey: key) }
+        apps = [:]
+        shortcut = nil
         press = nil
         last = nil
     }

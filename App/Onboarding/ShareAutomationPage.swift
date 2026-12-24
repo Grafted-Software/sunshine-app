@@ -18,7 +18,7 @@ struct ShareAutomationPage: View {
                 .fixedSize(horizontal: false, vertical: true)
             ShareAutomationSteps(shown: $shown, choosesApps: false)
         } footer: {
-            if shown.asks {
+            if shown.runs || shown.shortcut == .unnamed {
                 Button("Continue", action: nav.next)
                     .buttonStyle(SunButtonStyle())
             } else {
@@ -32,24 +32,28 @@ struct ShareAutomationPage: View {
 /// The steps, in onboarding and in Settings → Share automation, where the apps are chosen here too (`choosesApps`).
 /// On iOS 27 a shared shortcut brings its automation along, switched off. Its setup page could ask for that switch, but
 /// **Add Shortcut** sometimes does nothing there (docs/LEARNINGS.md), so the switch is a step of its own. Popular apps
-/// are in the shortcut (`scripts/start-sunshine-shortcut.py`), and any other is added there. Sunshine can't add the
-/// shortcut itself, nor see it: that it's there shows once it runs, and which of the chosen apps it covers once each of
-/// them has been opened from its block screen (`CoveredApps`). The steps don't float over Shortcuts, as Safari setup's do
-/// over Settings: the window would lie on the very buttons to tap.
+/// are in the shortcut (`ShieldConfig/ShortcutApps.txt`), and any other is added there. Sunshine can't add the shortcut
+/// itself, nor see it: that it's there shows once it runs, and which of the chosen apps it covers once each of them has
+/// been opened from its block screen (`CoveredApps`). The steps don't float over Shortcuts, as Safari setup's do over
+/// Settings: the window would lie on the very buttons to tap.
 struct ShareAutomationSteps: View {
     /// The ready-made shortcut's iCloud link (docs/PROJECT.md, "The ready-made shortcut").
-    private static let shortcut = URL(string: "https://www.icloud.com/shortcuts/9ead8924314747da98eb279af6219e77")!
+    private static let shortcut = URL(string: "https://www.icloud.com/shortcuts/4b669b95490a442988395178f328fe74")!
     /// Shortcuts' list of automations: a switch for each, and a tap on one leads to its apps. Not `open-shortcut?name=`,
     /// which fails when the shortcut is there twice, as Shortcuts' own Replace leaves it.
     private static let automations = URL(string: "shortcuts://automations")!
 
     /// What the shortcut has shown so far.
     struct Shown: Equatable {
-        /// It has run as an app opened, so it's there and its automation is on.
-        let runs = CoveredApps.ranAt != nil
-        /// And it asks as soon as one of the chosen apps opens. The ones it does that for:
-        let asks = CoveredApps.ranAt != nil && CoveredApps.hasPairs
+        let shortcut = CoveredApps.shortcut
+        let hasPairs = CoveredApps.hasPairs
+        /// The chosen apps that it asks for as soon as they open.
         let apps = CoveredApps.tokens
+        let startPressed = CoveredApps.startPressed
+
+        /// It's there and its automation is on.
+        var runs: Bool { shortcut == .runs }
+        var asks: Bool { runs && hasPairs }
     }
 
     @Environment(OnboardingFlow.self) private var flow
@@ -68,9 +72,12 @@ struct ShareAutomationSteps: View {
     var body: some View {
         let hasApps = blocker.hasApps
         let runs = shown.runs
-        let opened = flow.shortcutOpened
+        // It should be there, so what's left is its switch.
+        let isAdded = flow.shortcutOpened || shown.shortcut == .missing
+        // An app was opened and it didn't run.
+        let isSilent = shown.shortcut == .missing || shown.shortcut == nil && flow.shortcutOpened && shown.startPressed
         // The switch and the try. In Settings the shortcut may have been there for long, so they wait for the apps alone.
-        let canGoOn = hasApps && (runs || opened || choosesApps)
+        let canGoOn = hasApps && (runs || isAdded || choosesApps)
         let first = choosesApps ? 2 : 1
         VStack(spacing: 16) {
             if choosesApps {
@@ -85,26 +92,35 @@ struct ShareAutomationSteps: View {
                 }
             }
             StepCard(number: first, title: "Add the shortcut", done: runs, waits: !hasApps) {
-                if !runs {
+                if runs {
+                    detail("Before you add it again, delete the one you have. Shortcuts keeps both.")
+                } else {
+                    if shown.shortcut == .unnamed {
+                        ErrorText("Your shortcut doesn't tell Sunshine which app was opened, so no app gets a ✓. Delete it in Shortcuts, then add this one.")
+                    }
                     StepsList(steps: Self.adding)
                         .font(.subheadline)
                 }
                 Button("Add to Shortcuts") {
                     openURL(Self.shortcut)
                     flow.shortcutOpened = true
+                    CoveredApps.startPressed = false
                 }
-                .buttonStyle(SunButtonStyle(prominent: hasApps && !runs && !opened, compact: runs))
+                .buttonStyle(SunButtonStyle(prominent: hasApps && !runs && !isAdded, compact: runs))
                 .disabled(!hasApps)
             }
             StepCard(number: first + 1, title: "Turn on its automation", done: runs, waits: !canGoOn) {
                 if !runs {
+                    if isSilent {
+                        ErrorText("An app was opened and the shortcut didn't run. Is its switch on?")
+                    }
                     StepsList(steps: Self.turningOn)
                         .font(.subheadline)
                 }
                 Button("Open automations") {
                     openURL(Self.automations)
                 }
-                .buttonStyle(SunButtonStyle(prominent: canGoOn && !runs && opened, compact: runs))
+                .buttonStyle(SunButtonStyle(prominent: canGoOn && !runs && isAdded, compact: runs))
                 .disabled(!canGoOn)
             }
             StepCard(number: first + 2, title: "Open one of your apps", done: shown.asks, waits: !canGoOn) {
@@ -179,9 +195,9 @@ struct ShareAutomationSteps: View {
         .init(icon: "plus", words: "Tap **Add Shortcut**"),
         .init(icon: "arrow.uturn.backward", words: "Reopen **Sunshine**")
     ]
-    /// In Shortcuts, in its list of automations.
+    /// In Shortcuts, in its list of automations. That iOS switches it off is what people miss (field testing).
     private static let turningOn: [StepsList.Step] = [
-        .init(icon: "switch.2", words: "Turn on the switch next to **Start Sunshine**"),
+        .init(icon: "switch.2", words: "iOS adds it switched off. Turn on the switch next to **Start Sunshine**"),
         .init(icon: "arrow.uturn.backward", words: "Reopen **Sunshine**")
     ]
     /// From the Home Screen.
