@@ -13,6 +13,16 @@ enum CaptureLaunch {
     /// returns to that app. Otherwise it leaves for the Home Screen. In memory
     /// only: it resets when the app backgrounds.
     static var backToPreviousApp = false
+    /// When a shortcut's Start Sharing last came back without a share. The shortcut goes on to open the app it came
+    /// from, which counts as opening it and runs the automation again, and a prompt then would come back for ever
+    /// (field testing, Dec 21: 2 s after a cancel). So Is Screen Shared says yes until `skipSeconds` later, once the
+    /// app is behind its block screen. In memory only: the shortcut's next steps find Sunshine still running.
+    static var shareSkippedAt: Date?
+    private static let skipSeconds: TimeInterval = 5
+    static var shareJustSkipped: Bool {
+        guard let shareSkippedAt else { return false }
+        return Date().timeIntervalSince(shareSkippedAt) < skipSeconds
+    }
     /// The Home Screen quick action (long-press the icon → Share Screen), 1.7.4.
     static let shareQuickActionType = "com.graftedsoftware.sunshine.share"
 
@@ -28,29 +38,33 @@ enum CaptureLaunch {
 /// Until Dec 22, 2026 Start posted a notification to tap, because an extension
 /// couldn't open the app. iOS 26.5 can (`ShieldActionResponse.openParentalControlsApp`),
 /// but it tells the app nothing, so the press is left in the App Group for the app
-/// to find as it comes forward.
+/// to find as it comes forward, with the app it was pressed on (Dec 23, `CoveredApps`).
 enum ShieldStart {
     private static let pressedKey = "shieldStartPressedAt"
+    private static let pressedAppKey = "shieldStartPressedApp"
     /// A press older than this didn't bring Sunshine forward: the user opened it themselves.
     private static let pressSeconds: TimeInterval = 20
     /// Mirrors `CaptureIDs.defaultsSuite` on iOS, which the extensions don't compile.
     private static var groupDefaults: UserDefaults? { UserDefaults(suiteName: "group.com.graftedsoftware.sunshine") }
 
-    /// The ShieldAction extension: Start was pressed.
-    static func press() {
+    /// The ShieldAction extension: Start was pressed. `app`: the app's token as JSON,
+    /// empty when iOS only gives its category, nil on a website's block screen.
+    static func press(app: Data?) {
+        groupDefaults?.set(app, forKey: pressedAppKey)
         groupDefaults?.set(Date(), forKey: pressedKey)
         // Out of this process before it answers: iOS can stop the extension right after.
         groupDefaults?.synchronize()
         log("shield-start pressed")
     }
 
-    /// The app, coming forward: how long ago Start was pressed, in milliseconds, or
-    /// nil if it wasn't. A press counts once.
-    static func takePress() -> Int? {
+    /// The app, coming forward: how long ago Start was pressed, in milliseconds, and on
+    /// which app, or nil if it wasn't. A press counts once.
+    static func takePress() -> (ms: Int, app: Data?)? {
         guard let pressedAt = groupDefaults?.object(forKey: pressedKey) as? Date else { return nil }
         groupDefaults?.removeObject(forKey: pressedKey)
         let seconds = Date().timeIntervalSince(pressedAt)
-        return seconds >= 0 && seconds < pressSeconds ? Int(seconds * 1000) : nil
+        guard seconds >= 0 && seconds < pressSeconds else { return nil }
+        return (Int(seconds * 1000), groupDefaults?.data(forKey: pressedAppKey))
     }
 
     /// One line in the app's console log (Diagnostics), from the Screen Time

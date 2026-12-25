@@ -239,27 +239,25 @@ enum LockGrace {
 
     /// The one place the shields are set (AppBlocker and the backstop). `on`:
     /// blocking is on and the share isn't active. A grace leaves `open` unshielded,
-    /// and `AskFirst` at rest the apps, but not the websites picked one by one: the
-    /// automation that asks only covers apps.
+    /// and `AskFirst` at rest the apps that the user's automation asks for.
     static func applyShields(to store: ManagedSettingsStore, selection: FamilyActivitySelection, on: Bool) {
         let apps = selection.applicationTokens, categories = selection.categoryTokens, domains = selection.webDomainTokens
         let open = on ? self.open : .none
         let shield = on && open != .all
-        let shieldApps = shield && !AskFirst.isResting
-        var exempt: Set<ApplicationToken> = []
+        var exempt = AskFirst.isResting ? CoveredApps.tokens : []
         if case .apps(let tokens) = open {
-            exempt = tokens
+            exempt.formUnion(tokens)
         }
         let shieldedApps = apps.subtracting(exempt)
-        store.shield.applications = shieldApps && !shieldedApps.isEmpty ? shieldedApps : nil
-        store.shield.applicationCategories = shieldApps && !categories.isEmpty ? .specific(categories, except: exempt) : nil
+        store.shield.applications = shield && !shieldedApps.isEmpty ? shieldedApps : nil
+        store.shield.applicationCategories = shield && !categories.isEmpty ? .specific(categories, except: exempt) : nil
         store.shield.webDomains = shield && !domains.isEmpty ? domains : nil
         // 1.7.15: a chosen category no longer shields its websites. Safari has its own
         // monitoring (the extension), so with Social chosen x.com stayed blocked in Safari
         // whenever the share was off. Websites picked one by one still shield.
         store.shield.webDomainCategories = nil
         // After the shields: frozen here, the apps are blocked with nothing to end it.
-        AskFirst.shieldsSet(on: on, up: shieldApps)
+        AskFirst.shieldsSet(on: on, up: shield)
     }
 
     // MARK: - Begin and end (the app)
@@ -505,8 +503,7 @@ enum LockGrace {
     static func unlockCheckFired(_ activity: DeviceActivityName) {
         var ends = unlockCheckEnds
         guard let endsAt = ends[activity.rawValue], Date() >= endsAt.addingTimeInterval(-5) else { return }
-        ends[activity.rawValue] = nil
-        unlockCheckEnds = ends
+        ends[activity.rawValue] = nil // saved below only if more checks follow: otherwise all of them stop, this one too
         guard let start = since else {
             stopUnlockChecks()
             return
@@ -516,6 +513,7 @@ enum LockGrace {
         defaults?.set(unlockedAt, forKey: Keys.unlockedAt)
         let firstLook = unlockedAt == now
         if locked == "1" || unlockedAt.map({ now.timeIntervalSince($0) < secondLookSeconds - 1 }) == true {
+            unlockCheckEnds = ends
             // Chain the next check, under a name that isn't just ending (re-arming that one
             // never fired, Dec 20).
             let pending = ends.filter { $0.value > now }

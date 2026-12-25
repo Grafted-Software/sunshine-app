@@ -81,6 +81,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         completionHandler()
     }
 
+    /// The Safari check page's Return to Sunshine (`sunshine://safari-check`).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Self.showMainWindow()
+    }
+
     /// The window closing leaves the menu bar app running.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false

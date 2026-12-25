@@ -21,7 +21,7 @@ It needs Node with `playwright` and its Chromium (Claude's cloud sessions have b
 `npx playwright install chromium`). About a minute; three pages at a time. It prints one line per check and exits 0
 when all pass.
 
-## What it checks (41 checks)
+## What it checks (45 checks)
 
 - **Page text** (t1, t2, t4, t5, t6, t15, t20): nothing before 3 s on screen; not sent when scrolled off, removed,
   or the tab hidden sooner; sent once back on screen 3 s; a page left sooner sends nothing, its address included;
@@ -34,6 +34,8 @@ when all pass.
 - **The search in the address** (t21 to t23; 1.7.7): sent at once, with no text, and still there when the page is
   left after 1 s; none for an address without one, or whose `q` is a link (a redirect); sent for a single-page site's
   new address.
+- **The app's setup page** (t24, t25; Dec 23): only `/safari-check` gives its origin with the ping, and native's
+  answer shows on it (`data-sunshine`); an ordinary page's ping names nothing and changes nothing on the page.
 - **Back from the page cache** (t18, t19): what was answered as gone is sent again and unsent text starts its 3 s
   again. t18 sends `pagehide` and `pageshow` itself, with no `visibilitychange`; t19 uses a real Back, which this
   Chromium reloads instead of restoring.

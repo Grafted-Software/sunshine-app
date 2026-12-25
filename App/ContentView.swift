@@ -31,12 +31,19 @@ struct ContentView: View {
         .environment(flow)
         .overlay {
             // Over the whole stack, so a screen left pushed (Reports, Settings) doesn't
-            // show around the share prompt either. Home only, as the root swap below.
-            if currentRoute == .home && showShareOnly {
+            // show around the share prompt either. Home, as the root swap below, and
+            // the page where the shortcut is set up, which can ask from then on.
+            if (currentRoute == .home || currentRoute == .quickStart) && showShareOnly {
                 ShareConsentBackdrop(quiet: manager.shortcutCover)
             } else if manager.showSwipeBackHint {
                 SwipeBackHint()
                     .onTapGesture { manager.showSwipeBackHint = false }
+            }
+        }
+        .onChange(of: flow.showsAgain) { _, again in
+            if again {
+                flow.showsAgain = false
+                go(AppRoute.guided[0])
             }
         }
         .onChange(of: auth.isSignedIn) { _, signedIn in
@@ -87,6 +94,10 @@ struct ContentView: View {
             SafariSetupPage(nav: nav)
         case .blockedApps:
             BlockedAppsPage(nav: nav)
+        case .quickStart:
+            // All that monitoring needs is set up by now, so the shortcut can already ask.
+            QuickStartPage(nav: nav)
+                .onAppear { auth.completeOnboarding() }
         case .demo:
             DemoPage(nav: nav)
         case .change:
@@ -107,10 +118,10 @@ struct ContentView: View {
     /// Back and Continue for the guided page on screen. The last page has no
     /// Continue (Begin), so `next` stops there.
     private var nav: OnboardingNav {
-        let pages = AppRoute.guided
+        let pages = AppRoute.guided.filter { $0 != .quickStart || $0 == currentRoute || AppBlocker.shared.hasApps }
         let index = pages.firstIndex(of: currentRoute) ?? 0
         return OnboardingNav(
-            step: index,
+            step: AppRoute.guided.firstIndex(of: currentRoute) ?? 0,
             canGoBack: index > 0,
             back: { go(pages[max(index - 1, 0)]) },
             next: { go(pages[min(index + 1, pages.count - 1)]) }

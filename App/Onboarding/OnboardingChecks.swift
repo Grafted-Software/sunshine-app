@@ -9,6 +9,8 @@ enum AppRoute: Hashable {
     case permissions
     case safari
     case blockedApps
+    /// Skipped when no apps are chosen.
+    case quickStart
     /// Off the guided run since 1.6.0; kept (with `DemoPage`) for later use.
     case demo
     case change
@@ -16,7 +18,7 @@ enum AppRoute: Hashable {
 
     /// `.demo` (How to start monitoring) left the run in 1.6.0. Put it back
     /// before `.change` to show it again.
-    static let guided: [AppRoute] = [.howItWorks, .partner, .permissions, .safari, .blockedApps, .change]
+    static let guided: [AppRoute] = [.howItWorks, .partner, .permissions, .safari, .blockedApps, .quickStart, .change]
 
     /// Place in the onboarding run (Sign in, then `guided`), for the page
     /// slide. Server (Connect to a server) is a step off Sign in, so it slides
@@ -64,13 +66,6 @@ struct OnboardingChecks: Equatable {
     var screenTimeApproved = false
     var blockedCount = 0
     var blockingEnabled = false
-    var scaEnabled = false
-
-    // Written by the Safari extension when it runs on the server's check page (App Group).
-    var safariRegularCheckAt: Date?
-    var safariPrivateCheckAt: Date?
-    /// When this run's Safari page first appeared (App Group, survives relaunch).
-    var safariSetupStartedAt: Date?
 
     // MARK: Permissions (page 3)
 
@@ -84,28 +79,7 @@ struct OnboardingChecks: Equatable {
         }
     }
 
-    /// Optional.
-    var sensitiveContent: StepState { done(scaEnabled) }
-
-    /// Both asks answered yes. Not a gate since 1.7.14: every permission is
-    /// optional (App Review 4.5.4, 5.1.1(iv)).
-    var permissionsDone: Bool {
-        screenTime == .done && notifications == .done
-    }
-
-    // MARK: Safari (page 4)
-
-    /// The extension ran on the check page in a regular and a Private tab
-    /// after the Safari page first appeared. Until then the page offers Not now.
-    var safariDone: Bool { safariProven(since: safariSetupStartedAt) }
-
-    /// Both tab types seen after `since`. Nil never proves anything.
-    func safariProven(since start: Date?) -> Bool {
-        guard let start, let regular = safariRegularCheckAt, let inPrivate = safariPrivateCheckAt else { return false }
-        return regular > start && inPrivate > start
-    }
-
-    // MARK: Blocked apps (page 5)
+    // MARK: Blocked apps (page 5); page 4's rules are `SafariSetup`
 
     /// Screen Time access is Permissions' gate, not this page's.
     var apps: StepState {

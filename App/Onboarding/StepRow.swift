@@ -55,8 +55,31 @@ struct StepRow<Action: View>: View {
     }
 }
 
+/// A numbered step in a card of its own, grey while it waits for the one before: Safari setup's and Quick-Start's.
+struct StepCard<Content: View>: View {
+    let number: Int
+    let title: String
+    let done: Bool
+    var waits = false
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                StepBadge(number: number, done: done)
+                Text(title)
+                    .font(.headline)
+                    .accessibilityValue(done ? "Done" : "Not done")
+            }
+            .opacity(waits ? 0.5 : 1)
+            content
+        }
+        .saturation(waits ? 0 : 1)
+        .sunCard()
+    }
+}
+
 /// The step number, or a ✓ that pops in with a springy scale and a sage fill.
-/// Also used by the Safari checklist's one-card list.
 struct StepBadge: View {
     let number: Int
     let done: Bool
@@ -83,8 +106,8 @@ struct StepBadge: View {
     }
 }
 
-/// A compact action button that keeps its size and shows a spinner, disabled,
-/// while its request is in flight (Screen Time's prompt takes a few seconds).
+/// A button that keeps its size and shows a spinner, disabled, while its
+/// request is in flight (Screen Time's prompt takes a few seconds).
 struct PendingButton: View {
     let title: String
     let pending: Bool
@@ -101,7 +124,7 @@ struct PendingButton: View {
                 }
             }
         }
-        .buttonStyle(SunButtonStyle(compact: true))
+        .buttonStyle(SunButtonStyle())
         .disabled(pending)
     }
 }

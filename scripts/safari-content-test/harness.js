@@ -36,8 +36,9 @@ const stub = `(() => {
     runtime: {
       sendMessage: (message) => {
         const m = message.type === 'frame' ? { ...message, data: 'jpeg' } : message;
-        if (message.type !== 'ping') log('msg', m);
+        if (message.type !== 'ping' || cfg.logPings) log('msg', m);
         let reply = {};
+        if (message.type === 'ping' && message.check) reply = { check: cfg.check };
         if (message.type === 'images' && cfg.holdImages) reply = { hold: { urls: message.urls, videos: [] } };
         if (message.type === 'frame' && cfg.holdFrames && !heldVideos.has(message.video)) {
           heldVideos.add(message.video);
@@ -90,7 +91,10 @@ const pages = {
   t21: { query: '?q=porn+videos&hl=en', body: `<p>lambda-results-text</p>` },
   t22: { query: '?id=5&q=', body: `<p>mu-plain-text</p>` },
   t23: { query: '?q=https%3A%2F%2Fexample.org%2Fporn-recovery-group&sa=U', body: `<p>nu-redirect-text</p>` },
+  t24: { cfg: { logPings: true, check: 'on' }, body: `<p>xi-any-page</p>` },
+  t25: { cfg: { logPings: true, check: 'private-off' }, path: '/safari-check', query: '?v=2', body: `<p>omicron-setup-page</p>` },
 };
+const pathOf = (id) => pages[id].path || `/page/${id}`;
 
 const logs = {};
 const server = http.createServer((req, res) => {
@@ -99,7 +103,7 @@ const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => (body += d));
     req.on('end', () => {
-      try { const e = JSON.parse(body); const id = e.path.split('/')[2]; (logs[id] = logs[id] || []).push(e); } catch (e) {}
+      try { const e = JSON.parse(body); const id = Object.keys(pages).find((p) => pathOf(p) === e.path); (logs[id] = logs[id] || []).push(e); } catch (e) {}
       res.end('ok');
     });
     return;
@@ -107,8 +111,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/content.js') { res.setHeader('content-type', 'text/javascript'); res.end(fs.readFileSync(contentPath)); return; }
   if (url.pathname === '/stub.js') { res.setHeader('content-type', 'text/javascript'); res.end(stub); return; }
   if (url.pathname.startsWith('/img/')) { res.setHeader('content-type', 'image/png'); res.setHeader('cache-control', 'max-age=600'); res.end(png); return; }
-  if (url.pathname.startsWith('/page/')) {
-    const id = url.pathname.split('/')[2];
+  const id = Object.keys(pages).find((p) => pathOf(p) === url.pathname);
+  if (id) {
     const p = pages[id];
     res.setHeader('content-type', 'text/html');
     res.end(`<!doctype html><html><head><title>TITLE-${id}</title><meta name="description" content="DESC-${id}"></head>
@@ -361,6 +365,19 @@ const scenarios = {
     await sleep(1200);
     check(id, 'a link in q= is not sent as a search', msgs(id, 'page').filter((e) => e.data.part === 'search').length === 0, JSON.stringify(msgs(id, 'page').map((e) => [e.data.part, e.data.search])));
   },
+  // Every page pings, and only the app's setup page (`/safari-check`) says which it is and shows native's answer.
+  async t24(page, id) {
+    await sleep(500);
+    const ping = msgs(id, 'ping')[0];
+    check(id, "an ordinary page's ping doesn't name the page", !!ping && !('check' in ping.data), JSON.stringify(ping && ping.data));
+    check(id, 'and nothing on it shows that Sunshine is there', (await page.evaluate(() => document.documentElement.outerHTML.match(/<html[^>]*>/)[0])) === '<html>');
+  },
+  async t25(page, id, base) {
+    await sleep(500);
+    const ping = msgs(id, 'ping')[0];
+    check(id, "the setup page's ping gives its origin", !!ping && ping.data.check === base, JSON.stringify(ping && ping.data));
+    check(id, "and native's answer is on the page", (await page.evaluate(() => document.documentElement.dataset.sunshine)) === 'private-off');
+  },
   // A held image on screen 0.8 s, then the page is left: gone.
   async t16(page, id, base) {
     await sleep(2300);
@@ -390,7 +407,7 @@ const scenarios = {
       const errors = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       try {
-        await page.goto(`${base}/page/${id}${pages[id].query || ''}`);
+        await page.goto(`${base}${pathOf(id)}${pages[id].query || ''}`);
         await scenarios[id](page, id, base);
       } catch (e) {
         check(id, 'scenario ran', false, String(e));

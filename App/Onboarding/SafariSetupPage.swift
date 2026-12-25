@@ -1,144 +1,147 @@
+import SafariServices
 import SwiftUI
 import UIKit
 
-/// Page 4: Safari setup. Continue once the check page proves it; Not now
-/// before that (1.7.14), since Home's Safari card finishes setup later.
-struct SafariSetupPage: View {
-    @Environment(OnboardingFlow.self) private var flow
-    let nav: OnboardingNav
+/// The Safari extension from the app's side: whether Safari has it on, its page in Settings, and the check page.
+enum SafariExtension {
+    static let id = "com.graftedsoftware.sunshine.safari"
 
-    var body: some View {
-        // The halo turns sage with a ✓ once setup is proven, in place of the
-        // checklist's banner, so nothing shifts down.
-        OnboardingPage(nav: nav, title: "Safari monitoring", width: 680, icon: "safari", iconDone: flow.checks.safariDone) {
-            SafariChecklist(showsBanner: false)
-        } footer: {
-            let done = flow.checks.safariDone
-            Button(done ? "Continue" : "Not now", action: nav.next)
-                .buttonStyle(SunButtonStyle(prominent: done))
-        }
+    /// Safari's answer, or nil when it can't say.
+    static func isOn() async -> Bool? {
+        try? await SFSafariExtensionManager.stateOfExtension(withIdentifier: id).isEnabled
     }
-}
 
-/// One card of four numbered steps, each with a line of how-to. Steps 1–3
-/// can't be detected, so nothing ticks one by one: once the extension has run
-/// in a regular and a Private tab, every step turns done together. Re-reads
-/// every second while on screen (and on foreground, via `OnboardingPage`/the
-/// sheet's scene). Onboarding and Settings' "Check setup" sheet (`restart`)
-/// share it. Sized to fit an iPhone page without scrolling.
-struct SafariChecklist: View {
-    @Environment(OnboardingFlow.self) private var flow
-    @Environment(AuthSession.self) private var auth
-    /// Settings: prove setup again from when the sheet opened.
-    var restart = false
-    /// The "Safari is set up" banner; onboarding shows it in its halo instead.
-    var showsBanner = true
+    /// Settings, on the extension's own page, with its three switches (iOS 26.2). On an iPhone it has stopped one page
+    /// short, on Safari's list of extensions (Dec 23), as others found (FB21458882).
+    static func openSettings() async throws {
+        try await SFSafariSettings.openExtensionsSettings(forIdentifiers: [id])
+    }
 
-    /// The server's static setup page, which says to open a Private tab next.
-    /// Loading it (like any page) proves the regular tab; it never talks to the
-    /// app. iOS has no way to open a Private tab from an app.
-    static func setupPage(_ config: ServerConfig?) -> URL {
-        guard let base = config?.baseURL,
+    /// `/safari-check` on the signed-in server, which shows what the extension answers there. Any page proves setup;
+    /// this one also says so. In Safari itself: extensions don't run in an app's own Safari view.
+    static func checkPage(_ config: ServerConfig?) -> URL {
+        guard let base = config?.pagesURL,
               var parts = URLComponents(url: base, resolvingAgainstBaseURL: false),
               let scheme = parts.scheme?.lowercased() else {
             return URL(string: "x-safari-https://www.apple.com")!
         }
         parts.path = "/safari-check"
-        parts.query = nil
+        parts.query = "v=2" // without it, the page that older apps need
         // x-safari-https forces Safari over the default browser; iOS has no x-safari-http.
         if scheme == "https" { parts.scheme = "x-safari-https" }
         return parts.url ?? URL(string: "x-safari-https://www.apple.com")!
     }
+}
 
-    private static let steps: [(title: String, detail: String)] = [
-        ("Find the Sunshine extension",
-         "Tap Open Settings, go back to Apps, then tap Safari → Extensions → Sunshine."),
-        ("Turn it on everywhere",
-         "Turn on Allow Extension, then turn on Allow in Private Browsing."),
-        ("Allow it on every website",
-         "Under Permissions, tap All Websites and choose Allow."),
-        ("Confirm in Safari",
-         "Tap Open Safari to load the setup page. Then tap the Tabs button, switch to Private, and open any page."),
-    ]
+/// Page 4: Safari setup. Not now until it's done (1.7.14), since Home's Safari card finishes it later.
+struct SafariSetupPage: View {
+    @Environment(OnboardingFlow.self) private var flow
+    let nav: OnboardingNav
 
     var body: some View {
-        let done = flow.checks.safariDone
-        VStack(alignment: .leading, spacing: 12) {
-            if done && showsBanner {
-                HStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(Theme.sage)
-                        .accessibilityHidden(true)
-                    Text("Safari is set up")
-                        .font(.headline)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(Theme.sage.opacity(0.25), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        OnboardingPage(nav: nav, title: "Safari monitoring", width: 680) {
+            SafariSteps()
+        } footer: {
+            if flow.safari.next == .done {
+                Button("Continue", action: nav.next)
+                    .buttonStyle(SunButtonStyle())
+            } else {
+                Button("Not now", action: nav.next)
+                    .buttonStyle(SunButtonStyle(prominent: false))
             }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
-                    let last = index == Self.steps.count - 1
-                    HStack(alignment: .top, spacing: 14) {
-                        // A thin rail joins the numbers into one sequence.
-                        VStack(spacing: 4) {
-                            StepBadge(number: index + 1, done: done)
-                            if !last {
-                                Capsule()
-                                    .fill(Theme.accent.opacity(0.3))
-                                    .frame(width: 2)
-                                    .frame(maxHeight: .infinity)
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(step.title)
-                                .font(.headline)
-                                .accessibilityValue(done ? "Done" : "Not done")
-                            Text(step.detail)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            action(index)
-                        }
-                        .padding(.top, 5)
-                        .padding(.bottom, last ? 0 : 16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    // The row's own height, so the rail can stretch to it.
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .sunCard()
-            .opacity(done ? 0.55 : 1)
         }
-        .animation(.smooth, value: done)
-        .sensoryFeedback(.success, trigger: done) { _, isDone in isDone }
+    }
+}
+
+/// Safari setup's two steps, each with its button (Dec 23, the owner's): the extension's switches in Settings, with a
+/// film of them here and the steps floating there, then one page in Safari, which waits for the first. Re-reads every
+/// second while on screen. Onboarding and Settings' "Check setup" sheet (`restart`) share it.
+struct SafariSteps: View {
+    @Environment(OnboardingFlow.self) private var flow
+    @Environment(AuthSession.self) private var auth
+    @Environment(\.scenePhase) private var scenePhase
+    /// Settings: prove setup again from when the sheet opened.
+    var restart = false
+    @State private var floating = FloatingSteps(FloatingSteps.safari)
+    /// From the tap on Open Settings until Settings opens.
+    @State private var isLeaving = false
+    /// False for the first second, when what is already on isn't news: no animation, no haptic.
+    @State private var isSettled = false
+
+    var body: some View {
+        let setup = flow.safari
+        let isOn = setup.next != .turnOn
+        let done = setup.next == .done
+        VStack(spacing: 16) {
+            StepCard(number: 1, title: "Set up the extension", done: isOn) {
+                if !isOn {
+                    if setup.allWebsites == .off {
+                        ErrorText("Sunshine can't see web pages yet. Set All Websites to Allow.")
+                    } else if setup.allowInPrivate == .off {
+                        ErrorText("Private tabs aren't monitored yet. Turn on Allow in Private Browsing.")
+                    }
+                    if flow.safariByHand {
+                        Text("If Settings opens on Sunshine's page, go back to Apps, then tap Safari → Extensions.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    SetupGuide(film: .safari, floating: floating)
+                    Button("Open Settings", action: openSettings)
+                        .buttonStyle(SunButtonStyle())
+                } else if !done {
+                    Button("Open Settings", action: openSettings)
+                        .buttonStyle(SunButtonStyle(prominent: false, compact: true))
+                }
+            }
+            StepCard(number: 2, title: done ? "Safari is monitored" : "Confirm monitoring", done: done, waits: !isOn) {
+                if !done {
+                    Button("Check in Safari") {
+                        flow.openSafariCheck(auth.config)
+                    }
+                    .buttonStyle(SunButtonStyle())
+                    .disabled(!isOn)
+                }
+            }
+        }
+        .animation(isSettled ? .smooth : nil, value: setup)
+        .sensoryFeedback(.success, trigger: setup.next) { _, next in isSettled && next != .turnOn }
         .task {
-            flow.safariChecklistAppeared(restart: restart)
+            flow.safariStepAppeared(restart: restart)
             while !Task.isCancelled {
-                flow.reload()
+                await reload()
                 try? await Task.sleep(for: .seconds(1))
+                isSettled = true
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await reload() }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            flow.leftForSafari()
+        }
+    }
+
+    /// The steps go up to float over Settings, then Settings opens: on Safari's extensions, or if iOS won't, on
+    /// Sunshine's own page there, with the steps from that page.
+    private func openSettings() {
+        guard !isLeaving else { return }
+        isLeaving = true
+        Task {
+            await floating.start()
+            isLeaving = false
+            if await !flow.openSafariSettings() {
+                floating.showByHand()
+                openAppSettings()
             }
         }
     }
 
-    @ViewBuilder
-    private func action(_ index: Int) -> some View {
-        switch index {
-        case 0:
-            Button("Open Settings", action: openAppSettings)
-                .buttonStyle(SunButtonStyle(compact: true))
-                .padding(.top, 4)
-        case 3:
-            Button("Open Safari") {
-                UIApplication.shared.open(Self.setupPage(auth.config))
-            }
-            .buttonStyle(SunButtonStyle(compact: true))
-            .padding(.top, 4)
-        default:
-            EmptyView()
-        }
+    private func reload() async {
+        guard !isLeaving, !flow.isAwayInSafari else { return }
+        await floating.stop()
+        await flow.reloadSafari()
     }
 }

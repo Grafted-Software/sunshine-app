@@ -11,21 +11,27 @@ See the issues on GitHub.
   (everyone then downloads Freepik once more, about 90 MB).
 
 ## Ask first's next steps (Dec 22, iOS only: no other client blocks apps)
-A Developer switch so far. In use on a phone for a day and an evening (field testing, Dec 22 and 23) the automation asked
+For everyone since Dec 23. In use on a phone for a day and an evening (field testing, Dec 22 and 23) the automation asked
 as the monitored apps opened, and every lock and every stopped share was followed by a block that ended by itself.
-- A setup screen: adds the shortcut, and draws the chosen apps (Sunshine can't name them) beside the step that picks them in Shortcuts.
+- The ready-made shortcut runs for 113 popular apps, and the user adds what's missing in Shortcuts. Its iCloud link is built into the app: should it ever stop working, only an app update replaces it, unless the tuning file can carry a new one.
+- Sunshine learns each app the first time it's opened without a share, from its block screen (`CoveredApps`). It could also learn while a share is on: a Screen Time event of 15 s for each chosen app that it doesn't know yet, joined with the name the shortcut gave last. Then most apps would never show that first block screen.
+- The shortcut's automation switched off is what people miss. It shows once they've started from a block screen, or after use with nobody asked: the block screen says so then (Dec 24). Home could too.
+- **Seeing the switch from the setup page itself:** with Sunshine in the shortcut's own list of apps, going back to Sunshine is opening it, so a run that names Sunshine would say that the automation is on, right on the page. iOS would ask its question about sharing there and then, not at the first block screen. The rest is in LEARNINGS ("An automation for Sunshine itself"). Needs a try on an iPhone, as automations for apps don't fire in the simulator, and then a newly signed shortcut and a new link.
+- An app chosen with its whole category stays blocked between shares, because iOS only gives the category's token. `FamilyActivitySelection(includeEntireCategory: true)` would give the tokens of its apps too.
+- One use event watches all the apps that are open between shares, so when one of them is used with nobody asked, all of them are blocked all day. An event per app would say which one the shortcut no longer has, and only that one would have to be blocked.
 - Tell partners when the automation goes missing (`use-reached … blocked-all-day`): server and the app. Only if Start Sharing doesn't run within a minute of it: iOS can count the day's earlier use just as an app opens.
-- Before use counted at once is counted again (`too-soon`): a pause. Five in a row came within 0.35 s (field testing, Dec 23, in a block). At rest, where it hasn't been seen, the fifth blocks the apps all day.
+- Use counted at once is counted again after a second, up to 4 times (`too-soon`). See in the logs whether a second is enough: at rest the fifth in a row blocks the apps all day.
 - "Always block" stays, as a setting.
 - A block ends 90 s after the user has left the block screen only if Screen Time counts the time there as use (`block-use … still-there`), which nobody has seen yet. If it doesn't: a minute of any app at all during a block would say that they've left, as long as that doesn't count the time on a block screen either (`block-any-use`: came once, on time; needs a test with somebody on the block screen all along). Or a second automation, When [apps] are closed → a Sunshine action that ends the block, would do it at once, for one more thing to set up. If the 15 s event comes on time (`event=15s`), 90 s can be 30.
 - After a lock with no audio on, nothing has to stay open but for the apps' notifications: Sunshine could block the apps while it's still awake, so no unlock finds one open, and stop the checks (one every 30 s, for as long as the phone is locked). It needs iOS to say whether audio is on while the phone is locked (`lock-wait audio=`, logged since Dec 22).
 - An unlock straight into an app is noticed within about 45 s by time. If the 15 s event comes on time, the lock grace's backstop can have one too: a look at the lock screen isn't use.
 - With ask first on, opening Sunshine after a lock ended the share still brings the share prompt up by itself, though the apps ask for themselves now (field testing: dismissed four times on the way to Settings). Without it Home has to say Not Active there instead of Paused: its switch is on while paused, so starting the share from Home would take two taps and report an off.
-- Apple's share card: closing it by code doesn't end the share (field testing, 16 of 16), so do it for everyone.
+- Whoever skips the Quick-Start Sunshine page finds it again only in Settings: Home could have a card for it, as for Safari, until the shortcut has asked.
 
 ## Deferred bugs and polish
 - **Screen Time denied** never shows "Open Settings": `AppBlocker` only exposes `approved`.
 - **Every sign-in adds a "Safari monitoring turned on" digest line,** because the server's flag is per account.
+- **A Safari extension that was switched off reaches the reports after 3 days without a page.** Safari tells the app at once now (`SafariExtension.isOn`, `MacSafari.isEnabled`), so it could be reported like Blocked apps off.
 - **The cold-launch shield flow** needs device verification. Does showing the picker background the scene and clear `backToPreviousApp` early?
 - ~~**A focus mode can hide the block-screen notification banner.**~~ No banner since Dec 22: Start opens Sunshine.
 - **The block screen's Start on an iPad with Sunshine already on screen** (Split View): no scene phase changes, so the press isn't noticed until Sunshine is next brought forward, and after 20 s it no longer counts.
@@ -45,6 +51,7 @@ Audited Dec 6 for the first release; 1.7.13 fixed the code side (CHANGELOG). The
 - ~~**Developer in App Review:** it showed to every sandbox build, App Review's included.~~ 1.7.13: by account (`DEVELOPER_EMAILS`). **Parity gap:** Windows' Developer page and test mode don't read the flag (not on a store yet).
 - **Donations:** none in the app (guideline 3.2.2: only approved nonprofits collect in an app). The landing page carries the Donate link.
 - **Family Controls `.individual`:** review the guideline 2.5.x wording.
+- **Background mode `audio`** (Dec 23): only for setup's steps, which float over Settings (Safari) and Shortcuts (Quick-Start Sunshine) in Picture in Picture. The review notes have to say so and where to see it (2.5.4).
 - ~~**Notification-based "Start"** from a shield: make sure the copy is clear.~~ No notification since Dec 22.
 - **Sign-in before Screen Time (5.1.1(v), raised Dec 12 on 1.7.13):** answered in the 1.7.14 reply (partner reporting is the account-based core). If Apple asks again, build account-less use: each device its own server user, a first name only when adding a partner, sign-in to sync (all clients).
 - ~~**Allow buttons, required notifications, price words in screenshots (Dec 12).**~~ 1.7.14 and the listing (CHANGELOG).
@@ -128,7 +135,7 @@ Decided Oct 24: stage 2 on every frame, MobileNet with Stage 1 on Tiles as the t
 
 ## Future scope
 - **Managed server launch:** Cloudflare Workers Paid, D1 and WorkOS. Run an end-to-end WorkOS sign-in test (never done) and point the app's managed URL at it. See the server roadmap.
-- **Mac client** (Dec 7, in progress; spec `docs/superpowers/specs/2026-12-07-mac-client-design.md`): phases 1 to 4 are in (server, app shell, screen monitoring, the Safari extension), and `mac-release` builds the notarized download. Automatic updates shipped in 0.3.1 (`docs/UPDATES.md`). Next: window titles and the Mac App Store. Parity gaps: no window titles yet, no app blocking (macOS can't shield apps).
+- **Mac client** (Dec 7, in progress; spec `docs/superpowers/specs/2026-12-07-mac-client-design.md`): phases 1 to 4 are in (server, app shell, screen monitoring, the Safari extension), and `mac-release` builds the notarized download. Automatic updates shipped in 0.3.1 (`docs/UPDATES.md`). Next: window titles and the Mac App Store. Parity gaps: no window titles yet, no app blocking (macOS can't shield apps), no film or floating steps in Safari setup (the Mac's window stays beside Safari's, with the switches listed).
 - **Android client** (in progress from Dec 9; spec `docs/superpowers/specs/2026-12-09-android-client-design.md`), built against `contract/sync.schema.json` and held to the parity rule (CLAUDE.md): the shared keyword files, the sensitivity levels and copy, the warning, and `GET /v1/config`. (Windows is in beta; see above.) Parity gaps in 0.1.0-beta.2: text inside images isn't read (node text, no OCR); no image check until the models download on Wi-Fi (no copies in the APK); the default display only; the search query in a browser's address bar isn't parsed yet; no battery or OEM steps in onboarding.
 - **v2.0:** an on-device VPN or content filter for full coverage. It needs an LLC and an Apple organization account.
 - **New app icon variants** (dark and tinted) once the user has the artwork.

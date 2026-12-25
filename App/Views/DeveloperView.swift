@@ -9,6 +9,7 @@ struct DeveloperView: View {
     @Environment(AuthSession.self) private var auth
     @Environment(ScreenCaptureManager.self) private var manager
     @Environment(SyncQueue.self) private var syncQueue
+    @Environment(OnboardingFlow.self) private var flow
 
     /// Bumped by Reset tuning so the tuning cards read their settings again.
     @State private var tuningID = 0
@@ -87,6 +88,14 @@ struct DeveloperView: View {
                     Button("Reset tuning", role: .destructive, action: resetTuning)
                     Button("Cancel", role: .cancel) {}
                 }
+            }
+            DevSetting(note: "Shows onboarding's pages again, from the first. You stay signed in, and nothing is cleared.") {
+                Button("See onboarding again") {
+                    CaptureDefaults.safariSetupStartedAt = nil
+                    CoveredApps.shortcut = nil
+                    flow.showsAgain = true
+                }
+                .buttonStyle(SunButtonStyle(prominent: false, compact: true))
             }
             DevSetting(note: "Signs out and clears this device's Sunshine data, back to the welcome screen.") {
                 Button("Reset onboarding") {

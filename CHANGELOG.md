@@ -2,6 +2,122 @@
 
 All dates are 2026. New entries go at the top.
 
+## iOS (next build, Dec 23): the share shortcut in onboarding, and ask first for everyone
+- **App Monitoring is the only list of apps to keep: Sunshine learns which of them the shortcut asks for.** Root cause:
+  Screen Time never says which apps were chosen, and the shortcut only knows the name of the app that was opened, so the
+  shortcut's own list was a second one, and an answer for each app ("Do you monitor YouTube?", a test build of that day) a
+  third. Now an app that was chosen opens on its block screen the first time. Start there hands Sunshine the app's token,
+  and the shortcut gives its name (Is Screen Shared's new **App** field) before that and again as the user goes back to the
+  app. From then on the shortcut asks as soon as the app opens, and the app is open between shares. For an app that wasn't
+  chosen it does nothing. One that was chosen and isn't in the shortcut stays blocked until the user shares: before, all
+  apps were open between shares, and only a minute of its use, asked by nobody, showed that it was missing. A name has to
+  come twice, so an app opened just before or after isn't taken for the one behind the block screen. Settings →
+  Quick-Start Sunshine has a ✓ next to each app that asks. An app chosen with its whole category is asked for as well, but
+  stays blocked between shares: iOS only says which category it is. Files: `ScreenTime/CoveredApps.swift` (what it knows is in
+  `CoveredAppsState.swift`), `ScreenTime/AskFirst.swift`, `ScreenTime/LockGrace.swift` (`applyShields`),
+  `Shared/CaptureLaunch.swift` (`ShieldStart`), `ShieldAction/ShieldActionExtension.swift`,
+  `App/AppIntents/SunshineShortcuts.swift`, `App/Onboarding/QuickStartPage.swift`.
+- **The block screen says what a Start does for the shortcut** (Dec 24). Root cause: the shortcut runs behind the block
+  screen too, but for an app that Sunshine hasn't learned yet it does nothing, so it looked broken (field
+  testing). Now the block screen of an app that's in the ready-made shortcut goes
+  on "From then on, Sunshine asks right away." until the app is learned, and before the shortcut's first run also what to
+  answer when Shortcuts asks for permission. When the shortcut should have run and didn't, it says so and where its switch
+  is: once the user has started from a block screen after setting it up, or once an app was used with nobody asked, which
+  blocks all of them all day. Files: `ShieldConfig/ShieldConfigurationExtension.swift`, `ShieldConfig/ShortcutApps.txt`,
+  `ScreenTime/CoveredAppsState.swift`, `ScreenTime/CoveredApps.swift` (`leftSunshine`), `project.yml`.
+- **Settings' App Monitoring says to decide the apps with the accountability partner** (the owner's words). Onboarding's
+  page says it in words of its own already. File: `App/Views/SettingsView.swift`.
+- **The ready-made shortcut covers 113 popular apps, and adding it takes one tap in Shortcuts, its switch another.** Root
+  cause: its setup asked which apps, but such a question takes a single app, and the automation arrived switched off with
+  nothing to say so (tried on iOS 27.2). Now the apps are in it and one automation covers them all. The setup page can ask
+  for the automation's switch as well, but **Add Shortcut** did nothing there in field testing: an iOS 27 bug that other
+  apps' guides describe too (docs/LEARNINGS.md). So the shortcut asks nothing, and turning on its automation is a step of
+  its own, which opens Shortcuts' list of automations. Any other app is added from the same list. It goes back to the app
+  that was opened whatever the answer. A script writes it, for the next change. Files:
+  `scripts/start-sunshine-shortcut.py` (the apps are in `ShieldConfig/ShortcutApps.txt`),
+  `App/Onboarding/QuickStartPage.swift`.
+- **Onboarding has a page for the shortcut after App Monitoring: Quick-Start Sunshine** (skipped when no apps are
+  chosen). It was only in Settings → Share automation, where a new user doesn't look; that page has the new name too.
+  Two steps like the Safari page's: add the shortcut, turn on its automation. In each a short film of what to tap plays,
+  and the same steps float over Shortcuts, with an arrow from "Return to Sunshine" up to the window's own button in its
+  corner (Dec 24, the owner's). Sunshine can't look into Shortcuts, so a step is done once the user is back from there.
+  A third step, to open one of the chosen apps as proof, went again: it was confusing and could hold people up (field
+  testing). If the shortcut hasn't run by the time the user has started from a block screen, that and the page say so.
+  Onboarding counts as complete from this page on, so the shortcut can already ask there: before, Start Sharing did
+  nothing until **Begin**. **Not now** leaves things as they are. In Settings the apps are chosen on the page as well,
+  and a shortcut that gives no app's name (an older one, or the user's own) has to go before this one comes. Files:
+  `App/Onboarding/QuickStartPage.swift`, `App/Onboarding/SetupGuide.swift` and the films beside it,
+  `App/Onboarding/FloatingSteps.swift`, `App/ContentView.swift`, `App/Onboarding/StepRow.swift` (`StepCard`).
+- **Ask first is on for everyone** (a Developer switch until now). Whoever has the shortcut keeps the monitored apps that
+  it asks for open between shares, so they show in search and can notify: Sunshine asks as one opens and blocks them after
+  a skipped or ended share. Until the shortcut has asked for the first time they're blocked all day, as before, and again
+  once an app was used for a minute with nobody asked. Developer → Fewer steps to share still switches it off. File:
+  `ScreenTime/AskFirst.swift`.
+- **The last unlock check of a long lock is stopped with the others.** Root cause: it took itself off the list of checks
+  first, which left the stop with nothing to do, and iOS counts a window that has ended until it's stopped. Two of them
+  could stay, of the 20 an app may have, and then a new block had no room for its watch (only with Developer's lock setting
+  that leaves some of the apps open). A test of random days found it. File: `ScreenTime/LockGrace.swift`
+  (`unlockCheckFired`).
+- **Apple's share card goes away by itself for everyone** once the share is on (16 of 16 times in field testing). File:
+  `Core/Capture/CaptureDefaults.swift` (`developerClosePicker`).
+
+## iOS and Mac (next build, Dec 23): a simpler onboarding
+The owner's review: a bit cumbersome, unclear what was happening with the Safari setup, and checking both a normal and a
+private window more than it needs.
+- **The Safari step is two steps with a button each, and one page in Safari confirms it.** Root cause: Open Settings
+  landed two pages away from the switches, nothing showed as done until all four steps were, and the proof was a page in a
+  normal tab and one in a Private tab, which no app can open. Now **Open Settings** opens Safari's extensions in Settings
+  (iOS 26.2's `SFSafariSettings.openExtensionsSettings`), and step 1 is done once Safari says the extension is on
+  (`SFSafariExtensionManager.stateOfExtension`). Step 2 is grey until then. Its **Check in Safari** opens a page that
+  says "Safari is monitored", or what's still off, and links back. What changed shows once the user is back, so nothing
+  moves on the page as they leave it. The extension says itself whether it may run in Private tabs
+  (`isAllowedIncognitoAccess`). The Mac has the same two steps, with Safari's Extensions settings. The rules are
+  `Core/Capture/SafariSetup.swift`, with tests. The page needs the server's `/safari-check?v=2` (live Dec 23); on an older
+  self-hosted server the old page shows, and the check in Sunshine works all the same. For Sunshine's own server it opens
+  on freesunshine.app, the address the apps show (`ServerConfig.pagesURL`). Files: `App/Onboarding/SafariSetupPage.swift`,
+  `mac/Sources/Views/SafariViews.swift`, `Safari/SafariWebExtensionHandler.swift`, `Safari/Resources/`.
+- **A film shows the switches, and the steps float over Settings while the user follows them** (iPhone and iPad). The
+  film (12 s, looping, no sound, light and dark) is the real Settings app, with every other extension's row left blank.
+  Open Settings puts the steps in a Picture in Picture window, which goes away on the way back. The window follows along
+  (Dec 24, the owner's): two steps, the next two as soon as Safari says that the extension is on, and 12 s later "Return to
+  Sunshine", with an arrow to the window's own button at its top right, which does that. That one looks like the others:
+  all in amber it was odd. With all five steps the window lay over the switches; now it's little more than half as high.
+  October's floating guide never showed on an iPhone; this one is an ordinary player on the page (`docs/LEARNINGS.md`,
+  "iOS platform"). Settings opens with or without the window, and the log says how it went (`floating-steps`). It needs the
+  background mode `audio` (Audio, AirPlay, and Picture in Picture). With Reduce Motion the steps show in the film's place.
+  Files: `App/Onboarding/FloatingSteps.swift`, `App/Onboarding/SetupGuide.swift` and the two films beside it.
+- **Open Settings can stop on the list of extensions** instead of Sunshine's own page there (field testing; FB21458882),
+  so the film and the steps start with "Tap Sunshine". It can also throw with Settings open, which no longer counts as
+  Settings not opening.
+- **iOS opens Safari's extensions for an app twice a minute and refuses the third** (field testing). Then Open Settings
+  goes to Sunshine's own page in Settings, and the floating steps start from there. The next tap tries Safari's extensions
+  again.
+- **Permissions: one Continue asks for both** (Screen Time, then notifications) and goes on, whatever was chosen. Each had
+  its own button above the page's.
+- **Nothing asks for Sensitive Content Warning any more** (onboarding's third permission and a card in Settings). Root
+  cause: it sent people to the Settings app for Apple's nudity check, which hasn't counted since 1.7.13
+  (`Detector.sensitiveCounts`).
+- **Home and Settings show Safari monitoring as Not Active as soon as the extension is off** in Safari. It took a day
+  without a page before.
+- **Developer → See onboarding again** shows the pages without signing out or telling anyone.
+
+## iOS (next build, Dec 23): a ready-made shortcut
+- **Settings → Share automation adds the shortcut that asks to share when a monitored app opens.** It was six steps by
+  hand, once for each app, and Shortcuts on iOS 27 no longer looks as they said. Now that a shared shortcut brings its
+  automation along (iOS 27), **Add to Shortcuts** opens a ready-made one for all the apps: choose them when Shortcuts asks,
+  turn the automation on, tap Add Shortcut. Sunshine can't read the names of the monitored apps or hand them to
+  Shortcuts, so the page draws them, to choose the same ones. Its steps are checked off once the shortcut has asked, with
+  when it last did: `shortcutAskedAt`, or ask first's own record while that's on, which is forgotten when the automation
+  goes missing. The page is Quick-Start Sunshine now (above). Files: `App/ScreenCaptureManager.swift`
+  (`shortcutStartSharing`), `Core/Capture/CaptureDefaults.swift`.
+- **After a cancelled prompt the shortcut goes back to the app and its block screen.** Root cause: Start Sharing has to
+  bring Sunshine forward for Apple's prompt, and going back to the app is opening it, which runs the automation again: the
+  prompt came back after 2 s, so the shortcut opened Sunshine instead. Fix: Is Screen Shared also says yes for 5 s after a
+  skipped Start Sharing, so that run does nothing. Files: `Shared/CaptureLaunch.swift` (`shareJustSkipped`),
+  `App/AppIntents/SunshineShortcuts.swift`, `App/ScreenCaptureManager.swift`.
+- **Ask first watches the time on a block screen in a block all day too**, which only the automation ends. Without it a test
+  of whether Screen Time counts that time said nothing (field testing). File: `ScreenTime/AskFirst.swift`.
+
 ## iOS (next build, Dec 22): fewer steps to share. Ask first, block if skipped (a Developer switch)
 The owner's review of the start of a share: open a blocked app, open Sunshine, tap share, tap Share Entire Screen, tap
 away Apple's card, go back. And blocking the apps all day hides them from Spotlight and silences their notifications.
@@ -32,8 +148,8 @@ away Apple's card, go back. And blocking the apps all day hides them from Spotli
 - **A minute of use counted at once isn't use.** Root cause: the watch's events came 0.2 s after they were armed, as a
   block began with the app in front, so they had counted the day's earlier use although `includesPastActivity` is false
   (field testing, twice). In a block that used up the sign above; as a block ends, it would have blocked the apps all
-  day. Fix: the use is counted again, up to 4 times in a row (`too-soon`). Not enough yet: in a block they came at once
-  all 5 times within 0.35 s (field testing), so counting again needs a pause (ROADMAP).
+  day. Fix: the use is counted again, up to 4 times in a row (`too-soon`), a second later each time: counted again right
+  away it came at once all 5 times within 0.35 s (field testing).
 - **The block screen's Start opens Sunshine** on the share prompt. Root cause: a shield extension couldn't open its app,
   so Start posted a notification to tap, which took about 3 s to show and needed notifications allowed. Fix: iOS 26.5's
   `ShieldActionResponse.openParentalControlsApp`; the press goes through the App Group (`ShieldStart.press`,
@@ -72,7 +188,7 @@ away Apple's card, go back. And blocking the apps all day hides them from Spotli
   Android.
 - **Checks:** the Linux harness now compiles the Screen Time extensions as Xcode does and runs the whole of the apps'
   blocking on a pretend phone (`scripts/linux-typecheck/tests/AskFirst`), whose timers come as late as field testing has
-  seen: each case, then 60 phones doing anything in any order. The most use nobody was asked about was 134 s, over 660
+  seen: each case, then 60 phones doing anything in any order. The most use nobody was asked about was 178 s, over 660
   such phones. `lock-log-summary.py` reads the new lines.
 - iOS only: no other client blocks apps. In use on a phone for a day and an evening (field testing, Dec 22 and
   23): one tap to share, on about 2 s after the app is opened, and a block after every lock and every stopped share.

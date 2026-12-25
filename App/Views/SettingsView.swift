@@ -11,7 +11,6 @@ struct SettingsView: View {
     @State private var reportsError: String?
     @State private var sensitivityError: String?
     @State private var presetSave: Task<Void, Never>?
-    @State private var scaEnabled = true
     @State private var showsSensitivityInfo = false
     /// A lower level the user picked, waiting on the "Lower sensitivity?" alert.
     @State private var pendingLower: Preset?
@@ -40,14 +39,11 @@ struct SettingsView: View {
                 flaggedEventsCard
                 sensitivityCard
                 ScreenShareCard()
-                pageLink("Share automation", systemImage: "bolt.fill") {
-                    ShareAutomationView()
+                pageLink("Quick-Start Sunshine", systemImage: "bolt.fill") {
+                    QuickStartView()
                 }
                 SafariMonitoringCard(alwaysShowsSetup: true)
                 AppBlockingCard()
-                if !scaEnabled {
-                    SensitiveContentCard()
-                }
                 TestModeCard(serverUntil: settings?.testUntil)
                     .sunCard()
                 devicesCard
@@ -66,7 +62,6 @@ struct SettingsView: View {
             .readableColumn(680)
         }
         .sunScreen()
-        .tracksSensitiveAnalysis($scaEnabled)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -593,6 +588,10 @@ private struct AppBlockingCard: View {
             Label("App Monitoring", systemImage: "lock.app.dashed")
                 .font(.headline)
             Text("The apps you choose only open while screen sharing is on.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("You should decide these with your accountability partner. They should know which apps are not being monitored.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

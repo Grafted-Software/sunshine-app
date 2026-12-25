@@ -41,9 +41,9 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
     /// The Start Sharing shortcut is waiting for the share, or has just got it and
     /// its shortcut is about to open the app it came from (1.7.7): Sunshine shows
     /// only a quiet cover and no swipe-back hint, so nothing else flashes past.
-    /// Ends when the wait ends without a share, when Sunshine goes to the
-    /// background, or 2 s after a share with Sunshine still in front (no Open App
-    /// followed), and then the hint shows as for any share asked for over another app.
+    /// Ends when Sunshine goes to the background, or 2 s after a share (1 s after a
+    /// skipped one) with Sunshine still in front: no Open App followed. After a share
+    /// the hint shows then, as for any share asked for over another app.
     private(set) var shortcutCover = false
     /// Which Start Sharing the cover belongs to, so an older one's timer leaves a newer one's cover.
     @ObservationIgnored private var shortcutCoverID = UUID()
@@ -428,9 +428,9 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
                     self.shareStartedAt = Date()
                     self.transition(to: .active)
                     if CaptureDefaults.developerClosePicker {
-                        // Developer (Dec 22): Apple's share card stays up after the tap that
-                        // starts the share. Whether this puts it away without ending the
-                        // share is the test: a `stream-stopped` right after says it doesn't.
+                        // Apple's share card stays up after the tap that starts the share. This
+                        // puts it away, and the share goes on (Dec 22, field testing). A
+                        // `stream-stopped` right after would say that it didn't.
                         self.picker.isActive = false
                         CaptureLog.line("picker-closed after-start")
                     }
@@ -972,20 +972,20 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
                     try? await Task.sleep(nanoseconds: Self.shortcutStepNanoseconds)
                 }
             }
-            if isCapturing {
-                // The shortcut opens the app it came from next. If nothing has taken
-                // Sunshine to the background 2 s on, no Open App followed: the hint.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                    guard let self, self.shortcutCover, self.shortcutCoverID == cover else { return }
-                    self.shortcutCover = false
-                    if self.isCapturing, UIApplication.shared.applicationState == .active {
-                        self.showSwipeBackHint = true
-                        CaptureLog.line("shortcut-start-sharing stayed")
-                    }
+            // The shortcut opens the app it came from next. If nothing has taken
+            // Sunshine to the background 2 s on, no Open App followed: the hint.
+            // After a skipped share, Home 1 s on.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (isCapturing ? 2 : 1)) { [weak self] in
+                guard let self, self.shortcutCover, self.shortcutCoverID == cover else { return }
+                self.shortcutCover = false
+                if self.isCapturing, UIApplication.shared.applicationState == .active {
+                    self.showSwipeBackHint = true
+                    CaptureLog.line("shortcut-start-sharing stayed")
                 }
-            } else if shortcutCoverID == cover {
-                shortcutCover = false
             }
+        }
+        if !isCapturing {
+            CaptureLaunch.shareSkippedAt = Date()
         }
         CaptureLog.line(
             "shortcut-start-sharing \(outcome) sharing=\(isCapturing ? 1 : 0) state=\(before)->\(broadcastState.rawValue)"
@@ -995,7 +995,7 @@ final class ScreenCaptureManager: NSObject, CaptureManaging,
         return isCapturing
     }
 
-    /// Ask first (Developer, `AskFirst`): a shortcut's action ran with no share on.
+    /// Ask first (`AskFirst`): a shortcut's action ran with no share on.
     /// The apps are blocked from here, before the prompt; a share opens them again.
     private func askFirstCheckIn(from action: String, canAsk: Bool = true) {
         let started = Date()

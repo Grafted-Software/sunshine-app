@@ -23,7 +23,7 @@ Shared/CaptureLaunch.swift, App/AppIntents/SunshineShortcuts.swift):
   lock-wake signal= state= can-resume= reshield-on-wake= app= locked= audio=0|1          (audio=1: acts 10 s later)
   lock-wait audio=0|1 grace=0|1                          (20 s after a lock, Sunshine still awake: is other audio on?)
   lock-signal protected-data-available|unavailable       lock-shortcut-check sharing= grace= state= resume= ...
-  lock-setting ...              shortcut-is-screen-shared
+  lock-setting ...              shortcut-is-screen-shared 0|1 [just-skipped] [asks=0|1]   (asks: does Sunshine know this app as monitored?)
   shield-start pressed          shield-start opened ms=                                  (the block screen, Dec 22)
   shortcut-start-sharing OUTCOME sharing= state=          picker-closed after-start       developer-close-picker 0|1
   ask-first check-in from= was=rest|blocked|all-day|locked-open can-ask=0|1 ms=          (ask first, Dec 22)
@@ -32,6 +32,8 @@ Shared/CaptureLaunch.swift, App/AppIntents/SunshineShortcuts.swift):
   ask-first block-any-use after=Ns                       (blocked, and a minute of any app at all: has the user left the block screen?)
   ask-first use-reached after=Ns event=15s|60s safari=0|1 blocked-all-day|too-soon|watching|ignored   ask-first on|off | ... arm-failed
                                 (too-soon: a minute counted at once is the day's earlier use, so it's counted again)
+  ask-first app pressed token=none|unknown|chosen paired=0|1 holds=0|1 named=Ns|no       (Start on an app's block screen, Dec 23)
+  ask-first app named again=0|1 length= left=Ns|no       ask-first app paired open-between-shares=N   (the shortcut asks for it from now on)
   resume-failed reason=error|watchdog|missing-filter launch=0|1 [show-picker | app=]   (1.7.2; launch= 1.7.4)
   resume-saved launch= state= back= app=    resume-for-launch adopted back=    quick-action share launch=cold|warm   (1.7.4)
   startCapture-ok [resumed launch=0|1]      startCapture-watchdog after=Ns resume=0|1   (1.7.4)
