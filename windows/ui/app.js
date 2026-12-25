@@ -118,6 +118,9 @@ function message(e, signingIn) {
     username_taken: "That username is taken. Please try another one.",
     too_many_devices: "Your account is on as many devices as it can be. Remove one in Settings → Devices on another device, then try again.",
     too_many_partners: "You can have up to 5 partners. Remove one before inviting someone new.",
+    guardian_first: "A parent or guardian has to confirm first. To invite someone else instead, remove the first invite in Settings.",
+    own_email: "That's your own email. Enter a parent or guardian's.",
+    region: "Sunshine isn't open to teens in your country yet.",
     invite_throttled: "You can re-send an invite once a day. Please try again tomorrow.",
     email_failed: "We couldn't send the email just now. Please try again in a little while.",
     rate_limited: "That was a lot of tries. Please wait a minute and try again.",
@@ -281,6 +284,13 @@ const verseIndex = (() => {
   }
 })();
 
+// The age question's answer: "child" | "teen" | "adult", kept on this device. The server hears "teen" or "adult" once
+// signed in (`loadAccount`); a device set up before the question has none.
+const age = {
+  get: () => { try { return localStorage.getItem("ageGroup"); } catch { return ui.age || null; } },
+  set: (v) => { ui.age = v; try { if (v) localStorage.setItem("ageGroup", v); else localStorage.removeItem("ageGroup"); } catch { /* kept in ui.age */ } },
+};
+
 let rendering = false;
 function render() {
   if (rendering) return;
@@ -357,9 +367,21 @@ async function refreshStatus(withLog) {
 async function loadAccount() {
   await Promise.all([
     api("GET", "/v1/partners").then((r) => { ui.partners = r.items; ui.errors.partners = null; }, (e) => { ui.errors.partners = message(e); }),
-    api("GET", "/v1/settings").then((r) => { ui.settings = r; ui.errors.reports = null; }, (e) => { ui.errors.reports = message(e); }),
+    api("GET", "/v1/settings").then(sendAge).then((r) => { ui.settings = r; ui.errors.reports = null; }, (e) => { ui.errors.reports = message(e); }),
     api("GET", "/v1/devices").then((r) => { ui.devices = r.items; ui.errors.devices = null; }, (e) => { ui.errors.devices = message(e); }),
   ]);
+}
+
+// The settings, after telling the server the age group it doesn't have yet. It never makes a teen account an adult one.
+async function sendAge(settings) {
+  const mine = age.get();
+  if (!mine || settings.age === mine || settings.age === "teen") return settings;
+  try {
+    return await api("PUT", "/v1/age", { group: mine });
+  } catch (e) {
+    if (e.status === 404) return settings; // a server from before the question
+    throw e;
+  }
 }
 
 async function loadReports() {
@@ -379,6 +401,7 @@ async function loadReports() {
 function forgetAccount() {
   ui.partners = ui.settings = ui.devices = ui.reports = null;
   ui.stack = ["home"];
+  age.set(null); // the next person to sign in is asked again
 }
 
 // MARK: - Views
@@ -391,6 +414,7 @@ function view() {
   }
   if (!s.signedIn) {
     const route = ui.route === "server" ? "server" : "signin";
+    if (route === "signin" && !["teen", "adult"].includes(age.get())) return agePage();
     return { server: serverPage, signin: signInPage }[route]();
   }
   if (!s.onboardingComplete) {
@@ -427,6 +451,44 @@ function halo(iconName, big) {
   return h("div", { class: `halo${big ? " big" : ""}`, "aria-hidden": "true" }, h("span", {}, icon(iconName)));
 }
 
+// Before Sign in: the age group (AgeView on iOS). Someone under 13 stops here, and so does a teen where Sunshine isn't
+// open to teens yet. Nothing is sent until they sign in.
+function agePage() {
+  const child = age.get() === "child";
+  const title = child ? "Sunshine is for ages 13 and up" : ui.noTeens ? "Sunshine isn't open to teens in your country yet" : "How old are you?";
+  const next = async () => {
+    ui.errors.age = null;
+    if (ui.ageChoice === "teen") {
+      ui.busy.age = true; render();
+      try {
+        ui.noTeens = !(await api("GET", "/v1/age-rules")).teens;
+        if (!ui.noTeens) age.set("teen");
+      } catch (e) {
+        ui.errors.age = message(e);
+      }
+      ui.busy.age = false;
+    } else {
+      age.set(ui.ageChoice);
+    }
+    render();
+  };
+  const options = [["child", "Under 13"], ["teen", "13 to 17"], ["adult", "18 or older"]];
+  return h("div", { class: "solo" },
+    h("div", { class: "body" },
+      halo("sun", true),
+      h("div", { class: "titled" }, h("h1", {}, title)),
+      child || ui.noTeens ? null : h("div", { class: "ages", role: "radiogroup", "aria-label": title }, options.map(([v, label]) =>
+        h("button", { type: "button", class: "card row", role: "radio", "aria-checked": String(ui.ageChoice === v), id: `age-${v}`, onclick: () => { ui.ageChoice = v; render(); } },
+          h("span", {}, label), h("span", { class: "spacer" }), ui.ageChoice === v ? icon("check") : null))),
+      errorText(ui.errors.age)),
+    h("div", { class: "foot" },
+      child ? null
+        : ui.noTeens ? button("Back", () => { ui.noTeens = false; render(); }, { prominent: false })
+          : button("Continue", next, { disabled: !ui.ageChoice || ui.busy.age })));
+}
+
+const TERMS = "By signing in you agree to the terms and privacy policy at freesunshine.app/terms and freesunshine.app/privacy.";
+
 function signInPage() {
   const s = ui.status.signIn;
   const server = s.server || { mode: "managed", baseUrl: ui.status.managedUrl };
@@ -454,7 +516,7 @@ function signInPage() {
           h("p", { class: "secondary" }, s.awaitingBrowser ? "Finish signing in in your browser." : "You'll sign in on a secure web page, then come right back here.")),
         h("div", { class: "serverchip" }, icon("lock"), h("div", { class: "stack s0" }, h("span", { class: "strong footnote" }, "Sunshine"), h("span", { class: "footnote secondary" }, host))),
         err),
-      h("div", { class: "foot" }, button(s.awaitingBrowser ? "Open the page again" : "Continue", start), other));
+      h("div", { class: "foot" }, footnote(TERMS, "center"), button(s.awaitingBrowser ? "Open the page again" : "Continue", start), other));
   }
   const creating = ui.creating;
   const submit = async (ev) => {
@@ -493,6 +555,7 @@ function signInPage() {
         creating ? "Have an account? Sign in" : "New here? Create an account"),
       err),
     h("div", { class: "foot" },
+      footnote(TERMS, "center"),
       button(ui.busy.signin ? "…" : creating ? "Create account" : "Sign in", submit, { disabled: ui.busy.signin }),
       other));
 }
@@ -577,7 +640,8 @@ function howItWorks() {
 }
 
 function partnersPage() {
-  const ready = (ui.partners || []).some((p) => p.status !== "stopped");
+  // Not without the settings: loading them is what tells the server the age group.
+  const ready = ui.settings && (ui.partners || []).some((p) => p.status !== "stopped");
   return onboardingPage("partners", "Accountability partners", "people",
     [h("p", { class: "secondary center" }, "We'll email them an invite. Reports start once they confirm."), h("section", { class: "card" }, partnersEditor(false))],
     button("Continue", () => go(GUIDED[GUIDED.indexOf("partners") + 1]), { disabled: !ready }));
@@ -835,7 +899,13 @@ function partnersEditor(allowsRemove) {
     try { ui.partners = (await api("GET", "/v1/partners")).items; } catch { /* keep what we had */ }
     render();
   };
+  // A teen's reports are held (`guardian` in the settings, as on iOS).
+  const held = {
+    needed: "Invite a parent or guardian first. Nothing is reported until they confirm.",
+    region: "Sunshine isn't open to teens in your country yet, so nothing is reported.",
+  }[ui.settings && ui.settings.guardian];
   return h("div", { class: "stack s12" },
+    footnote(held),
     h("form", { class: "row s8", onsubmit: invite },
       h("input", { id: "partner-email", name: "email", type: "email", placeholder: "name@example.com", "aria-label": "Partner's email", autocomplete: "email" }),
       h("button", { type: "submit", class: "btn compact", disabled: ui.busy.partner }, "Invite")),

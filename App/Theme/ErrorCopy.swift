@@ -29,6 +29,12 @@ enum ErrorCopy {
                 return "Your account is on as many devices as it can be. Remove one in Settings → Devices on another device, then try again."
             case "too_many_partners":
                 return "You can have up to 5 partners. Remove one before inviting someone new."
+            case "guardian_first":
+                return "A parent or guardian has to confirm first. To invite someone else instead, remove the first invite in Settings."
+            case "own_email":
+                return "That's your own email. Enter a parent or guardian's."
+            case "region":
+                return "Sunshine isn't open to teens in your country yet."
             case "invite_throttled":
                 return "You can re-send an invite once a day. Please try again tomorrow."
             case "email_failed":

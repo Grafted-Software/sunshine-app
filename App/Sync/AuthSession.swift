@@ -22,6 +22,8 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
     private(set) var config: ServerConfig?
     /// App Group flag; onboarding is done when this and `isSignedIn` are true.
     private(set) var onboardingComplete = false
+    /// The age question's answer (`AgeView`), or the App Store's. Nil on a device set up before the question.
+    private(set) var age = AgeGroup.saved
 
     /// Cleared on sign-out and flushed after sign-in. Set by the app.
     @ObservationIgnored weak var syncQueue: SyncQueue?
@@ -113,6 +115,8 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
 
     func signOut() {
         precondition(Thread.isMainThread, "AuthSession UI API must run on the main thread")
+        // The next person to sign in is asked again. Under 13 stays.
+        if age != .child { setAge(nil) }
         Keychain.setToken(nil)
         CaptureDefaults.onboardingComplete = false
         onboardingComplete = false
@@ -146,9 +150,34 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
         AppBlocker.shared.reset()
         #endif
         CaptureLaunch.pendingShareConsent = false
+        setAge(nil)
         config = nil
         CaptureLog.line("developer-reset")
     }
+
+    // MARK: - Age
+
+    func setAge(_ group: AgeGroup?) {
+        precondition(Thread.isMainThread, "AuthSession UI API must run on the main thread")
+        AgeGroup.saved = group
+        age = group
+    }
+
+    #if os(iOS)
+    /// At launch: the App Store's age range, where a law requires apps to ask. It replaces the answer given here, and a
+    /// teen's reaches the server too.
+    @MainActor
+    func checkStoreAge() async {
+        guard let group = await StoreAge.check() else { return }
+        setAge(group)
+        guard group == .teen, let api else { return }
+        do {
+            try await api.setAge(.teen)
+        } catch {
+            CaptureLog.line("age-send-failed \(error)") // the next launch sends it again
+        }
+    }
+    #endif
 
     // MARK: - Self-hosted
 
@@ -291,6 +320,10 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
     /// Stores the token and server, then sends the time zone and a first sync.
     /// Throws `.failed` when the Keychain didn't keep the token.
     private func finishSignIn(token: String, config: ServerConfig) async throws {
+        // Before anything is stored, so a teen can't end up signed in on an account that never heard their age.
+        if let age, age != .child {
+            try await SunshineAPI(baseURL: config.baseURL, token: { token }).setAge(age)
+        }
         let stored = await MainActor.run { () -> Bool in
             Keychain.setToken(token)
             let stored = Keychain.token() != nil

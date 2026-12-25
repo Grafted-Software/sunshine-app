@@ -2,6 +2,21 @@
 
 All dates are 2026. New entries go at the top.
 
+## Every client (next build, Dec 24): the age question
+- **Sunshine asks for an age group before Sign in: under 13, 13 to 17, or 18 and older.** Under 13 stops there and nothing
+  is sent. A teen's reports are the same as an adult's, and start once a parent or guardian confirms as the first partner;
+  the partners card says so. In the EU, EEA and UK teens can't join yet. A device that's signed in already isn't asked.
+- **iPhone and iPad:** at launch, where the App Store says a law requires it, the store's own age range replaces the
+  answer (Declared Age Range). The Mac, Windows and Android apps don't come from a store, so they only ask.
+- The sign-in page links the terms and privacy policy, and Settings the terms.
+- The server's side is in sunshine-server (`GET /v1/age-rules`, `PUT /v1/age`, `age` and `guardian` in the settings). An
+  older self-hosted server takes everyone, as before.
+- **Building iOS:** `com.apple.developer.declared-age-range` is a new entitlement, so the App ID needs the capability and
+  the app's provisioning profile has to be made again.
+- Files: `Core/Sync/AgeGroup.swift`, `App/Sync/StoreAge.swift`, `App/Sync/AgeView.swift`, `App/Sync/AuthSession.swift`,
+  `Core/Sync/SunshineAPI.swift`, `App/ContentView.swift`, `mac/Sources/Views/RootView.swift`, `windows/ui/app.js` (Windows
+  and Android), `windows/src/core/api.rs` and the two `local_api.rs`.
+
 ## iOS (next build, Dec 23): the share shortcut in onboarding, and ask first for everyone
 - **App Monitoring is the only list of apps to keep: Sunshine learns which of them the shortcut asks for.** Root cause:
   Screen Time never says which apps were chosen, and the shortcut only knows the name of the app that was opened, so the

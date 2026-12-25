@@ -226,6 +226,9 @@ impl Api<'_> {
     }
 }
 
+/// Public: whether 13 to 17 can join from here. The page asks before there is a sign-in.
+pub const AGE_RULES: &str = "/v1/age-rules";
+
 /// The server routes the settings window may call through the agent. Anything else is refused, so the page can't
 /// reach routes that need the agent's own bookkeeping (sync, monitoring, account deletion, auth).
 pub fn proxy_allowed(method: &str, path: &str) -> bool {
@@ -233,6 +236,7 @@ pub fn proxy_allowed(method: &str, path: &str) -> bool {
         |s: &str| (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
     match (method, path) {
         ("GET" | "PUT", "/v1/settings") => true,
+        ("GET", AGE_RULES) | ("PUT", "/v1/age") => true,
         ("POST" | "DELETE", "/v1/test-mode") => true,
         ("GET" | "POST", "/v1/partners") => true,
         ("GET", "/v1/devices") => true,
@@ -347,6 +351,9 @@ pub mod tests {
     #[test]
     fn proxy_allowlist() {
         assert!(proxy_allowed("PUT", "/v1/settings"));
+        assert!(proxy_allowed("GET", "/v1/age-rules"));
+        assert!(proxy_allowed("PUT", "/v1/age"));
+        assert!(!proxy_allowed("GET", "/v1/age"));
         assert!(proxy_allowed("GET", "/v1/reports"));
         assert!(!proxy_allowed("POST", "/v1/reports"));
         assert!(proxy_allowed("POST", "/v1/reports/0f3c-9a_1/false-alarm"));

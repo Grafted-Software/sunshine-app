@@ -532,6 +532,7 @@ struct SettingsView: View {
     private var policyLinks: some View {
         HStack(spacing: 20) {
             Link("Privacy policy", destination: ServerConfig.privacyPolicyURL)
+            Link("Terms", destination: ServerConfig.termsURL)
             Link("Support", destination: ServerConfig.supportURL)
             NavigationLink("Licenses") { LicensesView() }
         }

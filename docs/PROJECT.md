@@ -163,6 +163,8 @@ Intro (sunrise animation, "sunshine / let the light in", **Begin**) → Sign in 
 
 The "How to start monitoring" demo page (`DemoPage`, `AppRoute.demo`) left the run in 1.6.0 but its code is kept; add `.demo` back to `AppRoute.guided` before `.change` to restore it.
 
+Before Sign in, `AgeView` asks for an age group (Dec 24, iPhone and Mac; `agePage` in `windows/ui/app.js` for Windows and Android). Under 13 stops there. A teen goes on, and the server holds their reports until a parent or guardian confirms as the first partner (`ServerSettings.guardian`). On iOS the App Store's own age range wins where a law requires asking (`StoreAge`).
+
 The page order is `AppRoute.guided` (`App/Onboarding/OnboardingChecks.swift`). Developer → See onboarding again goes through it without signing out.
 
 **The Safari step** (Dec 23, iPhone and Mac) has two steps with a button each, and `SafariSetup` (`Core/Capture/SafariSetup.swift`, tested by `scripts/linux-typecheck`) says which is next. While the user is off in Settings or Safari the page stays as they left it (`SafariSetup.Trip`), so what changed shows on the way back.
