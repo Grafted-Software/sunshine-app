@@ -51,14 +51,19 @@ struct RootView: View {
                 onBack: { go(.signIn) }
             )
         case .signIn:
-            SignInView(
-                server: server ?? auth.config ?? ServerConfig(mode: .managed, baseURL: ServerConfig.managedURL),
-                onSignedIn: {
-                    model.signedIn()
-                    go(auth.onboardingComplete ? .home : .partners)
-                },
-                onChangeServer: { go(.server) }
-            )
+            let config = server ?? auth.config ?? ServerConfig(mode: .managed, baseURL: ServerConfig.managedURL)
+            if auth.age == nil || auth.age == .child {
+                AgeView(server: config)
+            } else {
+                SignInView(
+                    server: config,
+                    onSignedIn: {
+                        model.signedIn()
+                        go(auth.onboardingComplete ? .home : .partners)
+                    },
+                    onChangeServer: { go(.server) }
+                )
+            }
         case .partners:
             PartnersPage(onContinue: { go(.permissions) })
         case .permissions:

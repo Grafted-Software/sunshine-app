@@ -147,9 +147,12 @@ struct PartnersEditor: View {
     @State private var busy = false
     @State private var error: String?
     @State private var toRemove: Partner?
+    /// `ServerSettings.guardian`: a teen's reports are held.
+    @State private var guardian: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            GuardianNote(guardian: guardian)
             HStack(spacing: 8) {
                 TextField("name@example.com", text: $draft)
                     .textContentType(.emailAddress)
@@ -203,6 +206,7 @@ struct PartnersEditor: View {
         guard let api = auth.api else { return }
         do {
             partners = try await api.partners()
+            guardian = try await api.settings().guardian
         } catch {
             self.error = ErrorCopy.message(for: error)
         }

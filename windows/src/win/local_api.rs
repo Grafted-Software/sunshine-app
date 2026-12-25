@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::core::api::{Api, ApiError, proxy_allowed, query_param};
+use crate::core::api::{AGE_RULES, Api, ApiError, proxy_allowed, query_param};
 use crate::core::crypto::{pkce_challenge, pkce_verifier};
 use crate::core::head;
 use crate::core::model::ServerSettings;
@@ -412,6 +412,17 @@ fn proxy(method: &str, path: &str, body: Option<Value>) -> Response {
         return Response::error(403, "not_allowed");
     }
     let a = agent();
+    if path == AGE_RULES {
+        // Before the sign-in, so from the server it will go to. One from before the question takes everyone.
+        let server = a.sign_in.lock().unwrap().server.as_ref().map_or(MANAGED_URL.to_string(), |s| s.base_url.clone());
+        let api = Api { base: &server, token: None, transport: &a.http };
+        return match api.raw_status(method, path, None) {
+            Ok((200, data)) => Response::ok(serde_json::from_slice(&data).unwrap_or(Value::Null)),
+            Ok((401 | 404, _)) => Response::ok(json!({ "teens": true })),
+            Ok((status, _)) => Response::error(status, "http"),
+            Err(e) => api_error(e),
+        };
+    }
     let Some((base, token)) = a.creds() else { return Response::error(401, "unauthorized") };
     let api = Api { base: &base, token: Some(&token), transport: &a.http };
     let bytes = body.map(|b| serde_json::to_vec(&b).unwrap_or_default());

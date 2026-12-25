@@ -15,7 +15,12 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            rootView
+            // Not old enough, whatever page this would be.
+            if auth.age == .child {
+                AgeView(server: signInServer)
+            } else {
+                rootView
+            }
         }
         // A new route is a new stack, so nothing pushed (Settings) survives a sign-out.
         .id(currentRoute)
@@ -40,6 +45,10 @@ struct ContentView: View {
                     .onTapGesture { manager.showSwipeBackHint = false }
             }
         }
+        .task { await auth.checkStoreAge() }
+        .onChange(of: auth.age) { _, age in
+            if age == .child { manager.requestStop() }
+        }
         .onChange(of: flow.showsAgain) { _, again in
             if again {
                 flow.showsAgain = false
@@ -57,6 +66,10 @@ struct ContentView: View {
                 go(.signIn)
             }
         }
+    }
+
+    private var signInServer: ServerConfig {
+        server ?? auth.config ?? ServerConfig(mode: .managed, baseURL: ServerConfig.managedURL)
     }
 
     private var currentRoute: AppRoute {
@@ -79,11 +92,15 @@ struct ContentView: View {
                 onBack: { go(.signIn) }
             )
         case .signIn:
-            SignInView(
-                server: server ?? auth.config ?? ServerConfig(mode: .managed, baseURL: ServerConfig.managedURL),
-                onSignedIn: { go(AppRoute.guided[0]) },
-                onChangeServer: { go(.server) }
-            )
+            if auth.age == nil {
+                AgeView(server: signInServer)
+            } else {
+                SignInView(
+                    server: signInServer,
+                    onSignedIn: { go(AppRoute.guided[0]) },
+                    onChangeServer: { go(.server) }
+                )
+            }
         case .partner:
             PartnerSetupView(nav: nav)
         case .howItWorks:

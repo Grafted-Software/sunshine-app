@@ -43,6 +43,7 @@ struct SignInView: View {
                 .frame(maxWidth: .infinity)
             }
             VStack(spacing: 10) {
+                SignInTerms()
                 Button(action: submit) {
                     if busy { ProgressView().controlSize(.small) } else { Text(buttonTitle) }
                 }

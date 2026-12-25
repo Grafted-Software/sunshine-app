@@ -146,6 +146,7 @@ struct SignInView: View {
 
     @ViewBuilder
     private var buttons: some View {
+        SignInTerms()
         Button(action: submit) {
             if busy {
                 ProgressView()

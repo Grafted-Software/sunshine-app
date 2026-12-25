@@ -46,6 +46,10 @@ struct ServerSettings: Codable, Equatable {
     var testUntil: Date?
     /// True only for the accounts the server lists in `DEVELOPER_EMAILS` (1.7.13): Settings → Developer.
     var developer: Bool?
+    /// "adult" | "teen", once the age question is answered.
+    var age: String?
+    /// While a teen's reports are held: "needed" until a parent or guardian confirms, "region" where teens can't join yet.
+    var guardian: String?
 
     enum CodingKeys: String, CodingKey {
         case name
@@ -55,6 +59,8 @@ struct ServerSettings: Codable, Equatable {
         case thresholds
         case testUntil = "test_until"
         case developer
+        case age
+        case guardian
     }
 }
 
@@ -207,6 +213,8 @@ private struct WorkOSTokenBody: Encodable {
 }
 
 private struct EmailBody: Encodable { let email: String }
+private struct AgeBody: Encodable { let group: String }
+private struct AgeRules: Decodable { let teens: Bool }
 
 private struct MonitoringBody: Encodable {
     let source: String
@@ -353,6 +361,30 @@ final class SunshineAPI {
         let body = WorkOSTokenBody(code: code, verifier: verifier)
         let response: TokenResponse = try await call("POST", "v1/auth/workos/token", body: encode(body))
         return response.token
+    }
+
+    // MARK: Age
+
+    /// Public, before sign-in: whether 13 to 17 can join from here. A server from before the question has no such route
+    /// and takes everyone.
+    func teensCanJoin() async throws -> Bool {
+        do {
+            let rules: AgeRules = try await call("GET", "v1/age-rules")
+            return rules.teens
+        } catch APIError.http(404, _) {
+            return true
+        } catch APIError.unauthorized {
+            return true // the same, on a server that asks every unknown route for a token
+        }
+    }
+
+    /// `PUT /v1/age`. The server never turns a teen account back into an adult one.
+    func setAge(_ group: AgeGroup) async throws {
+        do {
+            _ = try await send("PUT", "v1/age", body: encode(AgeBody(group: group.rawValue)))
+        } catch APIError.http(404, _) {
+            // A server from before the question.
+        }
     }
 
     // MARK: Sync and settings
