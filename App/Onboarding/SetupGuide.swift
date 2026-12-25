@@ -90,7 +90,7 @@ struct SetupGuide: View {
     }
 }
 
-/// What floats over Settings and Shortcuts: two steps at a time, in few words, and then the way back. iOS opens the window
+/// What floats over Settings and Shortcuts: two steps at a time, in few words, and the way back. iOS opens the window
 /// 3/4 as wide as an iPhone's screen and at least 96 points high, in the corner where a floating video was last left. So
 /// the cards are flat, to lie on as little as they can, and all of one shape, or the window would change its own.
 struct StepsCard: View {
@@ -102,17 +102,9 @@ struct StepsCard: View {
         StepsList(steps: steps)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .topTrailing) {
-                if isWayBack {
-                    // The window has a button back to the app of its own, at the top right, which shows after a tap on the
-                    // window. So the arrow leads there, to a drawing of it in the same place.
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.right")
-                            .fontWeight(.bold)
-                            .foregroundStyle(Theme.accent)
-                        StepIcon(name: "pip.exit")
-                    }
+                wayBack
+                    .foregroundStyle(Theme.accent)
                     .padding(.trailing, -7)
-                }
             }
             .font(.system(size: 17, design: .rounded))
             .lineLimit(1)
@@ -122,10 +114,28 @@ struct StepsCard: View {
             .background(Theme.card)
     }
 
-    private var isWayBack: Bool {
+    /// The window has a button back to the app of its own, at the top right, which shows after a tap on the window. So an
+    /// arrow leads there from "Return to Sunshine", to a drawing of it in the same place.
+    @ViewBuilder
+    private var wayBack: some View {
+        let button = StepIcon(name: "pip.exit")
         switch card {
-        case .back, .added, .switched: true
-        case .turnOn, .rest, .byHand, .add, .automation: false
+        case .turnOn, .rest, .byHand:
+            EmptyView()
+        case .back:
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.right")
+                    .fontWeight(.bold)
+                button
+            }
+        case .add, .automation:
+            VStack(alignment: .trailing, spacing: 6) {
+                button
+                ArrowUp()
+                    .stroke(style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                    .frame(width: 56, height: 21) // up from the middle of the second row
+                    .padding(.trailing, 17 - ArrowUp.head) // to the middle of the button
+            }
         }
     }
 
@@ -151,13 +161,27 @@ struct StepsCard: View {
             ]
         case .add:
             return [.init(icon: "plus", words: "Tap **Add Shortcut**"), back]
-        case .added:
-            return [back, .init(icon: "plus", words: "once it's **added**")]
         case .automation:
             return [.init(icon: "switch.2", words: "Turn on **Start Sunshine**"), back]
-        case .switched:
-            return [back, .init(icon: "switch.2", words: "once it's **on**")]
         }
+    }
+}
+
+/// To the right, and around a corner up.
+private struct ArrowUp: Shape {
+    /// How far its point reaches down, and to each side.
+    static let head: CGFloat = 5.5
+
+    func path(in rect: CGRect) -> Path {
+        let point = CGPoint(x: rect.maxX - Self.head, y: rect.minY)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addArc(tangent1End: CGPoint(x: point.x, y: rect.maxY), tangent2End: point, radius: 9)
+        path.addLine(to: point)
+        path.move(to: CGPoint(x: point.x - Self.head, y: point.y + Self.head))
+        path.addLine(to: point)
+        path.addLine(to: CGPoint(x: point.x + Self.head, y: point.y + Self.head))
+        return path
     }
 }
 

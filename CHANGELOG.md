@@ -36,16 +36,17 @@ All dates are 2026. New entries go at the top.
   that was opened whatever the answer. A script writes it, for the next change. Files:
   `scripts/start-sunshine-shortcut.py` (the apps are in `ShieldConfig/ShortcutApps.txt`),
   `App/Onboarding/QuickStartPage.swift`.
-- **Onboarding has a page for the shortcut after App Monitoring: Quick-Start Sunshine** (skipped when no apps are chosen).
-  It was only in Settings → Share automation, where a new user doesn't look; that page has the new name too. Two steps like
-  the Safari page's: add the shortcut, turn on its automation. In each a short film of what to tap plays, and the same
-  steps float over Shortcuts, and then say to come back (Dec 24, the owner's). Sunshine can't look into Shortcuts, so a
-  step is done once the user is back from there. A third step, to open one of the chosen apps as proof, went again: it was
-  confusing and could hold people up (field testing). If the shortcut hasn't run by the time the user has started from a
-  block screen, that and the page say so. Onboarding counts as complete from this page on, so the shortcut can already ask
-  there: before, Start Sharing did nothing until **Begin**. **Not now** leaves things as they are. In Settings the apps are
-  chosen on the page as well, and a shortcut that gives no app's name (an older one, or the user's own) has to go before
-  this one comes. Files: `App/Onboarding/QuickStartPage.swift`, `App/Onboarding/SetupGuide.swift` and the films beside it,
+- **Onboarding has a page for the shortcut after App Monitoring: Quick-Start Sunshine** (skipped when no apps are
+  chosen). It was only in Settings → Share automation, where a new user doesn't look; that page has the new name too.
+  Two steps like the Safari page's: add the shortcut, turn on its automation. In each a short film of what to tap plays,
+  and the same steps float over Shortcuts, with an arrow from "Return to Sunshine" up to the window's own button in its
+  corner (Dec 24, the owner's). Sunshine can't look into Shortcuts, so a step is done once the user is back from there.
+  A third step, to open one of the chosen apps as proof, went again: it was confusing and could hold people up (field
+  testing). If the shortcut hasn't run by the time the user has started from a block screen, that and the page say so.
+  Onboarding counts as complete from this page on, so the shortcut can already ask there: before, Start Sharing did
+  nothing until **Begin**. **Not now** leaves things as they are. In Settings the apps are chosen on the page as well,
+  and a shortcut that gives no app's name (an older one, or the user's own) has to go before this one comes. Files:
+  `App/Onboarding/QuickStartPage.swift`, `App/Onboarding/SetupGuide.swift` and the films beside it,
   `App/Onboarding/FloatingSteps.swift`, `App/ContentView.swift`, `App/Onboarding/StepRow.swift` (`StepCard`).
 - **Ask first is on for everyone** (a Developer switch until now). Whoever has the shortcut keeps the monitored apps that
   it asks for open between shares, so they show in search and can notify: Sunshine asks as one opens and blocks them after

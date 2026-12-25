@@ -9,8 +9,8 @@ import UIKit
 /// that player shows its first picture. Settings opens with or without the window; the log says how it went
 /// (`floating-steps`).
 ///
-/// It follows along (Dec 24, the owner's), as an app runs on while its window is up: in Safari setup two steps, the next
-/// two once Safari says that the extension is on, and then the way back.
+/// In Safari setup it follows along (Dec 24, the owner's), as an app runs on while its window is up: two steps, the next
+/// two once Safari says that the extension is on, and then the way back. In Shortcuts it's all on one card.
 @MainActor @Observable
 final class FloatingSteps: NSObject {
     /// What the window shows (`StepsCard`).
@@ -22,10 +22,8 @@ final class FloatingSteps: NSObject {
         case back
         /// From Sunshine's own page in Settings, when iOS won't open that list.
         case byHand
-        /// Quick-Start: the shortcut's page in Shortcuts, and the way back.
-        case add, added
-        /// Its automation's switch there, and the way back.
-        case automation, switched
+        /// Quick-Start: the shortcut's page in Shortcuts, or its automation's switch there, and the way back.
+        case add, automation
     }
 
     static let safari: [Card] = [.turnOn, .rest, .back, .byHand]
@@ -161,19 +159,9 @@ final class FloatingSteps: NSObject {
         show(.byHand)
     }
 
-    private func follow() async {
-        if cards == Self.safari {
-            await followInSafari()
-        } else {
-            // Nothing says what the user does in Shortcuts, so there it goes by time alone.
-            try? await Task.sleep(for: .seconds(8))
-            guard !Task.isCancelled else { return }
-            show(cards[1])
-        }
-    }
-
     /// Nothing says when the other two switches are on (iOS 27), so from there it goes by time.
-    private func followInSafari() async {
+    private func follow() async {
+        guard cards == Self.safari else { return }
         var wasOff = false
         while !Task.isCancelled {
             // Not waited for, should Safari not answer an app behind Settings.

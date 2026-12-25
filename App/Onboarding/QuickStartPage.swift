@@ -70,8 +70,8 @@ struct QuickStartSteps: View {
 
     @State private var picking = false
     @State private var trip: Trip?
-    @State private var adding = FloatingSteps([.add, .added])
-    @State private var turningOn = FloatingSteps([.automation, .switched])
+    @State private var adding = FloatingSteps([.add])
+    @State private var turningOn = FloatingSteps([.automation])
     /// One app's column, wide enough for most names.
     @ScaledMetric private var appWidth: CGFloat = 120
 
