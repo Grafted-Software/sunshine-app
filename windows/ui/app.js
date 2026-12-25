@@ -490,7 +490,7 @@ function agePage() {
 const TERMS = "By signing in you agree to the terms and privacy policy at freesunshine.app/terms and freesunshine.app/privacy.";
 
 // The way back to the age question.
-const changeAge = () => h("button", { type: "button", class: "plain", onclick: () => { age.set(null); ui.ageChoice = null; render(); } }, "Change your age");
+const changeAge = () => h("button", { type: "button", class: "plain changeage", onclick: () => { age.set(null); ui.ageChoice = null; render(); } }, "Change your age");
 
 function signInPage() {
   const s = ui.status.signIn;
