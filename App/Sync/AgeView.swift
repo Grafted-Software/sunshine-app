@@ -151,15 +151,21 @@ struct SignInTerms: View {
     @Environment(AuthSession.self) private var auth
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             terms
             if auth.age != nil, !auth.ageFromStore {
-                Button("Change your age") { auth.setAge(nil) }
-                    .buttonStyle(.plain)
-                    .font(.footnote.weight(.semibold))
+                Button {
+                    auth.setAge(nil)
+                } label: {
+                    Text("Change your age")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .padding(.bottom, 6)
     }
 
     private var terms: some View {
