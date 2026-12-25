@@ -489,6 +489,9 @@ function agePage() {
 
 const TERMS = "By signing in you agree to the terms and privacy policy at freesunshine.app/terms and freesunshine.app/privacy.";
 
+// The way back to the age question.
+const changeAge = () => h("button", { type: "button", class: "plain", onclick: () => { age.set(null); ui.ageChoice = null; render(); } }, "Change your age");
+
 function signInPage() {
   const s = ui.status.signIn;
   const server = s.server || { mode: "managed", baseUrl: ui.status.managedUrl };
@@ -516,7 +519,7 @@ function signInPage() {
           h("p", { class: "secondary" }, s.awaitingBrowser ? "Finish signing in in your browser." : "You'll sign in on a secure web page, then come right back here.")),
         h("div", { class: "serverchip" }, icon("lock"), h("div", { class: "stack s0" }, h("span", { class: "strong footnote" }, "Sunshine"), h("span", { class: "footnote secondary" }, host))),
         err),
-      h("div", { class: "foot" }, footnote(TERMS, "center"), button(s.awaitingBrowser ? "Open the page again" : "Continue", start), other));
+      h("div", { class: "foot" }, footnote(TERMS, "center"), changeAge(), button(s.awaitingBrowser ? "Open the page again" : "Continue", start), other));
   }
   const creating = ui.creating;
   const submit = async (ev) => {
@@ -555,7 +558,7 @@ function signInPage() {
         creating ? "Have an account? Sign in" : "New here? Create an account"),
       err),
     h("div", { class: "foot" },
-      footnote(TERMS, "center"),
+      footnote(TERMS, "center"), changeAge(),
       button(ui.busy.signin ? "…" : creating ? "Create account" : "Sign in", submit, { disabled: ui.busy.signin }),
       other));
 }

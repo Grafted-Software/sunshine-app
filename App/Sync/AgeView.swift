@@ -146,9 +146,23 @@ struct AgeView: View {
     }
 }
 
-/// Above the sign-in buttons.
+/// Above the sign-in buttons: the terms, and the way back to the age question.
 struct SignInTerms: View {
+    @Environment(AuthSession.self) private var auth
+
     var body: some View {
+        VStack(spacing: 8) {
+            terms
+            if auth.age != nil, !auth.ageFromStore {
+                Button("Change your age") { auth.setAge(nil) }
+                    .buttonStyle(.plain)
+                    .font(.footnote.weight(.semibold))
+            }
+        }
+        .padding(.bottom, 6)
+    }
+
+    private var terms: some View {
         Text(LocalizedStringKey(
             "By signing in you agree to the [terms](\(ServerConfig.termsURL)) and [privacy policy](\(ServerConfig.privacyPolicyURL))." as String
         ))

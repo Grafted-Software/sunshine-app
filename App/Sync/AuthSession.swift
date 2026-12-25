@@ -24,6 +24,8 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
     private(set) var onboardingComplete = false
     /// The age question's answer (`AgeView`), or the App Store's. Nil on a device set up before the question.
     private(set) var age = AgeGroup.saved
+    /// The App Store answered this launch, so Sign in doesn't offer to change it.
+    private(set) var ageFromStore = false
 
     /// Cleared on sign-out and flushed after sign-in. Set by the app.
     @ObservationIgnored weak var syncQueue: SyncQueue?
@@ -169,6 +171,7 @@ final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProvidi
     @MainActor
     func checkStoreAge() async {
         guard let group = await StoreAge.check() else { return }
+        ageFromStore = true
         setAge(group)
         guard group == .teen, let api else { return }
         do {

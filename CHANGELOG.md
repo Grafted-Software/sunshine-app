@@ -9,6 +9,7 @@ All dates are 2026. New entries go at the top.
 - **iPhone and iPad:** at launch, where the App Store says a law requires it, the store's own age range replaces the
   answer (Declared Age Range). The Mac, Windows and Android apps don't come from a store, so they only ask.
 - The sign-in page links the terms and privacy policy, and Settings the terms.
+- **Change your age** on the sign-in page goes back to the question, unless the App Store gave the age.
 - The server's side is in sunshine-server (`GET /v1/age-rules`, `PUT /v1/age`, `age` and `guardian` in the settings). An
   older self-hosted server takes everyone, as before.
 - **Building iOS:** `com.apple.developer.declared-age-range` is a new entitlement, so the App ID needs the capability and
