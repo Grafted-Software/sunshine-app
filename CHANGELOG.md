@@ -2,6 +2,14 @@
 
 All dates are 2026. New entries go at the top.
 
+## Windows (next build, Dec 26): a flagged upload is of the flagged screen only
+- **Developer → Upload flagged captures sends the monitor the flag came from, not every monitor.** Root cause: the scan
+  kept each monitor's last frame and uploaded all of them, so one that hadn't changed for hours (a monitor that was off)
+  went along with an old picture and the other monitor's scores. Now the score carries its monitor's index; a listed word
+  in a window's title takes the monitor the window is on. Detection, reports and warnings don't change. The Mac scores and
+  uploads each display on its own already; iOS and Android have one screen.
+- Files: `windows/src/core/scan.rs`, `windows/src/win/agent.rs`, `android/rust/src/monitor.rs` (the shared type).
+
 ## Every client (next build, Dec 24): the age question
 - **Sunshine asks for an age group before Sign in: under 13, 13 to 17, or 18 and older.** Under 13 stops there and nothing
   is sent. A teen's reports are the same as an adult's, and start once a parent or guardian confirms as the first partner;

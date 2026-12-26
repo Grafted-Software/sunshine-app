@@ -777,15 +777,15 @@ fn scanner_loop() {
     }
 }
 
-/// Settings → Developer → Upload flagged captures (`core::flagged`): each screen of a flagged scan, as a JPEG with its
+/// Settings → Developer → Upload flagged captures (`core::flagged`): the flagged screen of a scan, as a JPEG with its
 /// scores, off the scan thread. The server takes them only from a developer account; a failure is logged and dropped.
-fn upload_shots(shots: Vec<crate::core::screen::Frame>, meta: serde_json::Map<String, serde_json::Value>) {
+fn upload_shots(shots: Vec<(usize, crate::core::screen::Frame)>, meta: serde_json::Map<String, serde_json::Value>) {
     std::thread::spawn(move || {
         let a = agent();
         let Some((base, token)) = a.creds() else { return };
         let api = Api { base: &base, token: Some(&token), transport: &a.http };
         let version = a.state.lock().unwrap().tuning.as_ref().and_then(|t| t.version.clone());
-        for (i, frame) in shots.iter().enumerate() {
+        for (display, frame) in &shots {
             let Some(jpeg) = crate::core::flagged::jpeg(frame) else {
                 log::line("flagged-upload-skipped encode");
                 continue;
@@ -794,7 +794,7 @@ fn upload_shots(shots: Vec<crate::core::screen::Frame>, meta: serde_json::Map<St
             m.insert("taken_at".into(), iso(now_ms()).into());
             m.insert("app_version".into(), env!("CARGO_PKG_VERSION").into());
             m.insert("tuning".into(), version.clone().unwrap_or_else(|| "-".into()).into());
-            m.insert("display".into(), i.into());
+            m.insert("display".into(), (*display).into());
             let body = crate::core::flagged::body("windows", "screen", &jpeg, m);
             match api.upload_flagged(&body) {
                 Ok(()) => log::line(format!("flagged-upload-ok bytes={}", jpeg.len())),

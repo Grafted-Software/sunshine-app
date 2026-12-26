@@ -171,6 +171,8 @@ struct Best {
     score: f64,
     why: String,
     context: Option<Context>,
+    /// The output (screen) the score came from, for the upload. `None` for a word in a window's title.
+    screen: Option<usize>,
     /// The region that decided the score: what the models said, for the upload.
     looked: Option<Looked>,
     /// The highest flag the head dropped this tick (the veto is on): its score before, and what it was.
@@ -180,6 +182,7 @@ struct Best {
 /// One region's model outputs, for the upload's fields.
 #[derive(Clone, Copy)]
 struct Looked {
+    screen: usize,
     stage1: Stage1,
     closer: Option<[f32; 4]>,
     verdict: Option<Verdict>,
@@ -202,11 +205,12 @@ impl Judged {
 }
 
 impl Best {
-    fn raise(&mut self, score: f64, why: impl FnOnce() -> String, context: Context) {
+    fn raise(&mut self, screen: Option<usize>, score: f64, why: impl FnOnce() -> String, context: Context) {
         if score > self.score {
             self.score = score;
             self.why = why();
             self.context = Some(context);
+            self.screen = screen;
             self.looked = None;
         }
     }
@@ -218,7 +222,7 @@ impl Best {
                 self.dropped = Some((score, why, looked));
             }
         } else if j.scored.score > self.score {
-            self.raise(j.scored.score, || why, j.scored.context);
+            self.raise(Some(looked.screen), j.scored.score, || why, j.scored.context);
             self.looked = Some(looked);
         }
     }
@@ -636,6 +640,8 @@ impl<P: Platform> Scanner<P> {
         // A search page's title holds the search (`title_match`, beta.12).
         let mut words: Vec<(KeywordMatch, &'static str)> =
             title_match(&title, &self.keywords).map(|m| (m, "title")).into_iter().collect();
+        // The output each word was read on, for the upload; none for the title.
+        let mut word_screens: Vec<Option<usize>> = vec![None; words.len()];
         let mut test = if test_mode && test_text_hit(&title) { TEST_TEXT_SCORE } else { 0.0 };
         let mut source: Option<String> = None;
 
@@ -659,7 +665,10 @@ impl<P: Platform> Scanner<P> {
             let Some(found) = self.analyze(i, fg.as_ref(), now, test_mode, &mut best) else { continue };
             test = test.max(found.test);
             source = source.or(found.source);
-            words.extend(found.word.map(|m| (m, "screen text")));
+            if let Some(m) = found.word {
+                words.push((m, "screen text"));
+                word_screens.push(Some(i));
+            }
         }
         self.work_pending(now, &mut best);
         if changed {
@@ -688,7 +697,8 @@ impl<P: Platform> Scanner<P> {
                     found: m.found(place),
                     agreement: None,
                 };
-                best.raise(KEYWORD_SCORE, || format!("{place} keyword {} by={why}", m.log(true)), context);
+                let screen = words.iter().position(|w| std::ptr::eq(&w.0, m)).and_then(|at| word_screens[at]);
+                best.raise(screen, KEYWORD_SCORE, || format!("{place} keyword {} by={why}", m.log(true)), context);
             } else {
                 best.why.push_str(&format!(" {}", m.log(false)));
             }
@@ -767,7 +777,7 @@ impl<P: Platform> Scanner<P> {
         // With the veto on, a scan the head cleared goes too: otherwise a wrong drop would never be seen.
         let dropped = best.dropped.as_ref().filter(|_| best.score < t.digest);
         let flagged = best.score >= t.digest || dropped.is_some();
-        let shots: Vec<Frame> = if self.keep_frames && flagged && self.shot_throttle.claim(now) {
+        let shots: Vec<(usize, Frame)> = if self.keep_frames && flagged && self.shot_throttle.claim(now) {
             for (k, v) in [
                 ("raw", json!(best.score)),
                 ("score", json!(sexual)),
@@ -796,7 +806,18 @@ impl<P: Platform> Scanner<P> {
             for (k, v) in dropped.map(|d| &d.2).or(best.looked.as_ref()).map(looked_meta).unwrap_or_default() {
                 shot_meta.insert(k.into(), v);
             }
-            self.kept.iter().flatten().map(|f| Frame { data: f.data.clone(), ..*f }).collect()
+            // Only the screen that was flagged: another one's last frame can be hours old (Dec 26, a monitor that was
+            // off). For a word in the title, the screen its window is on.
+            let window = fg.as_ref().map(|f| f.rect);
+            let on = dropped.map(|d| d.2.screen).or(best.screen).or_else(|| {
+                let area = |f: &Frame| window.and_then(|r| f.map_rect(r)).map_or(0, |(_, _, w, h)| w as u64 * h as u64);
+                let areas = self.kept.iter().enumerate().filter_map(|(i, f)| Some((i, area(f.as_ref()?))));
+                areas.filter(|(_, a)| *a > 0).max_by_key(|(_, a)| *a).map(|(i, _)| i)
+            });
+            on.and_then(|i| Some((i, self.kept.get(i)?.as_ref()?)))
+                .map(|(i, f)| (i, Frame { data: f.data.clone(), ..*f }))
+                .into_iter()
+                .collect()
         } else {
             Vec::new()
         };
@@ -957,7 +978,7 @@ impl<P: Platform> Scanner<P> {
                             stand_in_note(overruled, e.closer),
                             j.label()
                         );
-                        let looked = Looked { stage1: e.stage1, closer: e.closer, verdict: j.verdict };
+                        let looked = Looked { screen: i, stage1: e.stage1, closer: e.closer, verdict: j.verdict };
                         best.raise_looked(j, looked, why);
                         continue;
                     }
@@ -980,7 +1001,7 @@ impl<P: Platform> Scanner<P> {
                 // Marqo can't run: a hit being asked about again counts as it did.
                 if let Some((stage1, s)) = reask {
                     let model = self.stage2_kind;
-                    best.raise(s.score, || image_why(stage1, None, model, s.overruled), s.context);
+                    best.raise(Some(i), s.score, || image_why(stage1, None, model, s.overruled), s.context);
                 }
                 continue;
             };
@@ -1042,7 +1063,7 @@ impl<P: Platform> Scanner<P> {
                 let why = || {
                     format!("{}{}", image_why(p, None, model, alone.overruled), stand_in_note(alone.overruled, None))
                 };
-                best.raise(alone.score, why, alone.context);
+                best.raise(Some(i), alone.score, why, alone.context);
             }
         }
         left
@@ -1098,6 +1119,7 @@ impl<P: Platform> Scanner<P> {
             P::log(format!("{}{skipped}", region_line(p.stage1, None, model, p.skin, Some(p.cue), &alone)));
         }
         best.raise(
+            Some(p.slot.0),
             alone.score,
             || format!("{}{skipped}", image_why(p.stage1, None, model, alone.overruled)),
             alone.context,
@@ -1155,7 +1177,7 @@ impl<P: Platform> Scanner<P> {
                     if j.dropped.is_some() {
                         P::log(format!("head-dropped {why}"));
                     }
-                    let looked = Looked { stage1: p.stage1, closer: Some(q), verdict: j.verdict };
+                    let looked = Looked { screen: p.slot.0, stage1: p.stage1, closer: Some(q), verdict: j.verdict };
                     best.raise_looked(j, looked, why);
                 }
                 None => self.settle(&p, Skip::NoModel, now, best),
@@ -1239,9 +1261,9 @@ pub struct Tick {
     pub sexual: f64,
     /// A capture was held for a second one: scan again in `confirm::RECHECK_MS`, not at the next interval.
     pub recheck: bool,
-    /// Upload flagged captures (`Scanner::keep_frames`): each output's last readback when the scan reached the review
-    /// level, with its scores. Empty otherwise.
-    pub shots: Vec<Frame>,
+    /// Upload flagged captures (`Scanner::keep_frames`): the last readback of the output that was flagged, with its
+    /// index, when the scan reached the review level, and its scores. Empty otherwise.
+    pub shots: Vec<(usize, Frame)>,
     pub shot_meta: Map<String, Value>,
 }
 
@@ -1290,12 +1312,16 @@ mod tests {
 
     /// One screen that always shows the same photo, a Marqo at 0.70 and a Freepik at 0.85 that outputs two features.
     struct Fake;
+    thread_local! {
+        /// The photo is on a second screen; the first is blank.
+        static TWO_SCREENS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
     impl Screen for Fake {
         fn len(&self) -> usize {
-            1
+            1 + TWO_SCREENS.get() as usize
         }
         fn healthy(&self) -> usize {
-            1
+            self.len()
         }
         fn grab(&mut self, _: usize) -> Grab {
             Grab::Changed
@@ -1306,9 +1332,13 @@ mod tests {
         fn levels(&self, _: usize) -> Option<u32> {
             Some(1)
         }
-        fn read(&mut self, _: usize, _: u32, _: bool) -> Result<Frame, String> {
+        fn read(&mut self, i: usize, _: u32, _: bool) -> Result<Frame, String> {
             let (w, h, mut seed) = (480u32, 360u32, 7u32);
             let mut data = vec![255u8; (w * h * 4) as usize];
+            let desktop = crate::core::screen::Bounds { left: 0, top: 0, right: w as i32, bottom: h as i32 };
+            if i + 1 < self.len() {
+                return Ok(Frame { width: w, height: h, data, desktop });
+            }
             for (i, b) in data.iter_mut().enumerate().filter(|(i, _)| i % 4 != 3) {
                 let (x, y) = (i as u32 / 4 % w, i as u32 / 4 / w);
                 if (180..420).contains(&x) && (40..300).contains(&y) {
@@ -1316,7 +1346,6 @@ mod tests {
                     *b = (seed >> 16) as u8;
                 }
             }
-            let desktop = crate::core::screen::Bounds { left: 0, top: 0, right: w as i32, bottom: h as i32 };
             Ok(Frame { width: w, height: h, data, desktop })
         }
         fn read_region(&mut self, i: usize, level: u32, r: Rect) -> Result<Frame, String> {
@@ -1381,6 +1410,18 @@ mod tests {
         let first = s.tick(&e, false);
         let second = s.tick(&e, false);
         (s, first, second)
+    }
+
+    #[test]
+    fn only_the_flagged_screen_is_uploaded() {
+        TWO_SCREENS.set(true);
+        // A flag, and one the head dropped: the photo's screen alone, though both were read.
+        for (cut, veto) in [(None, false), (Some(0.5), true)] {
+            let (s, first, _) = run(cut, veto);
+            assert_eq!(s.kept.iter().flatten().count(), 2);
+            assert_eq!(first.shots.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1]);
+            assert!(first.shots[0].1.data.iter().any(|&b| b != 255), "the photo, not the blank screen");
+        }
     }
 
     #[test]
