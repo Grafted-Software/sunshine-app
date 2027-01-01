@@ -157,7 +157,7 @@ struct RemoteTuning: Codable, Equatable {
         /// Replaces keywords-context.txt when present.
         var context: [String]?
         /// 1.7.7 (field testing): a listed word in text counts only in the address,
-        /// an explicit word in a search, or with an image's support. Default true;
+        /// an explicit word in a search, or a pair with an image's support. Default true;
         /// false counts an explicit word anywhere, as before. Windows reads it too.
         var needSupport: Bool?
     }

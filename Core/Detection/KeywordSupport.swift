@@ -28,6 +28,9 @@ struct KeywordMatch: Equatable {
     /// query; Windows: a search page's window title).
     var inSearch = false
 
+    /// A listed pair ("free porn"), not a single word ("porn").
+    var isPair: Bool { word.contains(where: \.isWhitespace) }
+
     /// Whether the word counts at `imageScore` (the image models', stage 2's
     /// when it ran, or in Safari's page text an image on the same page).
     ///
@@ -35,6 +38,8 @@ struct KeywordMatch: Equatable {
     /// default) a word counts only in the address, an explicit word in a search,
     /// or with an image score of `KeywordSupport.imageScore`: a word in text alone
     /// flagged ordinary reading (18 alerts in the logs, at most one judged right).
+    /// From Jan 2027 (field testing) a single word in text never counts, whatever the
+    /// image: only a pair ("free porn") does, with an image's support.
     /// Without it, an explicit word counts anywhere, as before 1.7.7.
     func counts(imageScore: Double, needsSupport: Bool) -> Bool {
         support(imageScore: imageScore, needsSupport: needsSupport) != nil
@@ -45,21 +50,21 @@ struct KeywordMatch: Equatable {
     func support(imageScore: Double, needsSupport: Bool) -> String? {
         if inSource { return "address" }
         if explicit && inSearch { return "search" }
-        if imageScore >= KeywordSupport.imageScore { return "image" }
+        if (isPair || !needsSupport) && imageScore >= KeywordSupport.imageScore { return "image" }
         if explicit && !needsSupport { return "alone" }
         return nil
     }
 }
 
 enum KeywordSupport {
-    /// The image score from which a listed word in text counts
-    /// (`Detector.keywordSupportScore`; ambiguous words since Oct 24, every word from 1.7.7).
+    /// The image score from which a listed pair in text counts
+    /// (`Detector.keywordSupportScore`; ambiguous words since Oct 24, every word from 1.7.7, pairs only from Jan 2027).
     static let imageScore = 0.30
 
     /// The first listed word that can count, best first: any word in the
     /// address's domain, then an explicit word in the search, then a word in
-    /// the text or the search (explicit words first). Each list is tried in
-    /// its order. So a word in the text, which may not count, never hides one
+    /// the text or the search: pairs of either list, then single words, which
+    /// don't count there (explicit ones first). Each list is tried in its order. So a word in the text, which may not count, never hides one
     /// in the address that does (before 1.7.7 the first word found anywhere
     /// was returned: "porn" in the text before "hentai" in the host).
     /// In text a word matches whole ("sex" misses "sexy", "xxx" misses
@@ -87,9 +92,12 @@ enum KeywordSupport {
                 return KeywordMatch(word: stem(keyword), explicit: true, inSource: false, inSearch: true)
             }
         }
-        for (words, explicit) in both {
-            for keyword in words where inText(text, keyword) || (!explicit && inText(query, keyword)) {
-                return KeywordMatch(word: stem(keyword), explicit: explicit, inSource: false)
+        for pairs in [true, false] {
+            for (words, explicit) in both {
+                for keyword in words where inText(text, keyword) || (!explicit && inText(query, keyword)) {
+                    let match = KeywordMatch(word: stem(keyword), explicit: explicit, inSource: false)
+                    if match.isPair == pairs { return match }
+                }
             }
         }
         return nil
@@ -116,7 +124,7 @@ enum KeywordSupport {
 }
 
 /// Safari's page text and images come in separate messages, so with the
-/// support rule (1.7.7) a listed word in a page's text takes its support from
+/// support rule (1.7.7) a listed pair in a page's text takes its support from
 /// an image or video frame on the same host within `seconds`, whichever came
 /// first: an image that reached `KeywordSupport.imageScore` supports a word
 /// that comes after it, and a word that waits is counted when such an image
@@ -142,9 +150,11 @@ struct PageSupport {
     }
 
     /// A word on `host` that doesn't count by itself: true when an image on the
-    /// host supports it now; else it waits for one (the latest word per host).
+    /// host supports it now; else it waits for one (the latest per host). A single word never counts in
+    /// text, so it neither counts here nor takes a waiting pair's place.
     mutating func word(_ match: KeywordMatch, host: String, at now: Date) -> Bool {
         prune(now)
+        guard match.isPair else { return false }
         if images[host] != nil {
             return true
         }

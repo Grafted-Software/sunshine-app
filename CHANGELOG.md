@@ -1,6 +1,18 @@
 # Changelog: Sunshine apps
 
-All dates are 2026. New entries go at the top.
+Dates are 2026 unless a year is given. New entries go at the top.
+
+## Every client (next build, Jan 1, 2027): only pairs of words count in page and screen text
+- **A single listed word in a page's text, an image, a window title or on screen is never reported.** Only a pair
+  ("free porn", "porn video", "sex video") is, and still only beside an image scoring 0.30 or more. An explicit word in a
+  site's address or typed in a search counts on its own as before, and images are judged as before.
+- Root cause (field testing): since 1.7.7 a single word counted beside any image at 0.30, and a busy feed nearly always has
+  one, so "porn" in an ordinary post was reported.
+- Fix: a single word in text has no support. Pairs of both lists are tried before single words, so one never hides a pair,
+  and Safari no longer keeps a single word waiting for an image. `keywords.txt` gains 25 pairs, none with a recovery or news
+  sense ("porn addiction", "quit porn"). `keywords.needSupport: false` still turns the whole rule off.
+- Files: `Core/Detection/KeywordSupport.swift`, `Core/Detection/keywords*.txt`, `windows/src/core/text.rs` (Android compiles
+  it), the two Developer notes, docs.
 
 ## Windows (next build, Dec 26): a flagged upload is of the flagged screen only
 - **Developer → Upload flagged captures sends the monitor the flag came from, not every monitor.** Root cause: the scan

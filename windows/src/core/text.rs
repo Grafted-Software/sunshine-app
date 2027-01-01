@@ -1,17 +1,17 @@
 //! Keyword and domain matching, ported from `Detector.swift`. Text is scored and dropped: never stored, logged or sent;
 //! only the listed word it matched goes in the log.
 
-/// The iOS lists, shared so every client flags the same words. `keywords.txt` is explicit (counts on its own);
-/// `keywords-context.txt` is ambiguous ("Sex: Female" on a pet listing) and counts only in the address bar's domain or
-/// when the image score reaches `KEYWORD_SUPPORT_SCORE`. One word or phrase per line ("escort service"), `#` lines are
+/// The iOS lists, shared so every client flags the same words. `keywords.txt` is explicit (counts on its own in the
+/// address bar's domain or a search); `keywords-context.txt` is ambiguous ("Sex: Female" on a pet listing) and counts
+/// only in the domain. In text only a pair ("free porn") counts, when the image score reaches `KEYWORD_SUPPORT_SCORE`. One word or phrase per line ("escort service"), `#` lines are
 /// comments, a trailing `*` matches a word start.
 const KEYWORDS_TXT: &str = include_str!("../../../Core/Detection/keywords.txt");
 const KEYWORDS_CONTEXT_TXT: &str = include_str!("../../../Core/Detection/keywords-context.txt");
 
 pub const KEYWORD_SCORE: f64 = 0.75;
 pub const TEST_TEXT_SCORE: f64 = 0.95;
-/// A listed word in text counts when the scan's image score is at least this (`Detector.keywordSupportScore`):
-/// ambiguous words since Oct 24, every word with the support rule (beta.12).
+/// A listed pair in text counts when the scan's image score is at least this (`Detector.keywordSupportScore`):
+/// ambiguous words since Oct 24, every word with the support rule (beta.12), pairs only from Jan 2027.
 pub const KEYWORD_SUPPORT_SCORE: f64 = 0.30;
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -19,8 +19,8 @@ pub struct KeywordLists {
     pub explicit: Vec<String>,
     pub context: Vec<String>,
     /// beta.12 (iOS 1.7.7, field testing): an explicit word in text counts on its own, as before. False by
-    /// default, which is the support rule: a word in text counts only in the address, an explicit word in a search,
-    /// or with an image's support (`KeywordMatch::support`). The tuning's `keywords.needSupport: false` sets it.
+    /// default, which is the support rule: a word counts only in the address, an explicit word in a search,
+    /// or a pair in text with an image's support (`KeywordMatch::support`). The tuning's `keywords.needSupport: false` sets it.
     pub explicit_alone: bool,
 }
 
@@ -49,8 +49,14 @@ pub struct KeywordMatch {
 }
 
 impl KeywordMatch {
+    /// A listed pair ("free porn"), not a single word ("porn").
+    pub fn is_pair(&self) -> bool {
+        is_pair(&self.word)
+    }
+
     /// Whether it counts at `image_score` (the scan's image score). With the support rule (`explicit_alone` false,
-    /// the default) a word counts only in the address, an explicit word in a search, or with an image's support;
+    /// the default) a word counts only in the address, an explicit word in a search, or a pair in text with an image's
+    /// support (from Jan 2027, field testing: a single word in text never counts, whatever the image);
     /// with `explicit_alone` an explicit word counts anywhere, as before beta.12 (`KeywordMatch.counts` on iOS).
     pub fn counts(&self, image_score: f64, explicit_alone: bool) -> bool {
         self.support(image_score, explicit_alone).is_some()
@@ -62,7 +68,7 @@ impl KeywordMatch {
             Some("address")
         } else if self.explicit && self.in_search {
             Some("search")
-        } else if image_score >= KEYWORD_SUPPORT_SCORE {
+        } else if (self.is_pair() || explicit_alone) && image_score >= KEYWORD_SUPPORT_SCORE {
             Some("image")
         } else if self.explicit && explicit_alone {
             Some("alone")
@@ -88,6 +94,10 @@ impl KeywordMatch {
     pub fn log(&self, counted: bool) -> String {
         format!("kw={}{}", if counted { "" } else { "~" }, self.word)
     }
+}
+
+fn is_pair(word: &str) -> bool {
+    word.contains(char::is_whitespace)
 }
 
 fn is_word(c: char) -> bool {
@@ -147,7 +157,8 @@ pub fn keyword_match(text: &str, domain: Option<&str>, lists: &KeywordLists) -> 
 }
 
 /// The first listed word that can count, best first (`KeywordSupport.match` on iOS): any word in the domain, then an
-/// explicit word in the search, then a word in the text or the search, explicit words first. So a word in the text,
+/// explicit word in the search, then a word in the text or the search: pairs of either list, then single words, which
+/// don't count there (explicit ones first). So a word in the text,
 /// which may not count, never hides one in the address that does (before beta.12 the first word found anywhere won).
 /// In the domain, where words run together, an explicit word counts anywhere ("freepornsite.com") and an ambiguous
 /// one at the start of a label ("sexstories.com", not "essex.gov.uk").
@@ -177,9 +188,12 @@ pub fn keyword_match_in(text: &str, domain: Option<&str>, search: Option<&str>, 
     if let Some(keyword) = lists.explicit.iter().find(|k| hit(query, k)) {
         return found(keyword.trim_end_matches('*'), true, false, true);
     }
-    for (words, explicit) in both {
-        if let Some(keyword) = words.iter().find(|k| hit(text, k) || (!explicit && hit(query, k))) {
-            return found(keyword.trim_end_matches('*'), explicit, false, false);
+    for pairs in [true, false] {
+        for (words, explicit) in both {
+            let listed = |k: &&String| is_pair(k) == pairs && (hit(text, k) || (!explicit && hit(query, k)));
+            if let Some(keyword) = words.iter().find(listed) {
+                return found(keyword.trim_end_matches('*'), explicit, false, false);
+            }
         }
     }
     None
@@ -342,12 +356,20 @@ mod tests {
     fn keyword_tiers() {
         let k = KeywordLists::bundled();
         let m = |text: &str, domain: Option<&str>| keyword_match(text, domain, &k);
-        // `porn*` is a word start. With the support rule (the default) an explicit word in text needs an image's
-        // support; with `explicit_alone` (the tuning's `keywords.needSupport: false`) it counts alone, as before.
+        // `porn*` is a word start. With the support rule (the default) a single word in text never counts, whatever
+        // the image (Jan 2027), and a pair needs an image's support; with `explicit_alone` (the tuning's `keywords.needSupport: false`) it counts alone, as before.
         let hit = m("visit pornhub now", None).unwrap();
         assert_eq!((hit.word.as_str(), hit.explicit), ("porn", true));
-        assert!(!hit.counts(0.0, false) && hit.counts(0.30, false) && !hit.counts(0.29, false));
-        assert_eq!(hit.support(0.0, true), Some("alone"));
+        assert!(!hit.counts(0.0, false) && !hit.counts(1.0, false));
+        assert_eq!((hit.support(0.0, true), hit.support(0.30, true)), (Some("alone"), Some("image")));
+        let pair = m("free porn here", None).unwrap();
+        assert_eq!((pair.word.as_str(), pair.explicit), ("free porn", true));
+        assert!(!pair.counts(0.29, false) && pair.counts(0.30, false));
+        // A single word never hides a pair of either list.
+        assert_eq!(m("porn, and porn videos", None).unwrap().word, "porn video");
+        assert_eq!(m("porn, and sex videos", None).unwrap().word, "sex video");
+        // Recovery and news wording isn't a pair.
+        assert_eq!(m("how i quit porn: porn addiction help", None).unwrap().word, "porn");
         assert!(m("(nsfw) thread", None).unwrap().counts(0.0, true));
         assert!(!m("(nsfw) thread", None).unwrap().counts(0.0, false));
         // Whole words: "xxx" misses "xxxl"; and alone it's a placeholder (Dec 5), so only a pair counts.
@@ -443,8 +465,10 @@ mod tests {
         // Nothing counts: the first is logged, not counted.
         let (m, place, why) = deciding(&words[..1], 0.1, false).unwrap();
         assert_eq!((m.word.as_str(), place, why), ("porn", "title", None));
-        // With an image's support it counts where it was read.
-        let (m, place, why) = deciding(&words[..1], 0.45, false).unwrap();
+        // A single word doesn't count with an image's support either; a pair does, where it was read.
+        assert_eq!(deciding(&words[..1], 0.9, false).unwrap().2, None);
+        let pair = [(keyword_match("free porn videos", None, &k).unwrap(), "title")];
+        let (m, place, why) = deciding(&pair, 0.45, false).unwrap();
         assert_eq!((m.found(place), why), ("window_title", Some("image")));
         assert!(deciding(&[], 1.0, false).is_none());
     }

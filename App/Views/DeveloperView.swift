@@ -731,7 +731,7 @@ private struct CutOffsCard: View {
 
     var body: some View {
         DevCard(title: "Reporting (screen share and Safari)", systemImage: "slider.horizontal.3") {
-            DevSetting(note: "A listed word in page text, or read in an image or on screen, is reported only when it's in the site's address, typed in a search (explicit words), or beside an image scoring 0.30 or more. Off: an explicit word is reported on its own. Default: on.") {
+            DevSetting(note: "A listed word is reported only in the site's address or typed in a search (explicit words). In page text, or read in an image or on screen, only a pair of words (\"free porn\") is, beside an image scoring 0.30 or more. Off: an explicit word is reported on its own. Default: on.") {
                 Toggle("A listed word needs support", isOn: $wordsNeedSupport)
                     .tint(Theme.sage)
             }
