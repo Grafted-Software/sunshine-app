@@ -15,8 +15,8 @@
 //!    add-on reaching its review cut-off is a cue of its own, which no back-off holds back; on a tick whose look the
 //!    budget skips, the spot's last overruling verdict stands in for the add-on (`Slots::stands_in`);
 //! 3. keywords in the foreground window title (every tick), and in OCR text when the frame really changed and OCR
-//!    is due. Explicit words count on their own; ambiguous ones in a browser's address-bar domain, or when the tick's
-//!    image score reaches `KEYWORD_SUPPORT_SCORE` (`core::text`, as on iOS). A new title makes OCR due once it has
+//!    is due. Listed words count in a browser's address-bar domain, explicit ones in a search, and a pair of words
+//!    anywhere when the tick's image score reaches `KEYWORD_SUPPORT_SCORE` (`core::text`, as on iOS). A new title makes OCR due once it has
 //!    stayed for a tick, and no sooner than `Pipeline::ocr_title_ms` after
 //!    the last run: a terminal or player that rewrites its title every second never settles, and would otherwise
 //!    cost a full-resolution read and OCR every tick. Every monitor is read (Dec 7; before, only the foreground
@@ -688,7 +688,7 @@ impl<P: Platform> Scanner<P> {
         }
         let image = best.score;
         // The first word that counts; else the first, logged as not counted (`core::text::deciding`). From beta.12
-        // a word in text needs support: the address, an explicit word in a search, or the scan's image score.
+        // a word needs support: the address, an explicit word in a search, or for a pair the scan's image score.
         if let Some((m, place, why)) = deciding(&words, image, self.keywords.explicit_alone) {
             if let Some(why) = why {
                 let context = Context {

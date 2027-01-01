@@ -11,7 +11,7 @@ func expect(_ condition: Bool, _ what: String, line: Int = #line) {
 }
 
 let lists = KeywordLists(
-    explicit: ["porn*", "xxx", "nsfw", "hentai", "onlyfans", "camgirl*", "nudes"],
+    explicit: ["porn*", "xxx", "nsfw", "hentai", "onlyfans", "camgirl*", "nudes", "free porn*", "porn video*"],
     context: ["sex*", "naked", "nude", "escort service*", "escort agenc*", "female escort*", "escorts near"]
 )
 
@@ -59,37 +59,50 @@ expect(ambiguousSearch?.word == "sex" && ambiguousSearch?.inSearch == false, "an
 // Counting, with the rule on.
 let text = KeywordSupport.match(text: "an article about porn", domain: "news.example", lists: lists)!
 expect(!text.counts(imageScore: 0, needsSupport: true), "an explicit word in text alone doesn't count")
-expect(text.support(imageScore: 0.30, needsSupport: true) == "image", "an image at 0.30 supports it")
-expect(!text.counts(imageScore: 0.29, needsSupport: true), "0.29 isn't support")
+expect(!text.counts(imageScore: 1, needsSupport: true), "nor beside any image: a single word in text never counts (Jan 2027)")
+let pair = KeywordSupport.match(text: "free porn here", domain: nil, lists: lists)!
+expect(pair.word == "free porn" && pair.isPair, "a pair before the single word in it (got \(pair))")
+expect(!pair.counts(imageScore: 0, needsSupport: true), "a pair in text alone doesn't count")
+expect(pair.support(imageScore: 0.30, needsSupport: true) == "image", "an image at 0.30 supports a pair")
+expect(!pair.counts(imageScore: 0.29, needsSupport: true), "0.29 isn't support")
+let contextPair = KeywordSupport.match(text: "porn, and escort services", domain: nil, lists: lists)
+expect(contextPair?.word == "escort service", "a single explicit word never hides an ambiguous pair")
 expect(searched?.support(imageScore: 0, needsSupport: true) == "search", "an explicit word in a search counts alone")
 expect(hidden?.support(imageScore: 0, needsSupport: true) == "address", "a word in the address counts alone")
 expect(ambiguousSearch?.counts(imageScore: 0, needsSupport: true) == false, "an ambiguous word in a search needs support")
 let ambiguousText = KeywordSupport.match(text: "sex: female", domain: nil, lists: lists)!
 expect(!ambiguousText.counts(imageScore: 0, needsSupport: true), "an ambiguous word in text alone")
-expect(ambiguousText.counts(imageScore: 0.30, needsSupport: true), "an ambiguous word with an image")
+expect(!ambiguousText.counts(imageScore: 1, needsSupport: true), "a single ambiguous word with an image")
+expect(contextPair?.counts(imageScore: 0.30, needsSupport: true) == true, "an ambiguous pair with an image")
 
 // With the rule off: as before 1.7.7.
 expect(text.support(imageScore: 0, needsSupport: false) == "alone", "rule off: an explicit word counts alone")
+expect(text.support(imageScore: 0.30, needsSupport: false) == "image", "rule off: a single word with an image")
 expect(!ambiguousText.counts(imageScore: 0, needsSupport: false), "rule off: an ambiguous word still needs support")
 
 // Safari's page support: either order, per host, for two minutes.
 var page = PageSupport()
 let start = Date(timeIntervalSince1970: 1_000_000)
 expect(page.image(host: "a.example", score: 0.29, at: start) == nil, "an image under 0.30 supports nothing")
-expect(!page.word(text, host: "a.example", at: start), "no supporting image yet: the word waits")
+expect(!page.word(pair, host: "a.example", at: start), "no supporting image yet: the word waits")
 expect(page.image(host: "b.example", score: 0.9, at: start.addingTimeInterval(5)) == nil, "another host's image doesn't count for it")
-expect(page.image(host: "a.example", score: 0.31, at: start.addingTimeInterval(10)) == text, "a supporting image counts the waiting word")
+expect(page.image(host: "a.example", score: 0.31, at: start.addingTimeInterval(10)) == pair, "a supporting image counts the waiting word")
 expect(page.image(host: "a.example", score: 0.31, at: start.addingTimeInterval(11)) == nil, "the word is counted once")
-expect(page.word(text, host: "a.example", at: start.addingTimeInterval(60)), "an image before the word supports it")
-expect(!page.word(text, host: "a.example", at: start.addingTimeInterval(11 + PageSupport.seconds + 1)), "support lapses two minutes after the last supporting image")
+expect(page.word(pair, host: "a.example", at: start.addingTimeInterval(60)), "an image before the word supports it")
+expect(!page.word(pair, host: "a.example", at: start.addingTimeInterval(11 + PageSupport.seconds + 1)), "support lapses two minutes after the last supporting image")
 expect(page.image(host: "a.example", score: 0.5, at: start.addingTimeInterval(400)) == nil, "a waiting word lapses too")
+let later = start.addingTimeInterval(600)
+expect(!page.word(pair, host: "a.example", at: later), "a pair waits")
+expect(!page.word(text, host: "a.example", at: later), "a single word doesn't wait")
+expect(page.image(host: "a.example", score: 0.5, at: later) == pair, "nor take the waiting pair's place")
+expect(!page.word(text, host: "a.example", at: later), "nor count beside an image")
 page.reset()
-expect(!page.word(text, host: "b.example", at: start.addingTimeInterval(6)), "reset forgets the images")
+expect(!page.word(pair, host: "b.example", at: start.addingTimeInterval(6)), "reset forgets the images")
 for i in 0..<(PageSupport.hosts + 10) {
     _ = page.image(host: "h\(i).example", score: 0.5, at: start.addingTimeInterval(Double(i) * 0.1))
 }
-expect(!page.word(text, host: "h0.example", at: start.addingTimeInterval(7)), "the oldest hosts are dropped past the limit")
-expect(page.word(text, host: "h59.example", at: start.addingTimeInterval(7)), "the newest are kept")
+expect(!page.word(pair, host: "h0.example", at: start.addingTimeInterval(7)), "the oldest hosts are dropped past the limit")
+expect(page.word(pair, host: "h59.example", at: start.addingTimeInterval(7)), "the newest are kept")
 
 if failures == 0 {
     print("KeywordSupport tests: all passed")

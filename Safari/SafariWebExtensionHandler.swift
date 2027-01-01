@@ -355,7 +355,7 @@ actor SafariChecker {
     /// search the address holds. Its second look was content.js's: the text
     /// stayed on screen 3 s. 1.7.7 (field testing): with the support rule
     /// (`CaptureDefaults.keywordsNeedSupport`) a word counts only in the host,
-    /// an explicit word in the search, or with an image or video frame on the
+    /// an explicit word in the search, or a pair with an image or video frame on the
     /// same host at the support score within two minutes, whichever came first
     /// (`PageSupport`; a word that waits is counted by `supportWord`). Without
     /// the rule, an explicit word counts anywhere and an ambiguous one only in

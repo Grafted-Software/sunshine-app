@@ -1,5 +1,5 @@
 # Ambiguous: a match counts only at the start of the address bar's domain
-# or when the image score is 0.30 or more, in a search too.
+# or, as a pair, when the image score is 0.30 or more, in a search too.
 # One word or phrase per line, matched whole; a trailing * matches a word start.
 # A phrase's words follow each other with any space between, and run together
 # or with a hyphen in the domain ("escortservice.com", "sexstories.com").

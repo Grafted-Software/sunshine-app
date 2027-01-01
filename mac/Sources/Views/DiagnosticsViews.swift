@@ -259,7 +259,7 @@ private struct CutOffsSection: View {
     var body: some View {
         SunSection("Reporting") {
             Toggle("A listed word needs support", isOn: $wordsNeedSupport).tint(Theme.sage)
-            note("A listed word read on screen is reported only when it's in a site's address, typed in a search (explicit words), or beside an image scoring 0.30 or more. Off: an explicit word is reported on its own. Default: on.")
+            note("A listed word is reported only in a site's address or typed in a search (explicit words). Read elsewhere on screen, only a pair of words (\"free porn\") is, beside an image scoring 0.30 or more. Off: an explicit word is reported on its own. Default: on.")
             Toggle("Override cut-offs", isOn: overrideOn).tint(Theme.sage)
             if let current = override {
                 Stepper(value: digest, in: 0...1, step: 0.05) {

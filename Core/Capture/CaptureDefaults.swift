@@ -879,7 +879,7 @@ enum CaptureDefaults {
 
     /// 1.7.7 (field testing): a listed word in text (Safari's page text, a word read
     /// in an image or on screen) counts only in the address's domain, an explicit
-    /// word in a search, or with an image's support (`KeywordMatch.support`); without
+    /// word in a search, or as a pair with an image's support (`KeywordMatch.support`); without
     /// it the word is logged (`kw=~porn`) and nothing is sent. Off: an explicit word
     /// counts on its own, as before. Every channel; the tuning's `keywords.needSupport`,
     /// which Windows reads too.
